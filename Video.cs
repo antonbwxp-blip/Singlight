@@ -1,0 +1,142 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Singlight {
+ public static class Video {
+  public static Color Accent(string theme){return theme=="Amber"?Color.FromArgb(255,195,100):theme=="Orchid"?Color.FromArgb(245,158,242):Color.FromArgb(100,243,208);}
+  static Color Shade(Color a,double amount){return Color.FromArgb((int)(a.R*amount),(int)(a.G*amount),(int)(a.B*amount));}
+  static void Glow(Graphics g,int x,int y,int w,int h,Color color){
+   using(var path=new GraphicsPath()){path.AddEllipse(x,y,w,h);
+    using(var b=new PathGradientBrush(path)){b.CenterColor=color;b.SurroundColors=new[]{Color.FromArgb(0,color)};g.FillPath(b,path);}
+   }
+  }
+  public static void Label(Graphics g,string text,int x,int y,int max,int size,Color color,bool right){
+   using(var f0=new Font("Segoe UI",size,FontStyle.Bold,GraphicsUnit.Pixel)){
+    float width=g.MeasureString(text,f0).Width;
+    using(var f=new Font("Segoe UI",Math.Max(12,size*Math.Min(1,max/Math.Max(1,width))),FontStyle.Bold,GraphicsUnit.Pixel))
+    using(var brush=new SolidBrush(color))using(var fmt=new StringFormat{Alignment=right?StringAlignment.Far:StringAlignment.Near,LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap}){
+     g.DrawString(text,f,brush,new RectangleF(right?x-max:x,y-size,max,2*size),fmt);
+    }
+   }
+  }
+  static string Escape(string t){return t.Replace('\\','／').Replace('{','(').Replace('}',')').Replace('\n',' ').Replace('\r',' ').Trim();}
+  static string Stamp(double a){int v=(int)Math.Round(a*100);return (v/360000)+":"+((v/6000)%60).ToString("00")+":"+((v/100)%60).ToString("00")+"."+(v%100).ToString("00");}
+  static string Hex(Color c){return "&H"+c.B.ToString("X2")+c.G.ToString("X2")+c.R.ToString("X2")+"&";}
+  static void Show(StringBuilder b,int layer,double a,double end,string cmd,string text){
+   if(end-a<.01)return;
+   b.AppendLine("Dialogue: "+layer+","+Stamp(a)+","+Stamp(end)+",Lyric,,0,0,0,,{"+cmd+"}"+text);
+  }
+  static int Fit(Graphics g,string s,int max){
+   using(var f=new Font("Segoe UI",100,FontStyle.Bold,GraphicsUnit.Pixel)){
+    float w=g.MeasureString(s,f,10000,StringFormat.GenericTypographic).Width;
+    return (int)Math.Min(max,Math.Max(11,100*2000/Math.Max(1,w)));
+   }
+  }
+  static string Format(int y,int size,Color c){return @"\an5\pos(960,"+y+@")\fs"+size+@"\1c"+Hex(c);}
+  static string Clip(int x,int y,int r,int bottom){return @"\clip("+x+","+y+","+r+","+bottom+")";}
+  static string TimeTag(double t){int v=(int)t;return v/60+":"+(v%60).ToString("00");}
+  public static void Design(Project p,string work){
+   const int w=1920,h=1080;double total=p.Duration+3;
+   var color=Accent(p.Theme);var dim=Color.FromArgb(166,177,200);var light=Color.FromArgb(248,250,255);
+   var ass=new StringBuilder(@"[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.709
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Lyric,Segoe UI,100,&H00FFFFFF,&H00FFFFFF,&H00070A13,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+");
+   using(var bg=new Bitmap(w,h,PixelFormat.Format24bppRgb))using(var g=Graphics.FromImage(bg)){
+    g.SmoothingMode=SmoothingMode.AntiAlias;g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
+    g.Clear(Color.FromArgb(10,13,24));
+    Glow(g,-520,-660,2280,1310,Shade(color,.29));Glow(g,630,-730,1830,1490,Color.FromArgb(63,48,108));
+    Glow(g,220,750,1520,660,Color.FromArgb(22,27,51));
+    var random=new Random(12);
+    using(var pen=new Pen(Color.FromArgb(29,color),1.5f)){
+     for(int i=0;i<15;i++){
+      float k=i*7;g.DrawBeziers(pen,new PointF[]{new PointF(-50,260+k),new PointF(430,430+k*1.55f),new PointF(550,75+k*.72f),new PointF(950,274+k),new PointF(1240,440+k*1.25f),new PointF(1530,98+k*.55f),new PointF(2010,266+k)});
+     }
+    }
+    for(int i=0;i<240;i++){int x=random.Next(w),y=random.Next(515);using(var brush=new SolidBrush(Color.FromArgb(random.Next(28,106),light)))g.FillEllipse(brush,x,y,2,2);}
+    Label(g,p.Title,92,78,645,40,light,false);Label(g,p.Artist,93,130,636,28,dim,false);
+    Label(g,"K A R A O K E",1827,82,370,27,color,true);
+    using(var b=new SolidBrush(color)){int[] levels={10,22,32,17,25,12};for(int j=0;j<levels.Length;j++)g.FillRectangle(b,1590+j*7,83-levels[j]/2,4,levels[j]);}
+    g.FillEllipse(Brushes.Black,748,75,424,424);
+    for(int i=0;i<19;i++){int d=418-i*5;using(var pen=new Pen(Color.FromArgb(i%2==0?46:26,light),1.6f))g.DrawEllipse(pen,960-d/2,287-d/2,d,d);}
+    using(var pen=new Pen(color,4)){g.DrawArc(pen,748,75,424,424,-72,107);g.DrawArc(pen,748,75,424,424,108,107);}
+    using(var path=new GraphicsPath()){
+     path.AddEllipse(798,125,324,324);g.SetClip(path);
+     using(var b=new SolidBrush(Shade(color,.33)))g.FillPath(b,path);
+     if(File.Exists(p.PathFor("Cover.png"))){using(var art=Image.FromFile(p.PathFor("Cover.png")))g.DrawImage(art,798,125,324,324);}
+     else{using(var b=new SolidBrush(color))for(int i=0;i<15;i++){int hh=30+random.Next(160);g.FillRectangle(b,843+i*16,287-hh/2,9,hh);}}
+     g.ResetClip();
+    }
+    string wave=p.PathFor("Wave.dat");byte[] peaks=File.Exists(wave)?File.ReadAllBytes(wave):new byte[0];
+    var bars=new StringBuilder();
+    for(int i=0;i<220;i++){
+     int x=190+i*7,n=peaks.Length==220?2+(int)(peaks[i]*.13):random.Next(4,25);
+     using(var b=new SolidBrush(Color.FromArgb(68,79,101)))g.FillRectangle(b,x,963-n,4,2*n);
+     bars.AppendFormat("m {0} {1} l {2} {1} {2} {3} {0} {3} ",x,963-n,x+4,963+n);
+    }
+    Label(g,TimeTag(Math.Round(p.Duration)),1829,963,95,29,dim,true);
+    Show(ass,0,3,total,@"\an7\pos(0,0)\p1\1c"+Hex(color)+Clip(0,910,190,1010)+@"\t(0,"+(int)(1000*p.Duration)+","+Clip(0,910,1730,1010)+")",bars.ToString());
+    for(int n=0;n<p.Duration;n++)Show(ass,1,3+n,Math.Min(total,4+n),@"\an4\pos(92,963)\fs37\1c"+Hex(dim),TimeTag(n));
+    var first=p.Lines[0];double firstStart=3+first.A;
+    double intro=Math.Min(firstStart-1.6,Math.Max(1.4,firstStart-3));
+    Show(ass,1,0,intro,Format(631,Fit(g,p.Title,145),light)+@"\fad(180,200)",Escape(p.Title));
+    Show(ass,1,0,intro,Format(774,Fit(g,p.Artist,66),color)+@"\fad(180,200)",Escape(p.Artist));
+    for(int i=0;i<p.Lines.Count;i++){
+     var l=p.Lines[i];var next=i+1<p.Lines.Count?p.Lines[i+1]:null;
+     double a=3+l.A,b=3+l.B,prev=i==0?intro:3+p.Lines[i-1].B,gap=a-prev;
+     double show=i==0?intro:(gap<1.3?a:Math.Max(prev,a-3));
+     if(gap>3.3){
+      Show(ass,0,prev,show,Format(630,67,dim)+@"\fad(240,240)\fsp5","INSTRUMENTAL");
+      Show(ass,0,prev,show,Format(763,Fit(g,l.Text,64),light),Escape(l.Text));
+     }
+     if(gap>=1.3)for(int k=3;k>=1;k--)Show(ass,2,Math.Max(show,a-k),a-k+1,Format(537,49,color),k.ToString());
+     string line=Escape(l.Text);int size=Fit(g,line,124);
+     string cmd=Format(633,size,light);
+     if(show<a)Show(ass,1,show,a,cmd,line);
+     int ms=(int)Math.Round(1000*(b-a));
+     if(Regex.IsMatch(line,@"[\u0590-\u08ff]")){
+      Show(ass,1,a,b,cmd,line);
+      int half;
+      using(var f=new Font("Segoe UI",size*.76f,FontStyle.Bold,GraphicsUnit.Pixel))half=(int)Math.Ceiling(g.MeasureString(line,f).Width*.5);
+      Show(ass,2,a,b,Format(633,size,color)+Clip(960+half,520,1920,730)+@"\t(0,"+ms+","+Clip(960-half,520,1920,730)+")",line);
+     }else{
+      var sweep=new StringBuilder();int last=0;
+      foreach(Match word in Regex.Matches(line,@"\S+\s*")){
+       int finish=(int)Math.Round((word.Index+word.Length)*(ms/10.0)/Math.Max(1,line.Length));
+       sweep.Append(@"{\kf"+Math.Max(1,finish-last)+"}"+word.Value);last=finish;
+      }
+      Show(ass,1,a,b,Format(633,size,color)+@"\2c"+Hex(light),sweep.ToString());
+     }
+     double stop=next==null?Math.Min(total,b+.35):(next.A-l.B<1.3?3+next.A:b);
+     if(stop>b)Show(ass,1,b,stop,Format(633,size,color),line);
+     if(next!=null && next.A-l.B<3.3)Show(ass,1,show,stop,Format(770,Fit(g,next.Text,80),dim),Escape(next.Text));
+     if(next==null && stop<total){
+      Show(ass,1,stop,total,Format(630,Fit(g,p.Title,123),light)+@"\fad(300,420)",Escape(p.Title));
+      Show(ass,1,stop,total,Format(765,Fit(g,p.Artist,65),color)+@"\fad(300,420)",Escape(p.Artist));
+     }
+    }
+    bg.Save(Path.Combine(work,"background.png"),ImageFormat.Png);
+   }
+   File.WriteAllText(Path.Combine(work,"words.ass"),ass.ToString(),new UTF8Encoding(false));
+  }
+ }
+}

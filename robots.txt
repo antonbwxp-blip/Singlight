@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+Sitemap: https://antonbwxp-blip.github.io/Singlight/sitemap.xml
+
