@@ -1,4 +1,14 @@
-# Singlight 1.0
+# Singlight and VoiceRoom
+
+## VoiceRoom 1.3
+
+[Recording guide](https://antonbwxp-blip.github.io/Singlight/#voiceroom) · [Windows release](https://github.com/antonbwxp-blip/Singlight/releases/tag/voiceroom-v1.3) · [VoiceRoom source code](https://antonbwxp-blip.github.io/Singlight/voiceroom-1.3-source.zip)
+
+Extract the Windows ZIP and launch VoiceRoom.exe. Select Add track to sing with a karaoke MP4 or instrumental. Compare eight presets in Effects and save the versions you want with Ctrl + S. Windows 10 or 11 x64 and .NET Framework 4.8 are required. This build is unsigned.
+
+The VoiceRoom source and model use this project's MIT license. Build with Source/Build.ps1 and keep FFmpeg alongside VoiceRoom.exe. See the included Licenses folder for FFmpeg's separate terms.
+
+## Singlight 1.0
 
 [Website and setup guide](https://antonbwxp-blip.github.io/Singlight/) · [Windows download](https://antonbwxp-blip.github.io/Singlight/singlight-windows.zip) · [Source ZIP](https://antonbwxp-blip.github.io/Singlight/singlight-source.zip)
 
