@@ -4,6 +4,14 @@ Free, open-source karaoke video maker and vocal recording studio for Windows.
 
 [Website](https://antonbwxp-blip.github.io/Singlight/) · [Download Windows x64](https://github.com/antonbwxp-blip/Singlight/releases/download/v2.10/Singlight-Studio-2.10-Windows-x64.zip) · [Release details](https://github.com/antonbwxp-blip/Singlight/releases/tag/v2.10) · [2.10 source archive](Singlight-Studio-2.10-Source.zip) · [User guide](studio-guide.txt)
 
+![Singlight Studio on Windows showing the karaoke video maker](studio-maker.png)
+
+## Tutorials
+
+- [How to make a karaoke video from an MP3 on Windows](https://antonbwxp-blip.github.io/Singlight/how-to-make-karaoke-video.html)
+- [How to record and master karaoke vocals at home](https://antonbwxp-blip.github.io/Singlight/how-to-record-karaoke-vocals.html)
+- [View site traffic and Studio downloads](https://antonbwxp-blip.github.io/Singlight/statistics.html)
+
 ## Features
 
 - Two tabs in one app for making karaoke videos and recording vocals.
@@ -13,6 +21,8 @@ Free, open-source karaoke video maker and vocal recording studio for Windows.
 - Record with a karaoke video or backing audio, or record a solo take.
 - Noise reduction, pitch correction, vocal effects, optional singer replacement for the mix and adjustable automatic trim.
 - Manual export of original, mastered or mixed takes, with playback volume controls and optional song identification.
+
+![Singlight Studio Record tab with waveform, trimming and vocal effects](studio-record.png)
 
 ## Getting started
 
