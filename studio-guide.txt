@@ -1,0 +1,299 @@
+SINGLIGHT STUDIO 2.10
+Karaoke videos, recording and vocal mastering in one Windows app
+
+This is a complete release. Extract the ZIP to a new, writable folder.
+Open the extracted SinglightStudio folder and run SinglightStudio.exe.
+Keep older installations and existing project folders separate.
+Keep the engine folder next to it. Recommended system is an up-to-date Windows
+11 x64 PC with .NET Framework 4.8 and the Visual C++ x64 runtime. All audio
+models are bundled. The first run does not need a model download.
+Keep all three WebView2 DLLs with the EXE. The MP3 browser uses the
+Microsoft Edge WebView2 Runtime installed on most Windows 11 PCs.
+
+MAKE A VIDEO
+
+1. Singlight opens on Make Karaoke Video. Copy a supported song link,
+   choose an MP3 or drop one into the maker. Preview the recording.
+2. For a duet, leave Detect duet enabled and select Review lyrics before
+   rendering. Choose a language if automatic detection struggles.
+3. To sing along with the artist, set Vocal removal to Keep original vocals
+   before converting. Both the project MP3 and video use the complete song.
+   Standard (default) and Enhanced create instrumentals. For automatic lyrics
+   or duet detection, the app still isolates voices temporarily for analysis.
+   With an LRC and duet detection off, this mode skips separation and pitch
+   guide creation. Use Change song to start another mix from the source MP3.
+   Click Make karaoke video. Singlight detects vocal timing
+   and transcribes locally. It checks lyrics and timing on LRCLIB if enabled.
+4. If Singlight finds suspicious gaps or too many uncertain lines, it opens
+   the editor automatically. Review the lines, click Save lyrics and then Render video. Click Record
+   with video to take your finished MP4 and melody guide to the Record tab.
+
+Ctrl+1 and Ctrl+2 select the tabs. Ctrl+Tab switches between them. The two
+tabs keep your settings and take in memory. During capture or mastering,
+finish that operation before returning to the video maker.
+
+The maker writes its project, backing MP3, LRC and MP4 to a new folder
+under Videos\Singlight unless you choose another destination. Reopen
+Song.singlight with Open project. Keep the folder together. Correcting a
+name can produce another copy under the new name. Imported LRC files take
+priority over automatic timing and checking. You can check them manually.
+
+REPAIR WRONG OR MISSING WORDS
+
+Open the existing Song.singlight and choose Edit lyrics. No need to
+separate the audio again. Use Check online to retry the LRCLIB lookup.
+If that misses, copy the whole lyric sheet with one line per phrase and
+all repeated choruses. Choose Use copied lyrics to rebuild the draft.
+It estimates missing times from nearby words. Marked lines need review.
+Undo lookup restores the previous draft. Save lyrics and Render video
+when ready. The copied text stays on your computer.
+
+For IVORY by GHØSTKID (about 3m 49.6s), this release includes a timing
+guide with 38 lines. Load from label requests the public YouTube video
+description only when clicked. If unavailable, choose Open source, expand
+the description, copy its lyrics and choose Use copied lyrics. Keep the
+original line breaks to use the guide. The guide contains timing data only.
+Use the song's original MP3 for the vocal preview when available.
+
+WHEN LYRICS ARE EARLY OR LATE
+
+After making a video or reopening a project, choose Sync lyrics.
+Pick a line with a clear start. If you reopened a saved project, choose
+the original MP3 to hear vocals. Singlight checks its file fingerprint
+when available. The backing track is used if the original is unavailable.
+Play sample starts up to five seconds before the line. Tap once or press
+Space when you hear its first word. Preview again to check the correction.
+Use the earlier and later controls to adjust by a second or a tenth of a
+second. Changes apply to every line. Back to settings cancels the shift.
+Apply & render saves the timing and remakes the video using the existing
+backing track. It asks before replacing a previous video.
+
+These times are relative to the song. The video adds a three-second
+count-in to both lyrics and music. Dimmed words are a preview. Follow
+the moving highlight. For an individual line, use Edit lyrics. A single
+shift cannot fix timing changes between different recordings or edits.
+
+If a player or cloud sync tool is using a file, Singlight retries. If
+a previous project, lyrics file or video stays locked, look for a
+numbered copy in the project folder. Open the latest saved project.
+If there is still an error, check the filename and task in the message.
+For a project without a completed video, choose Open project, then
+Render video. Your original MP3 stays unchanged.
+
+COPIED LINKS AND MP3 DOWNLOADS
+
+Auto-download copied Spotify links is on at first launch. With the video tab in
+front, Singlight checks for a text link already on your clipboard and for
+new copies while the tab is active. It accepts individual Spotify tracks
+(open.spotify.com or spotify:track:). The first valid copy starts the import. Repeated
+copies of the same song are skipped in this session. Use Get MP3 to retry.
+Only use links you have permission to download.
+
+Singlight sends a normalized Spotify track link to SpotiSaver. Other links are ignored.
+Turn off Auto-download copied Spotify links to stop clipboard checks. This
+preference is saved on this PC.
+With it off, paste a link in the address bar and press Enter or Get MP3.
+Click Cancel to stop a current import. Opening a specific local file takes
+precedence over an older copied link.
+
+For Spotify, Singlight tries to fill the SpotiSaver form, load a single
+result and select its MP3. The site matches audio from other sources, so
+listen for the right recording before going further.
+
+MP3 downloads made in Singlight go to Downloads\Singlight. Singlight checks for
+playable MP3 audio up to 256 MB and loads the song for preview. These
+downloads are separate from microphone takes. Video creation starts only
+when you choose Make karaoke video.
+
+The private WebView2 session restricts top-level navigation to the selected
+converter. It denies permission requests including microphone access.
+If the page fails, try Site home and Copy link or Use default browser.
+In that fallback, return to the app and choose Import new MP3 when it
+appears. If there are several new files or your browser uses a different
+folder, click Cancel and Choose MP3. The app does not guess between files.
+
+NAME A SONG FROM YOUR VOICE
+
+Record a clear 15 to 25 seconds of the verse or chorus. Without a backing
+track, leave Artist and Title blank. After Stop, Singlight checks a vocal
+excerpt against your projects in Videos\Singlight and projects opened or
+created in this session. Open a custom-location project once in Make
+Karaoke Video to include it. The app compares both the melody and recognized
+words. With a backing track, the project, tags or filename supply the name.
+
+A strong local match fills Artist and Title. If there is no clear local
+match, Auto-search lyrics online runs after Stop. It is on by default.
+Singlight sends up to ten transcribed words (120 characters maximum) to
+Genius and checks up to three candidate artists and titles on LRCLIB.
+The longer transcript is compared on your computer. This search uses text.
+Clear the checkbox on Record to disable automatic lyrics searches.
+The app remembers this preference.
+
+Only a strong, distinct match fills both fields. Check them before saving.
+Covers and similar songs may need your help. Select Review matches to
+choose a name or correct the words and try Search Genius. Search Google
+opens your browser. Both manual searches share the text in the box.
+Select Identify song for an imported vocal. Stop identifying cancels a
+search and keeps the take. If a service is offline or the words are
+unclear, type the artist and title. For humming, try Find melody.
+
+FIND MELODY WITHOUT AN ACCOUNT
+
+Record 10 to 20 seconds of a clear chorus. Open Find melody on Record.
+Choose the excerpt with the slider. Preview clip plays it locally.
+Search AHA Music opens the public Hum / Cover page inside the app.
+It shares up to 10 seconds of your recording with AHA Music and its
+recognition provider ACRCloud. This may include speech. Use only audio
+you have permission to share. The page cannot access your live mic.
+
+If prompted, press Click and Hum in the page. The app supplies your clip.
+Check the proposed artist and title, or enter them from the displayed
+result. Press Use this name. This does not save the recording.
+If the embedded page does not work, Sing in browser opens the same free
+page without transferring audio. Use your browser microphone to sing
+there for about 10 seconds and enter the match in Singlight.
+
+For hands-free searches, open Find melody and enable the automatic option.
+It lasts for this session and starts a search for an unnamed solo take
+after local and optional lyric matching have no clear winner. Keep Record
+open and sing at least 10 seconds. Close the panel to return to recording.
+Turn this setting off in Find melody to stop sending clips automatically.
+Audio already sent cannot be recalled.
+
+No account, trial, payment or API credentials are needed. The free site
+has daily limits and ads. Its controls may change. This personal build
+uses the website, with no paid API. It ignores settings from version 2.7.
+https://aha-music.com/humming-song-finder
+https://aha-music.com/terms
+https://aha-music.com/pricing
+
+LYRICS AND DUETS
+
+The optional LRCLIB lookup sends artist and title. The app checks
+duration locally. It compares timed lyrics to vocal onsets across the
+recording, estimates a constant timing shift and uses synced lines only
+when the words and times agree. With weak evidence, local timing stays
+in place. Review any doubtful words or lines before performing.
+These are community lyrics. For a publisher or artist source, use Find
+lyrics in the editor. Copy the lyrics you are entitled to use,
+then choose Compare text or Use copied lyrics. That comparison runs locally. Review
+the changes before saving. Right-click an updated line to restore its
+original text. Double-click individual cells to edit words or times.
+Repeated choruses, similar versions and different line breaks can fool
+alignment. Singlight uses
+Whisper token alignment and vocal energy to estimate word timing.
+Gaps, imported plain lines and failed alignment use estimated timing.
+
+The duet estimate groups alternating vocal lines by vocal range and tone.
+It works best with distinct voices on separate lines. Choose A (mint),
+B (pink) or Both (gold) in the Voice column. All A restores single-singer
+mode and uses your chosen theme. Both is a manual choice for a shared
+line. Two different texts cannot appear at exactly the same time. Singer
+assignments are saved in the project and shown in the video.
+
+RECORD AND MASTER
+
+Select the Record tab and your microphone. Use headphones. Press Record or Ctrl+R to start
+and stop. You can also import a dry vocal or use Add track to load an
+existing audio or video backing. The recorder supports up to 20 minutes,
+including the three-second video intro. Longer videos can still be made.
+
+Video backing plays inside Record. Use Back to controls for mixing, or
+the Video button to return to playback. F11 toggles full screen. Escape
+leaves full screen or returns to controls. Space previews the backing.
+Adjust Volume beside the video clock while previewing or recording,
+including in full screen. Mute and Unmute restore your last listening
+level. Playback volume on Record controls the same level. It does not
+affect your microphone or export. Use Backing level for the saved mix.
+
+To sing along with an original song, load the audio or video with Add
+track and check Replace singer. Use Back to controls if a video opens.
+Wear headphones so the microphone captures your voice separately.
+You hear the original singer as a guide. After Stop the app separates
+the backing locally, then combines the instrumental and your microphone
+in Mix. Save mix when you like the result. You can also toggle Replace
+singer after recording and wait for a fresh mix. Leave it off for tracks
+that are already instrumental. Cancel split keeps the microphone take.
+
+This works with two separate inputs. It cannot reliably distinguish two
+singers captured by one mic or separate your voice from a finished duet.
+Some original vocals may remain, and backing harmonies can be reduced.
+The original backing file never changes.
+
+Click the waveform or the video timeline to start playback there, even
+when paused. Seeking is disabled during capture. A video preview plays
+the backing. During mix playback the timeline moves the mix and video
+together.
+
+Auto trim leaves roughly 0.30 seconds before and 0.50 seconds after the
+detected voice when room allows. After recording, use Adjust trim to
+recover quiet words or cut more. Click the original waveform to listen.
+Move Start and End, or use + and - for 50 ms steps. Hear start and Hear
+end preview the first and last three seconds of the selection.
+Reset to detected restores the automatic range. Keep all includes the
+entire take. Apply trim updates the sound in memory. The original remains
+intact. The mix keeps the musical intro and outro unless you also check
+Trim the backing track to the same range. New takes start with fresh edges.
+
+Start with Studio Lead and 60% pitch correction. When you use Record with
+video and Singlight detects a melody, Tune to song uses stable notes from
+the isolated singer. The app stores a compact sequence of pitch estimates
+in the karaoke project. Small errors can be corrected even across a note
+boundary. Tune to notes uses the nearest semitone, A440. This mode also
+works for solo recording. Neither mode can reliably fix a different melody,
+chords, severe clipping or a loud backing track leaking into the microphone.
+Use Vocal timing if your recorded voice comes in early or late. For
+harmony parts choose Tune to notes or set strength to zero.
+
+Effects opens EQ, dynamics, compression, de-essing, saturation, reverb,
+width and echo. Apply changes updates the take. Uncheck Vocal filters to
+hear a dry vocal. Trim clicks & silence works independently. Uncheck it too
+for the full dry take. The mix still balances music and limits output peaks.
+Original always keeps the unprocessed take. Playback volume affects listening
+only, including the before/after effects preview.
+
+SAVE WHEN YOU CHOOSE
+
+Microphone takes stay in memory. To keep one, select Original, Mastered
+(or Dry vocal), or Mix and use Save or Ctrl+S. Choose WAV or MP3. Artist
+and Title fill from the project, audio tags or filename where available.
+Edit them as needed. The proposed filename is Artist - Title. When saving
+several versions, give them different filenames or folders. Each save writes
+only your chosen version. A crash or power loss can lose an unsaved take.
+
+PRIVACY AND BUILD
+
+Singlight analyzes microphone audio in memory. Takes are saved manually.
+Automatic audio sharing with AHA Music is off by default. The optional LRCLIB check sends artist and
+title. Automatic identification can send a short excerpt of transcribed
+words to Genius, which may include speech picked up by the microphone.
+Manual Genius and Google searches send the words shown in the search box.
+To work offline, turn off Auto-download copied Spotify links, use local tracks,
+disable automatic melody searches, LRCLIB and Auto-search lyrics online, and skip web searches.
+
+This personal build uses the existing self-signed Singlight certificate.
+Windows may show an unknown publisher warning. The public certificate is
+included for inspection. The private key is not included.
+
+The source is in Source. Its license and third-party credits are included.
+To rebuild, copy engine and all three WebView2 DLLs into Source, then run
+Build.ps1 with Windows PowerShell. The rebuilt binaries will be unsigned.
+Run node HumTests.js to test clip playback and result handling with a simulated page.
+Build.ps1 -Check also compiles the test programs. In a separate test copy
+run Tests.exe, then Preview.exe. Both generate temporary test files. The
+preview build simulates microphone input. Pass Preview.exe a silent MP4 of
+at least 10 seconds to test video and an optional generated Song.singlight
+with a melody guide to test the handoff. Tests.exe --clip input.mp3 runs
+a 15-second conversion test on a song with vocals starting at 00:24.
+Preview.exe --browser uses a locally generated check.mp3 to test the
+embedded download flow. Run Tests.exe first to make the sample.
+Preview.exe --make input-test.mp3 runs the maker and the tab handoff
+on the clip created by Tests.exe --clip. To check the SpotiSaver
+form, run node ConverterTests.js with Node 20 or newer. This simulates the site locally.
+Tests.exe --identify sung.wav Song.singlight checks a known vocal excerpt
+against its corresponding local project. Preview.exe accepts the same
+arguments for an end-to-end naming test.
+
+Microsoft.Web.WebView2 1.0.3537.50 for .NET Framework and Windows x64
+https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3537.50
+See licenses\WebView2-LICENSE.txt and licenses\WebView2-NOTICE.txt.
