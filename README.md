@@ -1,10 +1,10 @@
-# Singlight Studio 2.10
+# Singlight Studio 2.12
 
 Free, open-source karaoke video maker and vocal recording studio for Windows.
 
-[Website](https://antonbwxp-blip.github.io/Singlight/) · [Download Windows x64](https://github.com/antonbwxp-blip/Singlight/releases/download/v2.10/Singlight-Studio-2.10-Windows-x64.zip) · [Release details](https://github.com/antonbwxp-blip/Singlight/releases/tag/v2.10) · [2.10 source archive](Singlight-Studio-2.10-Source.zip) · [User guide](studio-guide.txt)
+[Website](https://antonbwxp-blip.github.io/Singlight/) · [Download Windows x64](https://github.com/antonbwxp-blip/Singlight/releases/download/v2.12/Singlight-Studio-2.12-Windows-x64.zip) · [Release details](https://github.com/antonbwxp-blip/Singlight/releases/tag/v2.12) · [2.12 source archive](Singlight-Studio-2.12-Source.zip) · [User guide](studio-guide.txt)
 
-![Singlight Studio on Windows showing the karaoke video maker](studio-maker.png)
+![Singlight Studio on Windows showing the karaoke video maker](studio-maker.png?v=212)
 
 ## Tutorials
 
@@ -15,14 +15,14 @@ Free, open-source karaoke video maker and vocal recording studio for Windows.
 ## Features
 
 - Two tabs in one app for making karaoke videos and recording vocals.
-- Standard and Enhanced vocal removal, or **Keep original vocals** to sing along with the artist.
-- Local lyric transcription, optional LRCLIB matching, copied-text repair, LRC import, sync adjustment and suggested duet colors.
+- Automatic instrumental and original-vocal MP4s, a synchronized song preview and an embedded or detachable video player.
+- Local lyric transcription, optional multi-source lyric matching, copied-text repair, LRC import, sync adjustment and suggested duet colors.
 - 720p and 1080p karaoke video rendering with editable project files.
 - Record with a karaoke video or backing audio, or record a solo take.
-- Noise reduction, pitch correction, vocal effects, optional singer replacement for the mix and adjustable automatic trim.
+- AI Voice Fixer, Vocal Blend, Dry/Wet controls, custom presets, optional singer replacement for the mix and adjustable automatic trim.
 - Manual export of original, mastered or mixed takes, with playback volume controls and optional song identification.
 
-![Singlight Studio Record tab with waveform, trimming and vocal effects](studio-record.png)
+![Singlight Studio Record tab with waveform, trimming and vocal effects](studio-record.png?v=212)
 
 ## Getting started
 
@@ -32,11 +32,11 @@ The app uses an optional online lyrics check. Other optional internet features i
 
 The Windows package is self-signed. SHA-256:
 
-`63f439f4a6b04128e08f649fd352f25f94798de2d0b9d9f60cc7ab25ae44b701`
+`cc72e915db6763505c69dd828683dcdc9126400caa9266261b2e7e477b681c4f`
 
 ## Source and building
 
-The Windows ZIP has the matching 2.10 source in its Source folder. The separate 2.10 source archive is provided for convenient inspection. Use the bundled engine and DLLs when building with Source/Build.ps1. The project code uses the MIT license. Third-party runtime components and models have separate terms; see the included licenses and credits. Earlier standalone source files remain in the repository for historical purposes.
+The Windows ZIP has the matching 2.12 source in its Source folder. The separate 2.12 source archive is provided for convenient inspection. Use the bundled engine and DLLs when building with Source/Build.ps1. The project code uses the MIT license. Third-party runtime components and models have separate terms; see the included licenses and credits. Earlier standalone source files remain in the repository for historical purposes.
 
 ## Legacy releases
 

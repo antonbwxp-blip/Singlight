@@ -1,4 +1,4 @@
-SINGLIGHT STUDIO 2.10
+SINGLIGHT STUDIO 2.12
 Karaoke videos, recording and vocal mastering in one Windows app
 
 This is a complete release. Extract the ZIP to a new, writable folder.
@@ -12,36 +12,48 @@ Microsoft Edge WebView2 Runtime installed on most Windows 11 PCs.
 
 MAKE A VIDEO
 
-1. Singlight opens on Make Karaoke Video. Copy a supported song link,
-   choose an MP3 or drop one into the maker. Preview the recording.
-2. For a duet, leave Detect duet enabled and select Review lyrics before
-   rendering. Choose a language if automatic detection struggles.
-3. To sing along with the artist, set Vocal removal to Keep original vocals
-   before converting. Both the project MP3 and video use the complete song.
-   Standard (default) and Enhanced create instrumentals. For automatic lyrics
-   or duet detection, the app still isolates voices temporarily for analysis.
-   With an LRC and duet detection off, this mode skips separation and pitch
-   guide creation. Use Change song to start another mix from the source MP3.
-   Click Make karaoke video. Singlight detects vocal timing
-   and transcribes locally. It checks lyrics and timing on LRCLIB if enabled.
-4. If Singlight finds suspicious gaps or too many uncertain lines, it opens
-   the editor automatically. Review the lines, click Save lyrics and then Render video. Click Record
-   with video to take your finished MP4 and melody guide to the Record tab.
+Choose an MP3 or drop it into Make Karaoke Video. Use Change folder to
+choose where new projects go. The last available location is remembered.
+Choose a language, separation quality, resolution and highlight colour.
+Leave Cross-check lyrics online checked for automatic matching. Click
+Make karaoke video. The editor only opens when you ask for it.
 
-Ctrl+1 and Ctrl+2 select the tabs. Ctrl+Tab switches between them. The two
-tabs keep your settings and take in memory. During capture or mastering,
-finish that operation before returning to the video maker.
+New projects contain the backing MP3, a copy of the original MP3, lyrics,
+the project file, two MP4s and other working data. Keep the folder together.
+The Artist - Title video is the instrumental. The second video ends in
+" - With Vocals". Both use the same video frames and three-second lead-in.
+Older projects still work in their original single-version mode. To create
+both versions from an old project, start with its original MP3.
 
-The maker writes its project, backing MP3, LRC and MP4 to a new folder
-under Videos\Singlight unless you choose another destination. Reopen
-Song.singlight with Open project. Keep the folder together. Correcting a
-name can produce another copy under the new name. Imported LRC files take
-priority over automatic timing and checking. You can check them manually.
+Select Preview song before rendering if you want to listen first. The
+preview uses the original audio with the current and next line, play,
+pause and seek. It shows song time without the video countdown. Choose
+Render both videos or Back. You can also use Preview song in Edit lyrics
+to hear unsaved changes. Play line includes short margins on either side.
+Preview and recording support up to 20 minutes including any video intro.
+
+Click Record with Video after rendering. Change Instrumental to With
+vocals to practice with the singer. Switch back for a solo mix. Changing
+the version while idle keeps an existing take and remixes it. Keep
+headphones on while recording. Takes are saved only when you choose Save.
+
+LYRIC MATCHING
+
+The maker checks LRCLIB for plain and timed lyrics and requests a second
+text from Lyrics.ovh. Known publisher guides can also check an artist or
+label video description. These services can be slow, blocked, incomplete,
+incorrect or unavailable. They do not guarantee official lyrics.
+When checking collaborators, Singlight considers a matching title, running
+time, shared artist credits and the actual sequence of recognized words.
+If the source is uncertain, Singlight keeps the local draft and flags it.
+If no words are detected, videos are made without subtitles. Open Edit
+lyrics to add an LRC later. Choosing Use LRC supplies your own timed words
+instead of web lookup. Only process or share songs you have permission to use.
 
 REPAIR WRONG OR MISSING WORDS
 
 Open the existing Song.singlight and choose Edit lyrics. No need to
-separate the audio again. Use Check online to retry the LRCLIB lookup.
+separate the audio again. Use Check online to retry the lookup.
 If that misses, copy the whole lyric sheet with one line per phrase and
 all repeated choruses. Choose Use copied lyrics to rebuild the draft.
 It estimates missing times from nearby words. Marked lines need review.
@@ -169,7 +181,7 @@ https://aha-music.com/pricing
 
 LYRICS AND DUETS
 
-The optional LRCLIB lookup sends artist and title. The app checks
+The optional online lookup sends artist and title. The app checks
 duration locally. It compares timed lyrics to vocal onsets across the
 recording, estimates a constant timing shift and uses synced lines only
 when the words and times agree. With weak evidence, local timing stays
@@ -198,16 +210,16 @@ and stop. You can also import a dry vocal or use Add track to load an
 existing audio or video backing. The recorder supports up to 20 minutes,
 including the three-second video intro. Longer videos can still be made.
 
-Video backing plays inside Record. Use Back to controls for mixing, or
-the Video button to return to playback. F11 toggles full screen. Escape
-leaves full screen or returns to controls. Space previews the backing.
+The video stays inside Record. Detach opens a movable player and Dock
+returns it to the studio. F11 or a double-click toggles full screen.
+Escape exits full screen or docks the video. Space previews the backing.
 Adjust Volume beside the video clock while previewing or recording,
 including in full screen. Mute and Unmute restore your last listening
-level. Playback volume on Record controls the same level. It does not
+level. Monitor on Record controls the same level. It does not
 affect your microphone or export. Use Backing level for the saved mix.
 
 To sing along with an original song, load the audio or video with Add
-track and check Replace singer. Use Back to controls if a video opens.
+track and check Replace singer. 
 Wear headphones so the microphone captures your voice separately.
 You hear the original singer as a guide. After Stop the app separates
 the backing locally, then combines the instrumental and your microphone
@@ -245,12 +257,32 @@ chords, severe clipping or a loud backing track leaking into the microphone.
 Use Vocal timing if your recorded voice comes in early or late. For
 harmony parts choose Tune to notes or set strength to zero.
 
-Effects opens EQ, dynamics, compression, de-essing, saturation, reverb,
-width and echo. Apply changes updates the take. Uncheck Vocal filters to
-hear a dry vocal. Trim clicks & silence works independently. Uncheck it too
-for the full dry take. The mix still balances music and limits output peaks.
-Original always keeps the unprocessed take. Playback volume affects listening
-only, including the before/after effects preview.
+VOCAL STUDIO
+
+The side panel holds the voice controls. Expand Tone & dynamics, Space &
+colour or Dry / Wet by effect. The per-effect blends run from 0% dry to
+100% processed. The AI Voice Fixer and Vocal Blend sliders are their own
+blend controls. Decay and Echo time set timing for reverb and echo.
+The session panel moves into a collapsible section on narrower screens.
+
+Start with both new effects at zero. Try AI Voice Fixer around 35% on
+uneven takes. It combines local neural noise suppression with pitch
+guidance and dynamics. With a melody guide, Tune to song and manual timing
+at zero, it can compensate for a consistent lead or lag of up to 160 ms.
+Without a guide it can tune to notes, but it cannot infer the intended
+rhythm. It does not replace your voice or recreate lost notes.
+Try Vocal Blend around 30% with a backing track. It adjusts level, low
+frequencies and short reflections in the Mix. Your vocal and Backing level
+set the two channel levels. Monitor only changes listening volume.
+
+Click Apply changes to update a take. Uncheck Vocal filters to bypass
+processing. Trimming is independent. Original keeps the full recording.
+Select Save preset, enter a name and click Save. Recall a preset from
+the menu. To edit, make changes and save under the same name. Enter a new
+name for a copy. Delete removes the selected custom preset. Reset preset
+restores the selected sound. The app remembers the last processing settings,
+custom presets and maker folder in LocalAppData\Singlight Studio\preferences.json.
+This settings file contains no recordings.
 
 SAVE WHEN YOU CHOOSE
 
@@ -264,12 +296,13 @@ only your chosen version. A crash or power loss can lose an unsaved take.
 PRIVACY AND BUILD
 
 Singlight analyzes microphone audio in memory. Takes are saved manually.
-Automatic audio sharing with AHA Music is off by default. The optional LRCLIB check sends artist and
-title. Automatic identification can send a short excerpt of transcribed
+Automatic audio sharing with AHA Music is off by default. Cross-check lyrics online
+sends title and artist to LRCLIB and Lyrics.ovh. Supported label guides
+request a public YouTube page. Automatic identification can send a short excerpt of transcribed
 words to Genius, which may include speech picked up by the microphone.
 Manual Genius and Google searches send the words shown in the search box.
 To work offline, turn off Auto-download copied Spotify links, use local tracks,
-disable automatic melody searches, LRCLIB and Auto-search lyrics online, and skip web searches.
+disable automatic melody searches, Cross-check lyrics online and Auto-search lyrics online, and skip web searches.
 
 This personal build uses the existing self-signed Singlight certificate.
 Windows may show an unknown publisher warning. The public certificate is
