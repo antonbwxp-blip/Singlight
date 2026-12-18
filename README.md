@@ -1,8 +1,8 @@
-# Singlight Studio 2.12
+# Singlight Studio 2.19
 
 Free, open-source karaoke video maker and vocal recording studio for Windows.
 
-[Website](https://antonbwxp-blip.github.io/Singlight/) · [Download Windows x64](https://github.com/antonbwxp-blip/Singlight/releases/download/v2.12/Singlight-Studio-2.12-Windows-x64.zip) · [Release details](https://github.com/antonbwxp-blip/Singlight/releases/tag/v2.12) · [2.12 source archive](Singlight-Studio-2.12-Source.zip) · [User guide](studio-guide.txt)
+[Website](https://antonbwxp-blip.github.io/Singlight/) · [Download Windows x64](https://github.com/antonbwxp-blip/Singlight/releases/download/v2.19/Singlight-Studio-2.19-Windows-x64.zip) · [Release details](https://github.com/antonbwxp-blip/Singlight/releases/tag/v2.19) · [2.19 source archive](Singlight-Studio-2.19-Source.zip) · [User guide](studio-guide.txt)
 
 ![Singlight Studio on Windows showing the karaoke video maker](studio-maker.png?v=212)
 
@@ -32,11 +32,11 @@ The app uses an optional online lyrics check. Other optional internet features i
 
 The Windows package is self-signed. SHA-256:
 
-`cc72e915db6763505c69dd828683dcdc9126400caa9266261b2e7e477b681c4f`
+`441775ca53a5bf7b0bd45032446664868e258706c42973cad90a0d2cad77c8ed`
 
 ## Source and building
 
-The Windows ZIP has the matching 2.12 source in its Source folder. The separate 2.12 source archive is provided for convenient inspection. Use the bundled engine and DLLs when building with Source/Build.ps1. The project code uses the MIT license. Third-party runtime components and models have separate terms; see the included licenses and credits. Earlier standalone source files remain in the repository for historical purposes.
+The Windows ZIP has the matching 2.19 source in its Source folder. The separate 2.19 source archive is provided for convenient inspection. Use the bundled engine and DLLs when building with Source/Build.ps1. The project code uses the MIT license. Third-party runtime components and models have separate terms; see the included licenses and credits. Earlier standalone source files remain in the repository for historical purposes.
 
 ## Legacy releases
 
