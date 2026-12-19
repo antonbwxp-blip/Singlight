@@ -186,7 +186,7 @@ namespace VoiceRoom {
     static void PlainFolder(string folder){
         var dir=new DirectoryInfo(folder);
         if(dir.Parent==null||new DriveInfo(dir.Root.FullName).DriveType!=DriveType.Fixed)
-            throw new IOException("Use a local project folder with a Windows Recycle Bin.");
+            throw new IOException("Use a project folder on a local disk.");
         for(var d=dir;d!=null;d=d.Parent)
             if((d.Attributes&FileAttributes.ReparsePoint)!=0)throw new IOException("Cannot remove a project through a linked folder.");
     }
@@ -247,58 +247,69 @@ namespace VoiceRoom {
         if(!names.Contains(Path.GetFileName(file),StringComparer.OrdinalIgnoreCase))throw new IOException("Project missing.");
         return new DeleteSet{Folder=folder,Files=names,Versions=FileVersions(folder,names),Whole=generated&&all.Length==names.Length};
     }
-    // For a mixed folder, stage only the confirmed files on the same volume.
-    // Windows restores them together. A refused move never falls back to erase.
-    static void RecycleSet(DeleteSet set,Func<string,bool> recycle){
+    // Stage all confirmed files on this volume before deleting anything. In
+    // particular, a locked MP4 must not cause a partly deleted project.
+    static void DeleteFiles(DeleteSet set){
         string home=set.Folder;
-        string trash=set.Whole?home:home+" (deleted "+Guid.NewGuid().ToString("N").Substring(0,8)+")";
-        var moved=new List<string>();bool staged=false;
+        string stage=Path.Combine(home,".remove-"+Guid.NewGuid().ToString("N").Substring(0,12));
+        if(Directory.Exists(stage)||File.Exists(stage))throw new IOException("Please try again.");
+        var staged=new List<string>();int deleted=0;
+        PlainFolder(home);
+        Directory.CreateDirectory(stage);
         try{
-            if(!set.Whole){
-                if(Directory.Exists(trash)||File.Exists(trash))throw new IOException("Please try again.");
-                Directory.CreateDirectory(trash);PlainFolder(trash);staged=true;
-                foreach(string name in set.Files){
-                    string source=Path.Combine(home,name);PlainFile(source);
-                    File.Move(source,Path.Combine(trash,name));moved.Add(name);
-                }
+            PlainFolder(stage);
+            foreach(string name in set.Files){
+                if(Path.GetFileName(name)!=name)throw new IOException("Unexpected filename.");
+                string source=Path.Combine(home,name);PlainFile(source);
+                if((File.GetAttributes(source)&FileAttributes.ReadOnly)!=0)throw new IOException("Read-only file: "+name);
+                File.Move(source,Path.Combine(stage,name));staged.Add(name);
             }
-            if(!FileVersions(trash,set.Files).SequenceEqual(set.Versions)||Directory.GetFileSystemEntries(trash).Length!=set.Files.Length)
-                throw new IOException("The project changed. Review its files and try again.");
-            if(!recycle(trash)||Directory.Exists(trash))throw new IOException("Windows could not recycle the project. Close files in use and check the Recycle Bin.");
+            if(!FileVersions(stage,set.Files).SequenceEqual(set.Versions)||Directory.GetFileSystemEntries(stage).Length!=set.Files.Length)
+                throw new IOException("The project changed. Check its files and try again.");
+            // Use only the enumerated files. No recursive delete, even for a
+            // dedicated project folder. Keep the project descriptor until last.
+            foreach(string name in set.Files.OrderBy(n=>n.EndsWith(".singlight",StringComparison.OrdinalIgnoreCase))){
+                PlainFolder(stage);
+                string file=Path.Combine(stage,name);PlainFile(file);
+                File.Delete(file);deleted++;
+            }
         }catch(Exception ex){
-            if(staged){
+            bool incomplete=false;
+            foreach(string name in staged){
                 try{
-                    PlainFolder(home);PlainFolder(trash);
-                    foreach(string name in moved){
-                        string path=Path.Combine(trash,name);PlainFile(path);File.Move(path,Path.Combine(home,name));
-                    }
-                    Directory.Delete(trash,false);
-                }catch(Exception){throw new IOException("Windows could not restore all the files. Check the Recycle Bin and this folder.\n\n"+trash,ex);}
+                    PlainFolder(home);PlainFolder(stage);
+                    string file=Path.Combine(stage,name);
+                    if(File.Exists(file)){PlainFile(file);File.Move(file,Path.Combine(home,name));}
+                }catch(Exception){incomplete=true;}
             }
-            throw;
+            if(incomplete)throw new IOException("Some files could not be put back. Check this folder.\n\n"+stage,ex);
+            if(deleted>0)throw new IOException("Windows stopped after permanently deleting "+deleted+" files. The remaining files were kept.\n\n"+home,ex);
+            throw new IOException("No files were deleted. Close any files in use and try again.\n\n"+ex.Message,ex);
+        }finally{
+            try{PlainFolder(stage);Directory.Delete(stage,false);}catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+        if(set.Whole){
+            try{PlainFolder(home);Directory.Delete(home,false);}catch(IOException){}catch(UnauthorizedAccessException){}
         }
     }
     void DeleteProject(ListedProject item){
         try{
             var set=InspectProject(item);
-            string detail=set.Whole?"The entire project folder will move to the Windows Recycle Bin.":
-                "Only these files will move to the Windows Recycle Bin together. Other files stay in place.";
-            if(MessageBox.Show(Win,"Delete this project and its files?\n\n"+set.Folder+"\n\n"+
-                String.Join("\n",set.Files)+"\n\n"+detail+"\nYour original input outside this folder is safe.",
-                "Delete project",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-            var hwnd=new System.Windows.Interop.WindowInteropHelper(Win).Handle;
-            TrashProject(item,set,path=>KaraokePane.RecycleItem(path,hwnd));
+            if(MessageBox.Show(Win,"Permanently delete this project and "+(set.Files.Length-1)+" associated files?\n\n"+set.Folder+"\n\n"+
+                String.Join("\n",set.Files)+"\n\nThis cannot be undone. These files will skip the Recycle Bin. Other files will stay in place.",
+                "Permanently delete project",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            DeleteConfirmed(item,set);
         }catch(Exception ex){Alert(ex);RefreshRecents(false);}
     }
-    void TrashProject(ListedProject item,DeleteSet confirmed,Func<string,bool> recycle){
+    void DeleteConfirmed(ListedProject item,DeleteSet confirmed){
         var set=InspectProject(item);
         if(set.Whole!=confirmed.Whole||!set.Files.SequenceEqual(confirmed.Files)||!set.Versions.SequenceEqual(confirmed.Versions))
             throw new IOException("Project files changed. Review the refreshed list.");
         var d=Preferences.Data;
         string[] keep=(d.RecentVideos??new string[0]).Where(x=>!SongKey.SameFile(x,item.FileName)).ToArray();
-        RecycleSet(set,recycle);
+        DeleteFiles(set);
         d.RecentVideos=keep;d.RecentsInitialized=true;Preferences.Save();
-        Say("Project and files moved to the Windows Recycle Bin.");
+        Say("Project permanently deleted, including "+set.Files.Length+" files.");
         RefreshRecents(false);
     }
     // Recover descriptors deleted by the earlier test version.
@@ -369,7 +380,7 @@ namespace VoiceRoom {
                 Padding=new Thickness(6,0,6,0),Background=SongKey.SameFile(item.FileName,songProject==null?null:songProject.PathFor("Song.singlight"))?BrushFor("#28433E"):BrushFor("#262836")};
             System.Windows.Automation.AutomationProperties.SetName(b,"Open "+item.Artist+" "+item.Caption);
             b.Click+=delegate{OpenSession(item.FileName);};
-            var delete=new Button{Content="Delete project",ToolTip="Delete project and its files\n"+item.FileName,
+            var delete=new Button{Content="Delete project",ToolTip="Permanently delete project and files\n"+item.FileName,
                 FontSize=12,Height=46,Padding=new Thickness(6,0,6,0),Margin=new Thickness(5,0,0,4),
                 Background=BrushFor("#382633"),Foreground=BrushFor("#FFB9BF")};
             System.Windows.Automation.AutomationProperties.SetName(delete,"Delete project "+item.Artist+" "+item.Caption);

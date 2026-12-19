@@ -22,7 +22,7 @@
     <Button Grid.Column="2" x:Name="Fetch" Margin="9,0,0,0" Padding="6,0" Background="#80DEB6" Foreground="#142F28">Get MP3</Button>
    </Grid>
    <DockPanel Grid.Row="2">
-    <CheckBox x:Name="RecycleMP3" DockPanel.Dock="Right" Margin="12,0,0,0" FontSize="13" Visibility="Collapsed" IsChecked="True" ToolTip="After all videos are saved, move this download to the Recycle Bin only if the project has an identical MP3. Files you opened yourself stay untouched.">Recycle duplicate MP3 after export</CheckBox>
+    <CheckBox x:Name="DeleteMP3" DockPanel.Dock="Right" Margin="12,0,0,0" FontSize="13" Visibility="Collapsed" IsChecked="True" ToolTip="After all videos are saved, permanently delete this download only if the project has an identical MP3. Files you opened yourself stay untouched.">Delete duplicate MP3 after export</CheckBox>
     <TextBlock x:Name="LinkNote" Style="{StaticResource small}" TextTrimming="CharacterEllipsis" Text="YouTube audio imports directly. Spotify uses SpotiSaver. Only download audio you have permission to use."/>
    </DockPanel>
   </Grid>

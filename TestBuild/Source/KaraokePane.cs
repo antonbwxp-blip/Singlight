@@ -103,63 +103,28 @@ namespace VoiceRoom {
                 return Pipeline.Hash(copy)==p.Hash&&Pipeline.Hash(FileName)==p.Hash&&Unchanged();
             }catch(Exception){return false;}
         }
-        // Windows 8+ IFileOperation. Request recycling explicitly and never
-        // fall back to a permanent delete. Slot order follows shobjidl_core.h.
-        [ComImport,Guid("947AAB5F-0A5C-4C13-B4D6-4BF7836FC9F8"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IFileOperation {
-            void Advise();void Unadvise();void SetOperationFlags(uint flags);
-            void SetProgressMessage();void SetProgressDialog();void SetProperties();void SetOwnerWindow(IntPtr hwnd);
-            void ApplyPropertiesToItem();void ApplyPropertiesToItems();void RenameItem();void RenameItems();
-            void MoveItem();void MoveItems();void CopyItem();void CopyItems();
-            void DeleteItem(IntPtr item,IntPtr sink);void DeleteItems();void NewItem();
-            void PerformOperations();void GetAnyOperationsAborted([MarshalAs(UnmanagedType.Bool)]out bool aborted);
-        }
-        [DllImport("shell32.dll",CharSet=CharSet.Unicode,ExactSpelling=true,PreserveSig=false)]
-        static extern void SHCreateItemFromParsingName(string path,IntPtr bind,ref Guid iid,out IntPtr item);
-        internal bool Recycle(IntPtr hwnd){
-            return SendToBin(FileName,hwnd,Unchanged);
-        }
-        internal static bool SendToBin(string path,IntPtr hwnd,Func<bool> unchanged){
-            IntPtr item=IntPtr.Zero;IFileOperation op=null;
+        // Called after the final cancellation check. Keep the verified source
+        // and its project copy open while checking their hashes. A download
+        // that was edited, moved, or replaced is not a cleanup candidate.
+        internal bool DeleteDuplicate(Project p,CancellationToken token){
+            if(token.IsCancellationRequested||!VerifiedDuplicate(p))return false;
             try{
-                if(!unchanged())return false;
-                Guid iid=new Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE");
-                SHCreateItemFromParsingName(path,IntPtr.Zero,ref iid,out item);
-                op=(IFileOperation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("3AD05575-8857-4850-9277-11B85BDB8E09"),true));
-                const uint recycle=0x80000,warnIfPermanent=0x4000,silent=4,noConfirm=16,noErrors=0x400;
-                op.SetOperationFlags(0x20000000u|recycle|warnIfPermanent|silent|noConfirm|noErrors);
-                op.SetOwnerWindow(hwnd);
-                op.DeleteItem(item,IntPtr.Zero);
-                if(!unchanged())return false;
-                op.PerformOperations();bool aborted;op.GetAnyOperationsAborted(out aborted);
-                return !aborted&&!File.Exists(path)&&!Directory.Exists(path);
+                using(var copy=File.Open(Original(p),FileMode.Open,FileAccess.Read,FileShare.Read))
+                using(var source=File.Open(FileName,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete))
+                using(var sha=System.Security.Cryptography.SHA256.Create()){
+                    if(BitConverter.ToString(sha.ComputeHash(copy)).Replace("-","")!=p.Hash||
+                       BitConverter.ToString(sha.ComputeHash(source)).Replace("-","")!=p.Hash||!Unchanged())return false;
+                    if(token.IsCancellationRequested)return false;
+                    File.Delete(FileName);
+                }
+                return !File.Exists(FileName);
             }catch(Exception){return false;}
-            finally{
-                if(item!=IntPtr.Zero)Marshal.Release(item);
-                if(op!=null)Marshal.ReleaseComObject(op);
-            }
         }
-    }
-    internal static bool RecycleItem(string path,IntPtr owner){
-        try{
-            var dir=new DirectoryInfo(path);
-            if(!dir.Exists||dir.Parent==null||new DriveInfo(Path.GetPathRoot(dir.FullName)).DriveType!=DriveType.Fixed)return false;
-            var names=Array.ConvertAll(dir.GetFiles(),file=>file.FullName);
-            if(names.Length==0)return false;
-            return ImportedDownload.SendToBin(dir.FullName,owner,()=>{
-                for(var d=new DirectoryInfo(path);d!=null;d=d.Parent)
-                    if((d.Attributes&FileAttributes.ReparsePoint)!=0)return false;
-                if(Directory.GetDirectories(path).Length!=0||Directory.GetFiles(path).Length!=names.Length)return false;
-                foreach(string n in names)
-                    if(!File.Exists(n)||(File.GetAttributes(n)&(FileAttributes.ReparsePoint|FileAttributes.ReadOnly))!=0)return false;
-                return true;
-            });
-        }catch(Exception){return false;}
     }
     ImportedDownload download;
     void ShowCleanup(){
-        var option=Get<CheckBox>("RecycleMP3");
-        Show("RecycleMP3",download!=null&&active==null&&Choice("VideoMode").SelectedIndex!=1);
+        var option=Get<CheckBox>("DeleteMP3");
+        Show("DeleteMP3",download!=null&&active==null&&Choice("VideoMode").SelectedIndex!=1);
         option.IsEnabled=!Busy&&!syncing;
     }
     string videoSheet;
@@ -638,8 +603,8 @@ namespace VoiceRoom {
         int exportMode=Choice("VideoMode").SelectedIndex,key=Choice("VideoKey").SelectedIndex-6;
         job.InstrumentalOnly=exportMode==1;
         job.VideoSheet=videoSheet;job.KeepVocals=exportMode==2;job.WebCheck=Yes("Web");job.Duets=Yes("Duet");
-        var cleanup=Yes("RecycleMP3")&&exportMode!=1?download:null;
-        bool success=false,verifiedDuplicate=false,offerPreview=false;
+        var cleanup=Yes("DeleteMP3")&&exportMode!=1?download:null;
+        bool success=false,offerPreview=false;
         try{
             job.OriginalKey=videoKeys.Manual;
             job.DetectedKey=keyScan==null?-1:await keyScan;
@@ -658,8 +623,6 @@ namespace VoiceRoom {
                 if(job.Song.Lines.Count==0)review=false;
                 if(!review){
                     job.Render(job.Song,analyze?80:1);
-                    if(cleanup!=null&&!token.IsCancellationRequested)
-                        verifiedDuplicate=cleanup.VerifiedDuplicate(job.Song);
                 }
             });
             token.ThrowIfCancellationRequested();
@@ -675,11 +638,11 @@ namespace VoiceRoom {
                 if(!review){
                     download=null;
                     if(cleanup!=null){
-                        if(verifiedDuplicate&&cleanup.Recycle(Handle)){
+                        if(await Task.Run(()=>cleanup.DeleteDuplicate(job.Song,token))){
                             string copy=ImportedDownload.Original(job.Song);
                             if(path==cleanup.FileName)path=copy;
                             if(job.Song.Original==cleanup.FileName)job.Song.Original=copy;
-                            cleanupNote=" Duplicate download moved to Recycle Bin.";
+                            cleanupNote=" Duplicate download permanently deleted.";
                         }else cleanupNote=" MP3 download kept.";
                     }
                 }

@@ -54,19 +54,19 @@ namespace VoiceRoom {
         var selection=InspectProject(recent);
         if(selection.Whole||selection.Files.Length!=2)throw new Exception("Mixed folder selection");
         blocked=false;
-        try{TrashProject(recent,selection,path=>false);}catch(IOException){blocked=true;}
+        using(var locked=File.Open(pendingFile,FileMode.Open,FileAccess.Read,FileShare.Read)){
+            try{DeleteConfirmed(recent,selection);}catch(IOException){blocked=true;}
+        }
         if(!blocked||File.ReadAllText(pendingFile)!=originalProject||!File.Exists(pending.PathFor("Instrumental.mp3"))||
-            !Preferences.Data.RecentVideos.Contains(pendingFile))throw new Exception("Recycle rejection did not roll back");
+            !Preferences.Data.RecentVideos.Contains(pendingFile))throw new Exception("Locked file did not roll back");
         string duplicate=Path.Combine(pending.Folder,"Song (2).singlight");
         File.Copy(pendingFile,duplicate);
         if(InspectProject(recent).Files.Length!=1)throw new Exception("Shared media selected");
         File.Move(duplicate,duplicate+".kept");
-        string fakeBin=Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory,"TestBin")).FullName;
-        string mixed=Path.Combine(fakeBin,"Mixed");
-        TrashProject(recent,selection,path=>{Directory.Move(path,mixed);return true;});
-        if(File.Exists(pendingFile)||File.Exists(pending.PathFor("Instrumental.mp3"))||!File.Exists(Path.Combine(mixed,"Instrumental.mp3"))||
-            File.ReadAllText(Path.Combine(mixed,"Song.singlight"))!=originalProject||File.ReadAllText(keepFile)!="preserve me"||
-            !File.Exists("check.mp3")||!File.Exists(duplicate+".kept")||Preferences.Data.RecentVideos.Contains(pendingFile))
+        DeleteConfirmed(recent,selection);
+        if(File.Exists(pendingFile)||File.Exists(pending.PathFor("Instrumental.mp3"))||
+            File.ReadAllText(keepFile)!="preserve me"||!File.Exists("check.mp3")||!File.Exists(duplicate+".kept")||
+            Preferences.Data.RecentVideos.Contains(pendingFile)||Directory.GetFileSystemEntries(pending.Folder).Length!=2)
             throw new Exception("Mixed folder delete");
         var complete=new Project{Title="Complete",Artist="Maker",Duration=4,Dual=true,NamedVideo=true,AudioStem="Maker - Complete",
             Folder=Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory,"Maker - Complete - Karaoke")).FullName};
@@ -78,23 +78,16 @@ namespace VoiceRoom {
         var selectedProject=Existing(new[]{fullProject},false,complete.Folder).Single();
         var allFiles=InspectProject(selectedProject);
         if(!allFiles.Whole||allFiles.Files.Length!=8)throw new Exception("Missing project files");
-        string fullBin=Path.Combine(fakeBin,"Full");
         string added=Path.Combine(complete.Folder,"my recording.mp3");
         File.WriteAllText(added,"keep this");
         blocked=false;
-        try{TrashProject(selectedProject,allFiles,path=>{throw new Exception("Recycled changed folder");});}catch(IOException){blocked=true;}
+        try{DeleteConfirmed(selectedProject,allFiles);}catch(IOException){blocked=true;}
         if(!blocked||File.ReadAllText(added)!="keep this")throw new Exception("Unchecked files after confirmation");
-        File.Move(added,Path.Combine(fakeBin,"kept.mp3"));
-        TrashProject(selectedProject,allFiles,path=>{Directory.Move(path,fullBin);return true;});
-        if(Directory.Exists(complete.Folder)||Directory.GetFiles(fullBin).Length!=8||!File.Exists("check.mp3"))
+        File.Move(added,Path.Combine(pending.Folder,"kept.mp3"));
+        DeleteConfirmed(selectedProject,allFiles);
+        if(Directory.Exists(complete.Folder)||!File.Exists("check.mp3")||!File.Exists(keepFile))
             throw new Exception("Whole project delete");
-        string shellTest=Directory.CreateDirectory(Path.Combine(fakeBin,"Temporary recycle test")).FullName;
-        File.WriteAllText(Path.Combine(shellTest,"sample.txt"),"generated test file");
-        bool accepted=KaraokePane.RecycleItem(shellTest,IntPtr.Zero);
-        if(accepted==Directory.Exists(shellTest)||!File.Exists(keepFile)||!File.Exists("check.mp3"))
-            throw new IOException("Windows folder recycle result");
-        Console.WriteLine("Windows shell accepted project folder recycling: "+accepted);
-        Console.WriteLine("PASS Delete project files, both videos, shared files, active session, changed folder and rollback with test recycle delegate");
+        Console.WriteLine("PASS permanent project deletion, both videos, shared files, active session, changed folder and locked-file rollback");
         if(!Object.Equals(watch.Content,"Preview song"))throw new Exception("Preview did not reset");
         if(preview.Visibility!=Visibility.Collapsed)throw new Exception("Unexpected preview option");
         Console.WriteLine("PASS reopen pending project, retry button and preview option");
@@ -672,15 +665,16 @@ namespace VoiceRoom {
         try{if(ticket.VerifiedDuplicate(songs[0]))throw new Exception("Incomplete dual export allowed cleanup");}
         finally{File.Move(other+".missing",other);}
         File.AppendAllText(f,"changed");
-        if(ticket.VerifiedDuplicate(songs[0])||ticket.Recycle(IntPtr.Zero)||!File.Exists(f))
+        if(ticket.VerifiedDuplicate(songs[0])||ticket.DeleteDuplicate(songs[0],CancellationToken.None)||!File.Exists(f))
             throw new Exception("Replaced download eligible for cleanup");
         string extra=Path.Combine(root,"unchanged.mp3");File.Copy(sample,extra);
         ticket=ImportedDownload.Capture(extra,root);
         if(ticket==null||!ticket.VerifiedDuplicate(songs[0]))throw new Exception("Export no longer intact");
-        bool sent=ticket.Recycle(IntPtr.Zero);
-        if(sent==File.Exists(extra)||!File.Exists(sample)||!File.Exists(ImportedDownload.Original(songs[0]))||!File.Exists(f))
-            throw new Exception("Wrong download recycled");
-        Console.WriteLine("PASS download cleanup gates, export completeness and source protection. Shell recycle: "+sent);
+        if(ticket.DeleteDuplicate(songs[0],new CancellationToken(true))||!File.Exists(extra))throw new Exception("Download lost after cancellation");
+        bool sent=ticket.DeleteDuplicate(songs[0],CancellationToken.None);
+        if(!sent||File.Exists(extra)||!File.Exists(sample)||!File.Exists(ImportedDownload.Original(songs[0]))||!File.Exists(f))
+            throw new Exception("Incorrect download deletion");
+        Console.WriteLine("PASS verified permanent download deletion, export completeness and source protection: "+sent);
     }
  }
 }
