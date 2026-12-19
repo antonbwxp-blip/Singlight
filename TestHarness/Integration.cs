@@ -1,0 +1,102 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using System.Threading;
+using System.Threading.Tasks;
+using Project=Singlight.Project;
+using Engine=Singlight.Studio;
+namespace VoiceRoom {
+ internal partial class Studio {
+    internal async Task ExerciseSession(Project p,Project other){
+        await SendToRecorder(p,true);
+        if(!OnRecord||!HasTrack||!cachedProject||stripped!=back||Pick("BackingMode").SelectedIndex!=0||
+            Recording||stage==null||!stage.Visible||sessionKey!=3)throw new Exception("Automatic Record transfer");
+        var music=back;
+        Pick("BackingMode").SelectedIndex=1;
+        for(int j=0;j<600&&Locked;j++)await Task.Delay(50);
+        if(Locked||!cachedProject||back==music||Pick("BackingMode").SelectedIndex!=1||sessionKey!=3)throw new Exception("Vocal version switch");
+        Get<CheckBox>("ReplaceSinger").IsChecked=true;
+        var savedMusic=await LoadInstrumental();
+        if(savedMusic==back||savedMusic.Length!=back.Length||!music.Take(400000).SequenceEqual(savedMusic.Take(400000)))throw new Exception("Backing reuse");
+        Console.WriteLine("PASS Record handoff, idle microphone, both versions, existing instrumental reuse");
+        var sample=Enumerable.Range(0,Audio.Rate*5).Select(n=>(float)(.19*Math.Sin(n*Math.PI*2*233/Audio.Rate))).ToArray();
+        Adopt(sample);await Render();busy=false;Refresh();
+        if(!NeedsSave||source!=sample||result.Mix==null||!ReplaceSinger)throw new Exception("Monitor and mix");
+        var mix=result.Mix;
+        await SendToRecorder(other,true);
+        OpenSession(other.PathFor("Song.singlight"));
+        if(source!=sample||result.Mix!=mix||songProject!=p||!NeedsSave||Locked)throw new Exception("Unsaved take interrupted");
+        permitDiscard=true;
+        OpenSession(other.PathFor("Song.singlight"));
+        for(int j=0;j<600&&Locked;j++)await Task.Delay(50);
+        if(Locked||Have||!HasTrack||!SongKey.SameFile(backingPath,other.PathFor("Karaoke.mp4"))||
+            !SongKey.SameFile(Preferences.Data.RecentVideos[0],other.PathFor("Song.singlight")))throw new Exception("Recent project switch");
+        Console.WriteLine("PASS Replace singer mix, protect unsaved recording, switch recent project");
+        Win.Close();
+    }
+ }
+ internal static class Integration {
+    static void Ensure(bool ok,string name){if(!ok)throw new Exception(name);}
+    static int Frequency(float[] x){
+        int count=0;
+        for(int n=Audio.Rate*4;n<Audio.Rate*5;n++)if(x[n-1]<=0&&x[n]>0)count++;
+        return count;
+    }
+    [STAThread] public static int Main(){
+        try{
+            var temp=Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory,"Fixtures")).FullName;
+            var gen=new Engine{Work=temp};
+            gen.FF("-f lavfi -i sine=frequency=220:sample_rate=44100:duration=4 -ac 2 -c:a libmp3lame -b:a 192k -metadata artist=Demo -metadata title=Fixture input.mp3");
+            var sample=gen.W("input.mp3");var lrc=gen.W("notes.lrc");
+            File.WriteAllText(lrc,"[00:00.40]Silver light\n[00:02.00]Turn to me");
+            StudioTests.TestRelease(sample);
+            StudioTests.Run();
+            var songs=new Project[3];
+            for(int mode=0;mode<=2;mode++){
+                var job=new Engine{Duets=mode==2,WebCheck=false,InstrumentalOnly=mode==1,KeepVocals=mode==2};
+                job.Separate(sample,temp,false,"en",lrc,"Aurora",720);
+                var p=job.Song;
+                p.Transpose=mode==2?-3:3;
+                job.Render(p,0);
+                var q=Project.Open(p.PathFor("Song.singlight"));songs[mode]=q;
+                Ensure(q.Transpose==p.Transpose&&q.Dual==(mode==0)&&q.KeepVocals==(mode==2),"Export settings");
+                Ensure(Directory.GetFiles(q.Folder,"*.mp4").Length==(mode==0?2:1),"MP4 count");
+                Ensure(File.Exists(q.PathFor("Karaoke.mp4"))&&q.Lines.Count==2,"Primary video and lines");
+                if(mode!=1){
+                    var full=q.PathFor(mode==0?"WithVocals.mp4":"Karaoke.mp4");
+                    Ensure(full.Contains("With Vocals"),"Video name");
+                    var data=Audio.Decode(full,false,true);
+                    var original=Audio.Decode(full,false,true,0,0,-q.Transpose,true);
+                    Ensure(Math.Abs(data.Length-7*Audio.Rate)<4800&&Math.Abs(original.Length-7*Audio.Rate)<4800,"Timeline length");
+                    Ensure(!data.Take(2*Audio.Rate).Any(v=>Math.Abs(v)>.001)&&!original.Take(2*Audio.Rate).Any(v=>Math.Abs(v)>.001),"Count in");
+                    int freq=Frequency(data),back=Frequency(original);
+                    Console.WriteLine("Measured {0} Hz at {1} semitones, {2} Hz restored",freq,q.Transpose,back);
+                    Ensure(Math.Abs(freq-220*Math.Pow(2,q.Transpose/12.0))<3&&Math.Abs(back-220)<3,"Correct pitch");
+                    if(mode==2){
+                        Ensure(q.StoredBacking&&File.Exists(q.PathFor("Backing.singlight.mp3")),"Saved MP3 backing");
+                        var reuse=SongKey.Read(q,2*data.Length,q.Transpose,true);
+                        Ensure(reuse.Length==2*data.Length&&!reuse.Take(Audio.Rate*6).Any(v=>v!=0),"Aligned backing");
+                    }
+                }
+                Console.WriteLine("PASS export mode "+mode+", project reopen, video files");
+            }
+            var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            var studio=new Studio(temp);
+            var win=studio.Win;win.ShowInTaskbar=false;win.Opacity=0;
+            win.Show();win.UpdateLayout();
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(win.Dispatcher));
+            var task=studio.ExerciseSession(songs[0],songs[1]);
+            if(!task.IsCompleted){
+                var frame=new DispatcherFrame();
+                task.GetAwaiter().OnCompleted(()=>frame.Continue=false);
+                Dispatcher.PushFrame(frame);
+            }
+            task.GetAwaiter().GetResult();app.Shutdown();
+            Console.WriteLine("PASS full Windows integration");return 0;
+        }catch(Exception e){Console.Error.WriteLine(e);return 1;}
+    }
+ }
+}

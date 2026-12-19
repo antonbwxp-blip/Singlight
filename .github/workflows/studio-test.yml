@@ -35,9 +35,27 @@ jobs:
           Remove-Item -LiteralPath 'Check.log'
           if (([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path SinglightStudio.exe))).Version.ToString() -ne '2.20.0.0') {throw 'Wrong app version'}
           Pop-Location
+      - name: Verify every export mode, pitch, session switching and saved backing on Windows
+        shell: powershell
+        timeout-minutes: 6
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $fx="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
+          Copy-Item -Path output\SinglightStudio -Destination checks -Recurse
+          Copy-Item TestHarness\Integration.cs checks\Source\Integration.cs
+          Push-Location checks\Source
+          $argsFile = (Get-Content Studio.rsp) -replace '^/out:.*','/out:..\Integration.exe' -replace '^/target:.*','/target:exe' -replace '^/main:.*','/main:VoiceRoom.Integration'
+          $argsFile | Set-Content -Encoding ASCII Test.rsp
+          & "$fx\csc.exe" "/lib:$fx\WPF" '@Test.rsp' /define:PREVIEW CheckUI.cs StudioTests.cs Integration.cs
+          if ($LASTEXITCODE) {throw 'Test compiler failed'}
+          Pop-Location
+          Push-Location checks
+          & .\Integration.exe
+          if ($LASTEXITCODE) {throw 'Playback, lyrics or export test failed'}
+          Pop-Location
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Singlight-Studio-2.20-Windows-x64-Test
           path: output/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
