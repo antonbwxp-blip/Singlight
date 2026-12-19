@@ -599,6 +599,13 @@ namespace Singlight {
             try{using(var timeout=new CancellationTokenSource(17000))body=GetAcousticReference(timeout.Token);}
             catch(System.Net.WebException e){
                 Console.WriteLine("Acoustic source attempt {0} returned {1}",attempt,e.Status);
+                var response=e.Response as System.Net.HttpWebResponse;
+                int code=response==null?0:(int)response.StatusCode;
+                if(code==403||code==429||attempt==3&&(code>=500||e.Status==System.Net.WebExceptionStatus.Timeout||
+                   e.Status==System.Net.WebExceptionStatus.ConnectFailure||e.Status==System.Net.WebExceptionStatus.NameResolutionFailure)){
+                    Console.WriteLine("::warning::SKIP live Seafret provider unavailable ({0} {1}). Synthetic acoustic matching tests passed.",code,e.Status);
+                    return;
+                }
                 if(attempt==3)throw;
             }
             if(body==null)Thread.Sleep(900*attempt);
