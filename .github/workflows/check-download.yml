@@ -13,7 +13,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --proto '=https' --proto-redir '=https' -sSL --retry 2 --max-time 90 -D headers -o preview.zip -w '%{http_code} %{size_download}\n' 'https://nightly.link/antonbwxp-blip/Singlight/actions/runs/50458809586/Singlight-Studio-2.20.3-Windows-x64-Test.zip'
+          curl --proto '=https' --proto-redir '=https' -sSL --retry 2 --max-time 90 -D headers -o preview.zip -w '%{http_code} %{size_download}\n' 'https://nightly.link/antonbwxp-blip/Singlight/suites/136360748719/artifacts/17297906539'
           grep -Ei '^(HTTP/|content-type:|content-disposition:)' headers
           echo '2d1a859ce1fffff39ee99a9976f1a4b55d5bd62224ec107d8ec713fb5bab21b9  preview.zip' | sha256sum -c -
           unzip -tq preview.zip
