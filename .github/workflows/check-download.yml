@@ -32,3 +32,8 @@ jobs:
               print('HELR',item['artistName'],item['trackName'],item['id'],len(t),len(lines),len(times),difflib.SequenceMatcher(None,t,tokens(b),autojunk=False).ratio())
               print('HETIMES',','.join(times))
               print('HEDIFFER',[(k,j-i,l-m,i,m) for k,i,j,m,l in difflib.SequenceMatcher(None,t,tokens(b),autojunk=False).get_opcodes() if k!='equal'])
+              if item['id']==41930059:
+                import itertools
+                print('HECOUNTS', [len(tokens(l)) for l in item['syncedLyrics'].splitlines()])
+                print('HEROWS', [len(tokens(l)) for l in b.splitlines() if l.strip()])
+                print('HEPAIR', [(i,j) for i,j in enumerate(itertools.accumulate([0]+[len(tokens(l)) for l in item['syncedLyrics'].splitlines()]))])
