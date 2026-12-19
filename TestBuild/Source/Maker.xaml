@@ -36,7 +36,7 @@
      <TextBlock Text="Song" FontSize="19" FontWeight="SemiBold"/>
      <TextBlock x:Name="Source" HorizontalAlignment="Right" Foreground="#80DEB6" FontSize="13" Text="MP3"/>
      <Grid Grid.Row="1" Width="185" Height="185">
-      <Ellipse x:Name="DiscLight" Margin="-80" IsHitTestVisible="False" Visibility="Collapsed"/>
+      <Rectangle x:Name="DiscLight" Width="316" Height="316" Margin="-65.5" IsHitTestVisible="False" Visibility="Collapsed"/>
       <Ellipse Fill="#11131E" Stroke="#454355" StrokeThickness="2"/>
       <Ellipse Margin="8" Stroke="#303142" StrokeThickness="1.5"/>
       <Ellipse Margin="15" Stroke="#343446" StrokeThickness="1"/>
@@ -81,6 +81,7 @@
       <TextBlock Style="{StaticResource small}" Text="Resolution" Margin="0,0,0,40"/>
       <ComboBox x:Name="Resolution" Margin="0,29,0,0"/>
       <TextBlock Grid.Column="2" Style="{StaticResource small}" Text="Lyric highlight" Margin="0,0,0,40"/>
+      <Button Grid.Column="2" x:Name="GlowPreview" HorizontalAlignment="Right" VerticalAlignment="Top" Padding="4,0" Height="24" MinHeight="0" FontSize="13" Foreground="#83DFBB" Background="Transparent" Content="Preview glow"/>
       <ComboBox Grid.Column="2" x:Name="Theme" Margin="0,29,0,0"/>
      </Grid>
      <Border Grid.Row="3" Background="#36394B" Height="1"/>

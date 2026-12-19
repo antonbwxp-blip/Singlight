@@ -353,6 +353,8 @@ namespace VoiceRoom {
         };
         owner.ContentRendered+=delegate{rendered=true;Activate();};
         owner.Activated+=delegate{Activate();};
+        Bind("GlowPreview",()=>{if(!Busy)RenderLight(!lightTime.IsRunning);});
+        Choice("Theme").SelectionChanged+=delegate{if(!Busy&&lightTime.IsRunning)RenderLight(true);};
         motion.Tick+=delegate{MoveGlow();};timer.Tick+=delegate{
             if(playing&&Player.Status("mode")!="playing")Stop();
             if(active!=null&&active.Site!="YouTube"&&waiting.Elapsed.TotalSeconds>=12)Show("HelpImport",true);
@@ -550,64 +552,105 @@ namespace VoiceRoom {
         Stop();Player.Play(file);playing=true;playingPath=file;
         Btn(file==path?"Preview":"Listen").Content="Stop";
     }
-    static RadialGradientBrush Light(Color color,Point center,double rx,double ry,byte alpha){
-        var b=new RadialGradientBrush{Center=center,GradientOrigin=center,RadiusX=rx,RadiusY=ry};
-        for(int k=0;k<=32;k++){
-            double t=k/32.0;
-            color.A=(byte)Math.Round(alpha*(1-t*t)*(1-t*t)/(1+.76*t*t));
-            b.GradientStops.Add(new GradientStop(color,t));
+
+    // Render directly against the Song panel color. No translucent WPF
+    // gradient or blur surface is left to clip at the edge of the halo.
+    static ImageBrush DiscBloom(Color c){
+        const int n=474;
+        int[] pix=new int[n*n];
+        var rng=new Random(912);
+        for(int y=0;y<n;y++)for(int x=0;x<n;x++){
+            double dx=(x+.5)/1.5-158,dy=(y+.5)/1.5-158;
+            double distance=Math.Sqrt(dx*dx+dy*dy);
+            double u=Math.Min(1,Math.Max(0,(distance-79)/75));
+            double w=1-u*u*u*(10+u*(-15+6*u));
+            double a=.225*w*Math.Exp(-Math.Max(0,distance-90)/34);
+            double d=rng.NextDouble();
+            int r=(int)(27+(c.R-27)*a+d);
+            int g=(int)(29+(c.G-29)*a+(d+.333333)%1);
+            int b=(int)(41+(c.B-41)*a+(d+.666667)%1);
+            pix[y*n+x]=(r<<16)|(g<<8)|b;
         }
-        return b;
+        var bitmap=BitmapSource.Create(n,n,96,96,PixelFormats.Bgr32,null,pix,n*4);
+        bitmap.Freeze();
+        var brush=new ImageBrush(bitmap);brush.Freeze();return brush;
     }
-    static System.Windows.Media.Effects.BlurEffect SoftGlow(double radius){
-        var blur=new System.Windows.Media.Effects.BlurEffect{Radius=radius,
-            KernelType=System.Windows.Media.Effects.KernelType.Gaussian,
-            RenderingBias=System.Windows.Media.Effects.RenderingBias.Performance};
-        blur.Freeze();return blur;
-    }
-    // Composite the two lights before quantization. A fixed triangular
+    // Composite the two lights before quantization. A fixed stratified
     // dither preserves fractional shades as the lights move.
-    const int GW=1024,GH=576;
-    readonly int[] shades=new int[GW*GH];
-    readonly short[] grain=new short[GW*GH];
+
+    int GW,GH;
+    int[] shades;
+    readonly int[] grain=new int[256*256];
+    Grid skyField;
+    int pendingW,pendingH,stable;
     WriteableBitmap sky;
     Point spotCenter;
     Color tint;
-    static double Falloff(double r){
-        if(r>=1)return 0;
-        return (1-r)*(1-r)/(1+.76*r);
+
+    static double Ramp(double value){
+        double x=value-.5; double t=.5+.5*x/Math.Sqrt(.16+x*x);
+        return t*t*(3-2*t);
     }
     internal void PaintSky(double t){
-        double x1=.19+.21*Math.Sin(.96*t),y1=.44+.34*Math.Cos(1.23*t);
-        double x2=.84+.19*Math.Cos(1.08*t),y2=.47+.39*Math.Sin(.93*t);
-        spotCenter=new Point(x1,y1);
+        // Open diagonal washes with no circular boundary.
+        double shift=.105*Math.Sin(t*.87),tilt=.24*Math.Cos(t*.73);
+        spotCenter=new Point(shift,tilt);
+        double left=.37+.045*Math.Cos(t),right=.42+.05*Math.Sin(.92*t);
         for(int y=0;y<GH;y++){
-            double a=(y/(double)GH-y1)/.97,b=(y/(double)GH-y2)/.98;
-            for(int x=0;x<GW;x+=8){
-                double u=(x/(double)GW-x1)/.78,v=(x/(double)GW-x2)/.81;
-                double q=95.0/255*Falloff(v*v+b*b),p=(1-q)/3*Falloff(u*u+a*a);
-                int r=(int)(65536*(16+p*(tint.R-16)+119*q));
-                int g=(int)(65536*(17+p*(tint.G-17)+72*q));
-                int blue=(int)(65536*(24+p*(tint.B-24)+226*q));
-                u+=8.0/GW/.78;v+=8.0/GW/.81;
-                q=95.0/255*Falloff(v*v+b*b);p=(1-q)/3*Falloff(u*u+a*a);
-                int dr=((int)(65536*(16+p*(tint.R-16)+119*q))-r)>>3;
-                int dg=((int)(65536*(17+p*(tint.G-17)+72*q))-g)>>3;
-                int db=((int)(65536*(24+p*(tint.B-24)+226*q))-blue)>>3;
-                for(int i=y*GW+x,end=i+8;i<end;i++){
-                    int d=32768+grain[i]*640;
-                    shades[i]=((r+d)&0xff0000)|(((g+d)>>8)&0xff00)|((blue+d)>>16);
+            double h=y/(double)GH, offset=shift+(h-.5)*tilt;
+            double a=left*Ramp(1.1-.94*h+.11*Math.Sin(t*.8));
+            double b=right*Ramp(.88-.62*h+.12*Math.Cos(t*.75));
+            double p=a*Ramp(1+offset),q=b*Ramp(-.12-offset);
+            int r=(int)(65536*(16+p*(tint.R-16)+119*q));
+            int g=(int)(65536*(17+p*(tint.G-17)+72*q));
+            int blue=(int)(65536*(24+p*(tint.B-24)+226*q));
+            for(int x=0;x<GW;x+=16){
+                double u=(x+16.0)/GW;
+                p=a*Ramp(1+offset-u*1.17);q=b*Ramp(u*1.16-.12-offset);
+                int nr=(int)(65536*(16+p*(tint.R-16)+119*q));
+                int ng=(int)(65536*(17+p*(tint.G-17)+72*q));
+                int nb=(int)(65536*(24+p*(tint.B-24)+226*q));
+                int dr=(nr-r)>>4,dg=(ng-g)>>4,db=(nb-blue)>>4;
+                int row=y*GW,baseIndex=(y&255)<<8;
+                for(int i=x,end=Math.Min(x+16,GW);i<end;i++){
+                    int d=grain[baseIndex+(i&255)];
+                    shades[row+i]=((r+d)&0xff0000)|(((g+((d+21845)&65535))>>8)&0xff00)|((blue+((d+43691)&65535))>>16);
                     r+=dr;g+=dg;blue+=db;
                 }
+                r=nr;g=ng;blue=nb;
             }
         }
         sky.WritePixels(new Int32Rect(0,0,GW,GH),shades,GW*4,0);
     }
     void InitSky(Grid field,Color color){
-        tint=color;
-        if(sky!=null)return;
-        var rng=new Random(909);
-        for(int i=0;i<grain.Length;i++)grain[i]=(short)(rng.Next(256)-rng.Next(256));
+
+        tint=color;skyField=field;
+        if(sky==null){
+            // Stratify each 4x4 tile, with a fixed random permutation.
+            // Only the fractional part of each channel is dithered.
+            var rng=new Random(909);
+            int[] order=new int[16];
+            for(int y=0;y<256;y+=4)for(int x=0;x<256;x+=4){
+                for(int j=0;j<16;j++){
+                    int k=rng.Next(j+1);order[j]=order[k];order[k]=j;
+                }
+                for(int j=0;j<16;j++)
+                    grain[(y+(j>>2))*256+x+(j&3)]=order[j]*4096+rng.Next(4096);
+            }
+        }
+        SizeSky(true);
+    }
+    void SizeSky(bool force){
+        var field=skyField;
+        var src=PresentationSource.FromVisual(field);
+        var m=src==null?Matrix.Identity:src.CompositionTarget.TransformToDevice;
+        int w=Math.Max(1,(int)Math.Round(field.ActualWidth*m.M11));
+        int h=Math.Max(1,(int)Math.Round(field.ActualHeight*m.M22));
+        double scale=Math.Min(1,Math.Sqrt(4200000.0/w/h));
+        w=Math.Max(1,(int)(w*scale));h=Math.Max(1,(int)(h*scale));
+        if(w!=pendingW||h!=pendingH){stable=0;pendingW=w;pendingH=h;}
+        if((w==GW&&h==GH)||(!force&&stable++<4))return;
+        GW=w;GH=h;shades=new int[w*h];
         sky=new WriteableBitmap(GW,GH,96,96,PixelFormats.Bgr32,null);
         field.Background=new ImageBrush(sky){Stretch=Stretch.Fill};
         foreach(UIElement layer in field.Children)layer.Visibility=Visibility.Collapsed;
@@ -616,31 +659,26 @@ namespace VoiceRoom {
     readonly Stopwatch lightTime=new Stopwatch();
 
     readonly RotateTransform spin=new RotateTransform();
-    readonly ScaleTransform pulse=new ScaleTransform();
+    
     void MoveGlow(){
         if(!lightTime.IsRunning||disposed||!View.IsVisible)return;
         double t=lightTime.Elapsed.TotalSeconds*.57;
-        PaintSky(t);
-        var halo=Get<System.Windows.Shapes.Ellipse>("DiscLight");
-        double beat=Math.Sin(t*2.55);
-        pulse.ScaleX=pulse.ScaleY=1.15+.09*beat;
-        halo.Opacity=.76+.24*beat;
+        SizeSky(false);PaintSky(t);
         spin.Angle=(t*102)%360;
     }
     void RenderLight(bool active){
         var field=(Grid)owner.FindName("MakerLight");
-        var halo=Get<System.Windows.Shapes.Ellipse>("DiscLight");
+        var halo=Get<System.Windows.Shapes.Rectangle>("DiscLight");
         var ring=Get<System.Windows.Shapes.Ellipse>("Orbit");
         motion.Stop();lightTime.Reset();
+        Btn("GlowPreview").Content=active&&!Busy?"Stop glow":"Preview glow";
         field.Opacity=active?1:0;
         Show("DiscLight",active);Show("Orbit",active);
         if(!active)return;
         var accent=Singlight.Video.Accent((string)Choice("Theme").SelectedItem);
         var color=Color.FromRgb(accent.R,accent.G,accent.B);
         InitSky(field,color);
-        halo.Effect=SoftGlow(16);
-        halo.Fill=Light(color,new Point(.5,.5),.5,.5,166);
-        halo.RenderTransformOrigin=new Point(.5,.5);halo.RenderTransform=pulse;
+        halo.Fill=DiscBloom(color);
         ring.Stroke=new SolidColorBrush(color);ring.RenderTransform=spin;
         lightTime.Start();MoveGlow();motion.Start();
     }
@@ -942,7 +980,7 @@ namespace VoiceRoom {
         if(!Busy)throw new Exception("Conversion did not start");
         await Task.Delay(230);double angle=spin.Angle;var spot=spotCenter;
         var glowField=(Grid)owner.FindName("MakerLight");
-        if(sky==null||!(glowField.Background is ImageBrush)||Get<FrameworkElement>("DiscLight").Effect==null)
+        if(sky==null||!(glowField.Background is ImageBrush)||!(Get<System.Windows.Shapes.Rectangle>("DiscLight").Fill is ImageBrush))
             throw new Exception("Missing soft light layers");
         CheckUI.Shot(owner,"glow-start.png");
         await Task.Delay(1150);
