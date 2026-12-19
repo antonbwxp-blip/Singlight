@@ -63,6 +63,24 @@ namespace VoiceRoom {
         Adopt(sample);await Render();busy=false;Refresh();
         if(!NeedsSave||source!=sample||result.Mix==null||!ReplaceSinger)throw new Exception("Monitor and mix");
         var mix=result.Mix;
+        string outDir=Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory,"TakeExport")).FullName;
+        foreach(int version in new[]{2,1,0}){
+            Choose(version);
+            string target=Path.Combine(outDir,version==2?"mix.mp3":version==1?"master.wav":"original.wav");
+            await SaveVersion(target);
+            if(!File.Exists(target)||result.Mix!=mix||source!=sample||!saved[version])
+                throw new Exception("Save version "+version);
+            if(version==0){
+                if(Label("Status").Text.Contains("LUFS"))throw new Exception("Leveled original");
+            }else{
+                var meter=RecordingLevel.Inspect(target);
+                if(!Label("Status").Text.Contains("LUFS")||Math.Abs(meter.Integrated+14)>.5||meter.Peak>-1)
+                    throw new Exception("Recording export "+version+" "+meter.Summary);
+                Console.WriteLine("PASS Record tab "+versions[version]+" save: "+meter.Summary);
+            }
+        }
+        Console.WriteLine("PASS actual Record tab saves for original, master, and mix");
+        await Render();busy=false;Refresh();mix=result.Mix;
         await SendToRecorder(other,true);
         OpenSession(other.PathFor("Song.singlight"));
         if(source!=sample||result.Mix!=mix||songProject!=p||!NeedsSave||Locked)throw new Exception("Unsaved take interrupted");
@@ -77,6 +95,58 @@ namespace VoiceRoom {
  }
  internal static class Integration {
     static void Ensure(bool ok,string name){if(!ok)throw new Exception(name);}
+    static void CheckRecordingLevels(Engine gen){
+        Ensure(!RecordingLevel.Applies(0,new Result())&&!RecordingLevel.Applies(1,new Result())&&
+            RecordingLevel.Applies(1,new Result{Analysis=new TakeAnalysis()})&&RecordingLevel.Applies(2,new Result()),"Export selection");
+        foreach(string kind in new[]{"quiet","loud","transients","silence","short"}){
+            int ch=kind=="quiet"||kind=="short"?1:2;
+            int frames=kind=="short"?12000:5*Audio.Rate+37;
+            float amplitude=kind=="quiet"?.022f:kind=="loud"?.89f:kind=="silence"?0f:.062f;
+            var samples=new float[frames*ch];
+            for(int n=0;n<frames;n++){
+                double t=n/(double)Audio.Rate;
+                float value=amplitude*(float)(.74*Math.Sin(2*Math.PI*331*t)+.26*Math.Sin(2*Math.PI*1400*t));
+                if(kind=="transients"&&n%48000==24000)value=.99f;
+                samples[n*ch]=value;
+                if(ch==2)samples[n*ch+1]=value*.5f;
+            }
+            var original=(float[])samples.Clone();
+            foreach(string ext in new[]{".wav",".mp3"}){
+                string target=gen.W(kind+ext);
+                var read=Audio.SaveSelected(target,samples,ch,true);
+                Ensure(samples.SequenceEqual(original),"Input buffer modified");
+                var decoded=ext==".wav"?Audio.ReadWave(target):Audio.Decode(target,ch==2);
+                Ensure(decoded.Length==samples.Length,"Wrong frame count "+kind+ext+" "+decoded.Length+" expected "+samples.Length);
+                Ensure(read.Peak<=-1.0,"Peak ceiling "+kind+ext+" "+read.Summary);
+                if(kind=="silence")Ensure(decoded.All(x=>x==0),"Silence raised");
+                else if(kind=="short")Ensure(decoded.Max(x=>Math.Abs(x))<.12,"Short clip overboost");
+                else{
+                    Ensure(Math.Abs(read.Integrated+14)<=.4,"Integrated target "+kind+ext+" "+read.Summary);
+                    // Cross-check the encoded file with a different FFmpeg filter.
+                    var log=gen.Run("ffmpeg.exe","-nostdin -nostats -hide_banner -i "+Engine.Q(target)+
+                        " -af loudnorm=I=-14:TP=-1:LRA=11:print_format=json -f null -");
+                    Func<string,double> metric=name=>Double.Parse(System.Text.RegularExpressions.Regex.Match(
+                        log,"\""+name+"\"\\s*:\\s*\"([-0-9.]+)\"").Groups[1].Value,Engine.CI);
+                    double measured=metric("input_i"),peak=metric("input_tp");
+                    Ensure(Math.Abs(measured+14)<.55&&peak<=-1.0,"Cross-check "+kind+ext+" "+measured+" / "+peak);
+                    Console.WriteLine("PASS saved {0}{1} cross-check: {2} LUFS / {3} dBTP",kind,ext,measured,peak);
+                    if(ch==2&&ext==".wav"){
+                        for(int j=0;j<decoded.Length;j+=2)
+                            Ensure(Math.Abs(decoded[j+1]-.5*decoded[j])<.0001,"Unlinked stereo channels");
+                    }
+                }
+            }
+        }
+        var raw=new float[48000];raw[888]=.15f;
+        var plain=gen.W("raw.wav");var dry=gen.W("dry.wav");
+        Audio.Save(plain,raw,1);Audio.SaveSelected(dry,raw,1,false);
+        Ensure(File.ReadAllBytes(plain).SequenceEqual(File.ReadAllBytes(dry)),"Bypass changed WAV");
+        string absent=gen.W("absent");
+        try{Audio.SaveSelected(Path.Combine(absent,"test.wav"),raw,1,true);throw new Exception("Missing directory accepted");}
+        catch(DirectoryNotFoundException){}
+        Ensure(!Directory.GetFiles(gen.Work,"VoiceRoom-*").Any(),"Temporary audio left behind");
+        Console.WriteLine("PASS stereo image, duration, bypass, silence, short clips and export cleanup");
+    }
     static void CheckNamedKeys(){
         for(int key=0;key<24;key++){
             var notes=key<12?new[]{0,4,7}:new[]{0,3,7};
@@ -106,6 +176,7 @@ namespace VoiceRoom {
             gen.FF("-f lavfi -i sine=frequency=220:sample_rate=44100:duration=4 -ac 2 -c:a libmp3lame -b:a 192k -metadata artist=Demo -metadata title=Fixture input.mp3");
             var sample=gen.W("input.mp3");var lrc=gen.W("notes.lrc");
             File.WriteAllText(lrc,"[00:00.40]Silver light\n[00:02.00]Turn to me");
+            CheckRecordingLevels(gen);
             CheckNamedKeys();
             Ensure(MusicalKey.FromFile(sample)==-1,"Single tone incorrectly assigned a key");
             Singlight.Lyrics.TestAutomaticRetry();

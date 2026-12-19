@@ -29,6 +29,7 @@
 /main:VoiceRoom.Program
 /out:..\SinglightStudio.exe
 Audio.cs
+RecordingLevel.cs
 VoiceMask.cs
 Master.cs
 Video.cs

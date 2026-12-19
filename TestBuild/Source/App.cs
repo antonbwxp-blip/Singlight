@@ -17,7 +17,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("2.20.5.0")]
+[assembly:AssemblyVersion("2.20.6.0")]
 namespace VoiceRoom {
  internal partial class Studio {
     public Window Win;
@@ -217,6 +217,8 @@ namespace VoiceRoom {
         Pick("Tone").IsEnabled=Slide("Reduce").IsEnabled=Slide("Room").IsEnabled=Slide("Tune").IsEnabled=idle&&filters;
         Btn("Vocal").Content=filters?"Mastered":"Dry vocal";
         versions[1]=filters?"Mastered":"Dry vocal";
+        Btn("Export").ToolTip=(RecordingLevel.Applies(selected,result)?
+            "Save at -14 LUFS with a -1 dB true-peak ceiling":"Save without loudness adjustment")+"  ·  WAV or MP3  ·  Ctrl + S";
         foreach(string n in new[]{"Reduce","Room","Tune"})Slide(n).Opacity=filters?1:.3;
         Slide("Music").IsEnabled=Get<Grid>("Timing").IsEnabled=idle&&HasTrack;
         Get<Grid>("Timing").Opacity=HasTrack?1:.55;
@@ -612,15 +614,25 @@ namespace VoiceRoom {
         try{await SaveVersion(target);}catch(Exception ex){Alert(ex);}
     }
     async Task SaveVersion(string target){
-        Working("Saving");int choice=selected;var audio=Samples(choice);
+        int choice=selected;var audio=Samples(choice);
+        bool level=RecordingLevel.Applies(choice,result);
+        Working(level?"Leveling":"Saving");
         try{
             int channels=Channels(choice);
-            await Task.Run(()=>Audio.SaveSelected(target,audio,channels));
+            var bar=Get<ProgressBar>("Progress");
+            if(level)Say("Measuring the entire recording for a -14 LUFS export...");
+            Action<int> update=n=>Win.Dispatcher.BeginInvoke(new Action(()=>{
+                if(!busy)return;
+                bar.Value=n;
+                Say(n<60?"Balancing the output level...":"Checking the loudness and true peaks of the saved audio...");
+            }));
+            var reading=await Task.Run(()=>Audio.SaveSelected(target,audio,channels,level,update));
             root=Path.GetDirectoryName(target);saved[choice]=true;unsaved=false;
             Preferences.Data.AudioFolder=root;
             Preferences.Data.AudioFormat=String.Equals(Path.GetExtension(target),".mp3",StringComparison.OrdinalIgnoreCase)?2:1;
             bool remembered=Preferences.Save();
-            Say("Saved "+versions[choice].ToLowerInvariant()+" to "+target+(remembered?"":" (folder could not be remembered)"));
+            string measured=reading==null?"":"  ·  "+reading.Summary;
+            Say("Saved "+versions[choice].ToLowerInvariant()+measured+"  ·  "+target+(remembered?"":" (folder could not be remembered)"));
         }finally{busy=false;Refresh();}
     }
 #if PREVIEW
@@ -1028,7 +1040,7 @@ namespace VoiceRoom {
  internal static class Program {
     [STAThread] public static void Main(string[] args){
         if(args.Length==1&&args[0]=="--verify-build"){
-            try{StartupCheck.Run();File.WriteAllText("Check.log","PASS Singlight Studio 2.20.5 build checks");}
+            try{StartupCheck.Run();File.WriteAllText("Check.log","PASS Singlight Studio 2.20.6 build checks");}
             catch(Exception ex){File.WriteAllText("Check.log",ex.ToString());Environment.ExitCode=1;}
             return;
         }

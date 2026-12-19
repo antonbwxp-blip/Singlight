@@ -1,4 +1,4 @@
-SINGLIGHT STUDIO 2.20.5 TEST   |   WINDOWS x64
+SINGLIGHT STUDIO 2.20.6 TEST   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
 Extract the entire ZIP into a new folder. Open SinglightStudio and double-click
@@ -26,6 +26,20 @@ in the original key. In Record, changing Sing in shifts the backing and
 guide for this session. It never moves the pitch of your recorded voice.
 A profile and a melody guide enable a suggested singing key. A song
 that modulates can only show one main key. Confirm it by ear.
+
+RECORDING LOUDNESS
+
+Select Mastered or Mix and press Ctrl + S. Singlight measures the entire
+recording, targets -14 LUFS integrated and keeps true peaks below -1 dBTP.
+The same gain is applied to both channels so your vocal and backing balance
+stays intact. A limiter controls peaks only when more headroom is needed.
+Singlight checks the finished WAV or MP3 and shows its measured levels
+beside the saved filename.
+
+Original and dry vocal exports keep their existing levels. Match preview
+levels and the monitor slider affect listening only. A very quiet or short
+clip may stay below the target to avoid bringing up noise or clipping.
+The karaoke backing videos are unchanged.
 
 WHAT TO TRY FIRST
 

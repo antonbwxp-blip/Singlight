@@ -53,12 +53,14 @@ namespace VoiceRoom {
         var b=new byte[65536];
         for(int i=0;i<v.Length;){int bytes=Pack(v,i,b);output.Write(b,0,bytes);i+=bytes/2;}
     }
-    public static void SaveSelected(string target,float[] v,int channels){
+    public static RecordingLevel.Reading SaveSelected(string target,float[] v,int channels,bool level=false,Action<int> progress=null){
+        RecordingLevel.Reading reading=null;
         string ext=Path.GetExtension(target).ToLowerInvariant();
         if(ext!=".mp3"&&ext!=".wav")throw new Exception("Choose a .wav or .mp3 filename.");
         string temp=Path.Combine(Path.GetDirectoryName(target),"VoiceRoom-"+Guid.NewGuid().ToString("N")+ext);
         try{
-            if(ext==".wav")Save(temp,v,channels);
+            if(level)reading=RecordingLevel.Export(temp,v,channels,progress);
+            else if(ext==".wav")Save(temp,v,channels);
             else{
                 var info=new ProcessStartInfo(Ffmpeg,"-loglevel error -nostdin -f s16le -ar 48000 -ac "+channels+" -i pipe:0 -c:a libmp3lame -b:a 256k \""+temp+"\""){
                     UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true};
@@ -70,6 +72,7 @@ namespace VoiceRoom {
                 }
             }
             if(File.Exists(target))File.Replace(temp,target,null);else File.Move(temp,target);
+            return reading;
         }finally{if(File.Exists(temp))File.Delete(temp);}
     }
     public static void Header(Stream f,int channels,int rate,int bytes){
