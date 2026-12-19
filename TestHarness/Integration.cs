@@ -1045,6 +1045,14 @@ using System.Threading;
         check(OfferTranscript(draft)&&RefineDraft(draft,CancellationToken.None,sample)==1&&
             draft.TimingPreview[6].Text.Contains("stone ")&&draft.Draft[6].Text.Contains("stony")&&
             draft.TimingPreview[6].Marks[1]==.24&&draft.Pending,"recover isolated word from partial source");
+        string exact=String.Join("\n",draft.TimingPreview.Select(l=>l.Text));
+        check(CompareReading(draft,exact)!=null&&CompareReading(draft,exact+" extra")==null,"complete word sequence");
+        check(!PrepareAutomatic(draft,true)&&draft.Pending,"opt-in review preserves draft");
+        check(PrepareAutomatic(draft,false)&&!draft.Pending&&draft.Lines[6].Text.Contains("stone ")&&
+            draft.Lines[6].Marks[1]==.24&&!draft.Report.Contains("accepted"),"automatic corrected render");
+        var emptyDraft=new Project{Duration=60,Draft=new System.Collections.Generic.List<Line>()};
+        check(!PrepareAutomatic(emptyDraft,false)&&emptyDraft.Pending,"no invented lyrics");
+        Console.WriteLine("PASS automatic lyrics, optional preview, word order and no usable audio");
         var conflict=CloneDraft(p);conflict.Lines[6].Text="north6 green6 stony river6";
         Hold(conflict,"test");
         check(OfferTranscript(conflict)&&RefineDraft(conflict,CancellationToken.None,sample,sample.Replace("stone ","story "))==0,"contradictory evidence");

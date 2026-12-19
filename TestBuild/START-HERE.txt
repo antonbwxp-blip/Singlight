@@ -1,4 +1,4 @@
-SINGLIGHT STUDIO 2.20.17 TEST   |   WINDOWS x64
+SINGLIGHT STUDIO 2.20.18 TEST   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
 The animated glow has softer edges and smoother shading, both on screen
@@ -11,7 +11,8 @@ If the first lyric search is inconclusive, Singlight checks additional
 sources. The local context model compares nearby words and repeated
 passages. For unresolved songs up to twelve minutes long, new conversions
 can also run a second local transcription with continuous context.
-Suggested corrections remain in the preview for review.
+Singlight renders the best usable lyrics automatically. Choose Preview
+before rendering if you want to check the result first.
 
 If you downloaded the Start EXE, open it to unpack and launch the app.
 It uses a versioned folder next to the download and leaves older versions
@@ -37,7 +38,7 @@ Reopen an unfinished song to check again automatically when online lookup is
 enabled. The original project is unchanged until you save or render.
 Preview the draft if a match is uncertain. Next check jumps between lines
 that need attention. Back keeps your draft available for editing.
-A partial draft can have gaps. Listen first and accept it only if it fits.
+A partial draft can have gaps. You can edit and render again later.
 
 SINGING IN YOUR KEY
 

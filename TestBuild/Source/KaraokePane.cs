@@ -287,6 +287,7 @@ namespace VoiceRoom {
             Preferences.Data.EnhancedRemoval=quality==1;
             if(!Preferences.Save())Say("Could not save vocal removal preferences for next time.");
         };
+        Get<CheckBox>("Review").Click+=delegate{State();};
         Get<CheckBox>("DeleteMP3").Click+=delegate{
             if(Busy||download==null)return;
             if(Yes("DeleteMP3"))ImportedDownload.Remember(Song,download);
@@ -630,14 +631,14 @@ namespace VoiceRoom {
         Btn("Choose").Content=has?"Change song":"Choose MP3";
         bool guided=has&&Song.Pending&&Song.TimingPreview!=null;
         bool transcript=guided&&Song.TranscriptPreview;
-        Btn("Go").Content=Busy?"Cancel conversion":syncing?"Apply & render":transcript?"Preview draft":guided?"Preview timing":recovery!=null?"Cancel lookup":has&&Song.Pending?(Yes("Web")?"Retry lyrics":"Edit lyrics"):has?"Render Video":"Make karaoke video";
+        Btn("Go").Content=Busy?"Cancel conversion":syncing?"Apply & render":recovery!=null?"Cancel lookup":guided?(Yes("Review")?"Preview song":"Render Video"):has&&Song.Pending?(Yes("Web")?"Retry lyrics":"Edit lyrics"):has?"Render Video":"Make karaoke video";
         Btn("Go").IsEnabled=!web&&path!=null;
         Choice("VideoMode").IsEnabled=!has;
         if(has)Choice("VideoMode").SelectedIndex=Song.Dual?0:Song.KeepVocals?2:1;
         Choice("Quality").IsEnabled=!has;Choice("Language").IsEnabled=!has&&lrc==null;
         Get<CheckBox>("Web").IsEnabled=lrc==null;
         foreach(var item in new[]{"Web","Duet","Lrc"})Show(item,!has);
-        Show("Review",!has||Song.Pending&&!guided);
+        Show("Review",!has||Song.Pending);
         Show("Summary",has);ShowCleanup();
         foreach(var item in new[]{"Edit","Watch","Listen","OpenFolder"}){Show(item,has&&!web&&!syncing);Btn(item).IsEnabled=idle;}
         bool held=has&&Song.Pending,canReview=held&&Song.Draft.Exists(Singlight.Editor.Reviewable);
@@ -649,7 +650,7 @@ namespace VoiceRoom {
         Show("Send",movie&&!web&&!syncing);Btn("Send").IsEnabled=idle&&movie&&Song.Duration<=1197;
         Label("Destination").ToolTip=Label("Destination").Text=web?Path.Combine(Singlight.Downloads.Folder(),"Singlight"):has?Song.Folder:destination;
         Label("LyricTitle").Foreground=(Brush)new BrushConverter().ConvertFromString(held&&!Busy?"#FFCD77":"#F4F4FA");
-        Label("LyricTitle").Text=held?(Busy||recovery!=null?"Checking lyrics...":transcript?(Song.PartialTranscript?"Partial draft available.":"Check the detected words."):guided?"Lyrics found. Check the timing.":"No video created. Lyrics unconfirmed."):has?Song.Lines.Count+" timed lines":lrc==null?"Automatic lyrics":Path.GetFileName(lrc);
+        Label("LyricTitle").Text=held?(Busy||recovery!=null?"Checking lyrics...":transcript?(Song.PartialTranscript?"Partial draft available.":"Detected words ready."):guided?"Estimated timing ready.":"No video created. Lyrics unconfirmed."):has?Song.Lines.Count+" timed lines":lrc==null?"Automatic lyrics":Path.GetFileName(lrc);
         Btn("Lrc").Content=lrc==null?"Use LRC":"Clear LRC";
         if(has){
             Choice("Quality").SelectedIndex=Song.VocalMode==1?1:0;
@@ -756,11 +757,11 @@ namespace VoiceRoom {
             }else{
                 if(work.TimingPreview!=null){
                     original.TimingPreview=work.TimingPreview;original.TranscriptPreview=work.TranscriptPreview;
-                    original.PartialTranscript=work.PartialTranscript;
+                    original.PartialTranscript=work.PartialTranscript;original.WordAgreement=work.WordAgreement;
                 }
                 original.Report=work.Report;
-                Progress(0,original.TranscriptPreview?"Preview the draft or edit the detected words.":
-                    original.TimingPreview!=null?"Preview the suggested timing before rendering.":"Draft retained. Edit lyrics or import an LRC.");
+                Progress(0,original.TranscriptPreview?"Ready to render with detected words.":
+                    original.TimingPreview!=null?"Ready to render with estimated timing.":"Draft retained. Edit lyrics or import an LRC.");
             }
         }catch(OperationCanceledException){}
         catch(Exception){if(current())Progress(0,"Lookup unavailable. Your saved draft is unchanged.");}
@@ -807,9 +808,10 @@ namespace VoiceRoom {
     async void StartRendering(bool acceptPreview){
         if(Busy){Cancel(false);return;}
         if(path==null||active!=null)return;
-        if(!acceptPreview&&Song!=null&&Song.Pending&&Song.TimingPreview!=null){PreviewSong();return;}
+        bool readyDraft=!acceptPreview&&Song!=null&&Song.Pending&&Song.TimingPreview!=null;
+        if(readyDraft&&Yes("Review")){PreviewSong();return;}
         if(recovery!=null){CancelRecovery();Progress(0,"Lookup stopped. Your draft is unchanged.");State();return;}
-        if(!acceptPreview&&Song!=null&&Song.Pending&&!Yes("Web")){Edit(true);return;}
+        if(!acceptPreview&&!readyDraft&&Song!=null&&Song.Pending&&!Yes("Web")){Edit(true);return;}
         try{
             if(!Singlight.Setup.Ready())return;
             if(Song!=null){
@@ -817,6 +819,7 @@ namespace VoiceRoom {
                 if((File.Exists(movie)||(Song.Dual&&File.Exists(Song.PathFor("WithVocals.mp4"))))&&MessageBox.Show(owner,Song.Dual?"Replace the existing videos for this project?":"Replace "+Path.GetFileName(movie)+" with the new video?","Singlight",MessageBoxButton.OKCancel)!=MessageBoxResult.OK)return;
                 if(syncing)ApplySync();
                 if(acceptPreview){Singlight.Lyrics.AcceptTimingPreview(Song);stale=true;}
+                else if(readyDraft){Singlight.Lyrics.PrepareAutomatic(Song,false);stale=true;}
             }
         }catch(Exception ex){Warn(ex.Message);return;}
         Stop();
@@ -851,6 +854,8 @@ namespace VoiceRoom {
                     Singlight.Lyrics.Resolve(job.Song,token,videoSheet,message=>job.Report(60,message));
                     job.Song.Save();
                 }
+                token.ThrowIfCancellationRequested();
+                if(job.Song.Pending)Singlight.Lyrics.PrepareAutomatic(job.Song,review);
                 if(job.Song.Pending)return;
                 job.Song.Transpose=SongKey.Clamp(key);
                 job.Song.Theme=theme;job.Song.Height=height;
@@ -903,6 +908,7 @@ namespace VoiceRoom {
     bool simulated;
     string fixture;
     internal async Task TestConversion(string mp3){
+        if(Yes("Review"))throw new Exception("Preview should be optional");
         destination=Environment.CurrentDirectory;
         Choice("Resolution").SelectedIndex=1;
         Get<CheckBox>("Web").IsChecked=false;

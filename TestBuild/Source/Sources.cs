@@ -435,7 +435,36 @@ namespace Singlight {
         return CheckOnce(p,cancel,video,new LyricReplies(),24000);
     }
 
+    // Keep the vocal clock. Compare whole word sequences so a different
+    // edition cannot silently replace a repeated verse or chorus.
+    internal static string CompareReading(Project p,params string[] references){
+        if(!p.TranscriptPreview||p.TimingPreview==null)return null;
+        var tokens=p.TimingPreview.SelectMany(l=>Words(l.Text,0)).Select(w=>w.Key).ToArray();
+        if(tokens.Length<12||tokens.Length>6000)return null;
+        foreach(var body in references){
+            if(String.IsNullOrWhiteSpace(body)||body.Length>100000)continue;
+            var rows=CleanSheet(body).Where(t=>!SectionCue(t)&&!Filler(t));
+            if(tokens.SequenceEqual(Words(String.Join(" ",rows),0).Select(w=>w.Key)))
+                return "All "+tokens.Length+" words match a lyric source in order.";
+        }
+        return null;
+    }
+    internal static bool PrepareAutomatic(Project p,bool review){
+        if(review||!p.Pending)return false;
+        if(p.TimingPreview==null&&!OfferTranscript(p))return false;
+        bool audio=p.TranscriptPreview,partial=p.PartialTranscript;
+        string comparison=p.WordAgreement;
+        Studio.Check(new Project{Duration=p.Duration,Lines=p.TimingPreview});
+        p.Lines=p.TimingPreview;p.TimingPreview=null;p.Draft=null;
+        p.LyricSource=audio?"Automatic transcription":"Automatic studio timing";
+        p.Report=audio?(comparison!=null?comparison:
+            "Automatic transcription. Some words may be inaccurate."):"Automatic lyrics with estimated timing.";
+        if(partial)p.Report+=" Some sections may be missing.";
+        p.TranscriptPreview=p.PartialTranscript=false;
+        return true;
+    }
     internal static void Resolve(Project p,CancellationToken ct,string video,Action<string> progress=null,Func<string> listenAgain=null){
+        p.WordAgreement=null;
         var replies=new LyricReplies();
         ResolveWithRetries(p,ct,video,progress,CheckOnce,replies);
         ct.ThrowIfCancellationRequested();
@@ -448,7 +477,12 @@ namespace Singlight {
             }
             ct.ThrowIfCancellationRequested();
             try{RefineDraft(p,ct,replies.Extra,replies.GeniusText,replies.PlainText,video,
-                replies.CatalogText??(replies.Catalog==null?null:replies.Catalog.Reference),replies.Label,replies.IsraelText,second);}
+                replies.CatalogText??(replies.Catalog==null?null:replies.Catalog.Reference),replies.Label,replies.IsraelText,second);
+                var match=CompareReading(p,replies.Extra,replies.GeniusText,replies.PlainText,video,
+                    replies.CatalogText,replies.Label,replies.IsraelText);
+                p.WordAgreement=match;
+                if(match!=null)p.Report=match;
+            }
             catch(OperationCanceledException){throw;}
             catch(Exception){ct.ThrowIfCancellationRequested();}
         }

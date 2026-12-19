@@ -29,6 +29,7 @@ namespace Singlight {
   [ScriptIgnore] public string Reference;
   [ScriptIgnore] public List<Line> TimingPreview;
   [ScriptIgnore] public bool TranscriptPreview;
+  [ScriptIgnore] public string WordAgreement;
   [ScriptIgnore] public bool PartialTranscript;
   [ScriptIgnore] public bool Pending{get{return Draft!=null&&Lines.Count==0;}}
   public double Duration;
@@ -225,7 +226,7 @@ namespace Singlight {
       var reading=Json().Deserialize<Result>(File.ReadAllText(W("context.wav.json")));
       return String.Join("\n",reading.transcription.Select(x=>x.text.Trim()).Where(x=>x.Length>0&&!Lyrics.Filler(x)));
      });
-     Report(78,Song.Pending?"Waiting for confirmed lyrics.":"Lyrics checked. "+Song.Lines.Count+" lines ready.");
+     Report(78,Song.Pending?"Preparing the best available lyrics.":"Lyrics checked. "+Song.Lines.Count+" lines ready.");
     }
     if(lrc==null&&!WebCheck){
      Lyrics.Hold(Song,"Online lookup is off. Edit the words or import an LRC.");
