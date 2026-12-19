@@ -34,7 +34,7 @@ namespace Singlight {
     const string AcousticBody="93BA72F8696779A2E627147F34978B6987B44346A80371DE8BF52DC11BEA1F88";
     const string AcousticEncore="2E942FCABBACCFF30674666F2CC6388EA6EF8E1D88CA88923D7BF5384C05E7BD";
     const string AcousticTone="https://tone.tr/en/song/everlasting-acoustic";
-    const string AcousticLirik="https://lirik.web.id/s/seafret/lirik-lagu-seafret-everlasting-acoustic/";
+
 
     static string[] AcousticRows(string input,bool html){
         var rows=ParseAcoustic(input,html,false);
@@ -51,13 +51,28 @@ namespace Singlight {
         }
         // Normalize the two visually identical letter forms used on these pages.
         input=input.Replace('\u0435','e').Replace("\u200b","").Replace("\u00ad","").Replace('\u2014','-');
-        input=Regex.Replace(input,@"(?i)\[[^\]]{1,160}\]|\b(?:pre[\s~\p{Pd}]*)?(?:chorus|verse|bridge)(?:\s+\d+)?\b"," ",RegexOptions.None,time);
+        input=Regex.Replace(input,@"\[[^\]]{1,160}\]"," ",RegexOptions.None,time);
         var words=Words(input,0).Take(5000).ToList();
         int length=AcousticCounts.Sum();
         for(int start=0;start<=words.Count-length;start++){
             if(words[start].Key.Length!=5||TokenDigest(words.GetRange(start,9))!=AcousticOpening)continue;
-            var body=words.GetRange(start,length);
-            if(TokenDigest(body)!=AcousticBody)continue;
+            var body=new List<Word>(length);
+            int at=start;
+            foreach(int count in AcousticCounts){
+                // Only a boundary can carry a heading. A section name inside
+                // a sung phrase is an ordinary word and must be preserved.
+                if(at<words.Count){
+                    string key=words[at].Key;
+                    if(key=="pre"&&at+1<words.Count&&words[at+1].Key=="chorus"){at++;key="chorus";}
+                    if(key=="prechorus"||key=="chorus"||key=="verse"||key=="verse2"||key=="bridge"){
+                        at++;
+                        if(at<words.Count&&Regex.IsMatch(words[at].Key,@"^[1-9]$"))at++;
+                    }
+                }
+                if(at+count>words.Count)break;
+                body.AddRange(words.GetRange(at,count));at+=count;
+            }
+            if(body.Count!=length||TokenDigest(body)!=AcousticBody)continue;
             var rows=new List<string>();int pos=0;
             foreach(int count in AcousticCounts){
                 var row=String.Join(" ",body.GetRange(pos,count).Select(w=>w.Raw));
@@ -69,15 +84,17 @@ namespace Singlight {
         }
         return null;
     }
-    static string GetAcousticReference(CancellationToken token,Func<string,CancellationToken,string> fetch){
-        foreach(string url in new[]{AcousticTone,AcousticLirik}){
+    static string GetAcousticReference(CancellationToken token){
+        token.ThrowIfCancellationRequested();
+        string page;
+        try{page=FetchText(AcousticTone,token);}
+        catch(WebException ex){
             token.ThrowIfCancellationRequested();
-            try{
-                var rows=AcousticRows(fetch(url,token),true);
-                if(rows!=null)return String.Join("\n",rows);
-            }catch(Exception){token.ThrowIfCancellationRequested();}
+            if(ex.Status!=WebExceptionStatus.Timeout)throw;
+            page=FetchText(AcousticTone,token);
         }
-        return null;
+        var rows=AcousticRows(page,true);
+        return rows==null?null:String.Join("\n",rows);
     }
 
     // Require adjacent word matches throughout both verses, the bridge and

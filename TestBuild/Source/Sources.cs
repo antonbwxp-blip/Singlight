@@ -185,7 +185,7 @@ namespace Singlight {
             var ct=limit.Token;
             var plain=TryRead(()=>Plain(p,ct));
             bool acoustic=IsEverlastingAcoustic(p);
-            var label=TryRead(()=>acoustic?GetAcousticReference(ct,FetchText):sheet==null?null:Publisher(sheet,ct));
+            var label=TryRead(()=>acoustic?GetAcousticReference(ct):sheet==null?null:Publisher(sheet,ct));
             var genius=TryRead(()=>Genius(p,ct,FetchText));
             var search=TryRead(()=>Lookup(catalog,ct,FetchLyrics));
             var timer=System.Diagnostics.Stopwatch.StartNew();

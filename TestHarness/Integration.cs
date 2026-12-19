@@ -273,43 +273,16 @@ namespace Singlight {
         RequireEdition(held.Pending&&held.Draft.Count==58,"cancel lost pending words");
         Console.WriteLine("PASS acoustic metadata, noisy vocals, 58/59 endings, word times, singer labels, wrong song, missing verse, cancellation");
     }
-    static void InspectLayout(string page){
-        var ids="612E8B568912 8E674C586A0F 17657E5BCC74 35B16A54FC88 E624016F414A D341EFF8794E FD6A16007EEA C558A45D1573 2DF1FA13D06E EA34FBE1AF51 B06A2B7281C3 754590C8A912 BADAA52DE4D1 7D5C3D7F8C94 C95998D79448 831336078E34 7E7FF85A28B7 193D3B614D08 8C08154DDD02 CE99F37A8624 BADAA52DE4D1 D1B233ED7E98 56D1A5521D3B D4968598F2A9 C32932A96876 71367A2F9290 185560071D4E 81E2632B7AF7 AD538B92F58A 2DF1FA13D06E BADAA52DE4D1 7D5C3D7F8C94 C95998D79448 831336078E34 7E7FF85A28B7 193D3B614D08 8C08154DDD02 CE99F37A8624 EF7340E6FDA6 840950604E35 5C80E3E2E99C 3524E2BB20DD 9BE9F2A16098 16591C2CA8C9 8335BBCDB6E6 E46D6CC4A486 FD6A16007EEA E246A1F832F3 2DF1FA13D06E BADAA52DE4D1 7D5C3D7F8C94 C95998D79448 831336078E34 7E7FF85A28B7 193D3B614D08 8C08154DDD02 CE99F37A8624 BADAA52DE4D1".Split(' ');
-        string body=System.Text.RegularExpressions.Regex.Replace(page,@"(?is)<!--.*?-->|<(script|style|noscript|svg)\b[^>]*>.*?</\1\s*>"," ");
-        body=System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(body,@"<[^>]*>"," "));
-        body=body.Replace('\u0435','e').Replace("\u200b","").Replace("\u00ad","").Replace('\u2014','-');
-        body=System.Text.RegularExpressions.Regex.Replace(body,@"(?i)\[[^\]]{1,160}\]|\b(?:pre[\s~\p{Pd}]*)?(?:chorus|verse|bridge)(?:\s+\d+)?\b"," ");
-        var words=Words(body,0).Take(5000).ToList();
-        var places=new int[ids.Length];int pos=0;
-        for(int i=0;i<ids.Length;i++){
-            places[i]=-1;
-            for(int k=pos;k+AcousticCounts[i]<=words.Count;k++){
-                if(TokenDigest(words.GetRange(k,AcousticCounts[i])).StartsWith(ids[i])){
-                    places[i]=k;pos=k+AcousticCounts[i];break;
-                }
-            }
-        }
-        Console.WriteLine("HTML layout: {0} words, row positions {1}",words.Count,String.Join(",",places));
-        if(places[0]>=0)Console.WriteLine("Word lengths: {0}",String.Join(",",words.Skip(places[0]).Take(385).Select(x=>x.Key.Length)));
-        Console.WriteLine("Page title match {0}, lyric markers {1}, visible words {2}",page.Contains("Everlasting"),System.Text.RegularExpressions.Regex.Matches(page,@"(?i)lyrics").Count,body.Length);
-    }
     internal static void TestAcousticSources(){
-        // Optional web smoke test. Never log or save song text. The regression
+        // Live web check. Never log or save song text. The regression
         // tests above use deterministic synthetic data, independently of hosts.
-        string body=null;
-        using(var timeout=new CancellationTokenSource(17000)){
-            foreach(string url in new[]{AcousticTone,AcousticLirik}){
-                try{
-                    string page=FetchText(url,timeout.Token);
-                    var rows=AcousticRows(page,true);
-                    Console.WriteLine("Acoustic source {0}: {1}, {2} characters",new Uri(url).Host,rows==null?"no match":"verified",page.Length);
-                    if(rows!=null)body=String.Join("\n",rows);else InspectLayout(page);
-                }catch(Exception ex){Console.WriteLine("Acoustic source {0}: {1}",new Uri(url).Host,ex.Message);}
-            }
-        }
+        string body;
+        using(var timeout=new CancellationTokenSource(17000))body=GetAcousticReference(timeout.Token);
         if(body==null)throw new InvalidDataException("No verified acoustic source reachable");
         string[] lines=body.Split('\n');
         RequireEdition(lines.Length==58&&AcousticRows(body.Replace(lines[2],"different words"),false)==null,"reference digest");
+        string pageWithHeaders="<div>Verse 1</div>"+String.Join("<br/>",lines.Take(38))+"<div>Bridge</div>"+String.Join("<br/>",lines.Skip(38));
+        RequireEdition(AcousticRows(pageWithHeaders,true)!=null,"heading versus sung word");
         foreach(bool twice in new[]{false,true}){
             var sheet=twice?lines.Concat(new[]{lines.Last()}).ToArray():lines;
             var p=EditionFixture(sheet,true);
@@ -319,6 +292,12 @@ namespace Singlight {
             RequireEdition(trial.LyricSource!=null&&trial.Lines.Select(l=>l.Text).SequenceEqual(sheet),"live alignment");
             Studio.Check(trial);
             RequireEdition(draft==p.Draft&&p.Pending,"source draft modified");
+            if(twice){
+                using(var stop=new CancellationTokenSource(28000))Resolve(p,stop.Token,null);
+                RequireEdition(!p.Pending&&p.Draft==null&&p.LyricSource!=null&&p.Lines.Count==59,"retry through live lookup");
+                Studio.Check(p);
+                Console.WriteLine("PASS Retry lyrics with live retrieval and simulated saved draft");
+            }
         }
         Console.WriteLine("PASS live acoustic text, altered reference rejected, simulated vocal timings and both endings");
     }
