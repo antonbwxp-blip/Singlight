@@ -245,6 +245,10 @@ namespace VoiceRoom {
             gen.FF("-f lavfi -i sine=frequency=220:sample_rate=44100:duration=4 -ac 2 -c:a libmp3lame -b:a 192k -metadata artist=Demo -metadata title=Fixture input.mp3");
             var sample=gen.W("input.mp3");var lrc=gen.W("notes.lrc");
             File.WriteAllText(lrc,"[00:00.40]Silver light\n[00:02.00]אור כחול");
+            Singlight.Lyrics.TestArtistNames();
+            Singlight.Lyrics.TestIsraelSource();
+            Singlight.Lyrics.TestRepeatAudio();
+            Singlight.Lyrics.TestRecordings();
             Singlight.Lyrics.TestHebrew();
             Singlight.Lyrics.TestHurricane(gen.Work);
             CheckRecordingLevels(gen);
@@ -744,6 +748,191 @@ namespace VoiceRoom {
         if(!sent||File.Exists(extra)||!File.Exists(sample)||!File.Exists(ImportedDownload.Original(songs[0]))||!File.Exists(f))
             throw new Exception("Incorrect download deletion");
         Console.WriteLine("PASS verified permanent download deletion, export completeness and source protection: "+sent);
+    }
+ }
+}
+
+namespace Singlight {
+using System;
+using System.Linq;
+using System.Threading;
+
+
+
+ public static partial class Lyrics {
+    internal static void TestArtistNames(){
+        Action<bool,string> check=(ok,name)=>{if(!ok)throw new InvalidOperationException("Artist credits: "+name);};
+        check(ArtistMatches("Eden Ben-Zaken / Sasson Efram Shaulov","עדן בן זקן וששון איפרם שאולוב"),"mixed credits");
+        check(ArtistAliases("Eden Ben Zaken/ששון איפרם שאולוב").Take(2).SequenceEqual(
+            new[]{"Eden Ben Zaken","ששון איפרם שאולוב"}),"individual names first");
+        check(HebrewArtists("Eden Ben Zaken/ששון איפרם שאולוב").Distinct().SequenceEqual(
+            new[]{"עדן בן זקן","ששון איפרם שאולוב"}),"native order");
+        check(ArtistMatches("Demo (feat. NOA KIREL)","נוֹעָה קִירֶל"),"guest with vowel marks");
+        check(ArtistMatches("Adele (אדל)","אדל"),"native spelling in parentheses");
+        check(ArtistMatches("דנה ברק","Dana Barak")&&ArtistMatches("Dana Barak","דנה ברק"),"new Hebrew name");
+        check(ArtistAliases("Марина Соколова").Contains("marina sokolova")&&
+              ArtistMatches("Marina Sokolova","Марина Соколова"),"Cyrillic");
+        check(ArtistMatches("Sigur Rós","Sigur Ros"),"diacritics");
+        check(!ArtistMatches("עדן גולן","אייל גולן")&&!ArtistMatches("Eden Ben Zaken","Eden Golan"),"same given name or surname");
+        check(!ArtistMatches("Dana Bar","דנה ברק")&&!ArtistMatches("שירה","שירה לב"),"partial names");
+        check(!ArtistMatches("  ",null)&&!ArtistMatches("???","!!!"),"empty names");
+        var p=new Project{Artist="Eden Ben Zaken / שירה לב",Title="שיר בדיקה"};
+        string path="/אומנים/שירה_לב/שיר_בדיקה";
+        string result=HebrewSource(p,CancellationToken.None,(url,ct)=>{
+            string u=Uri.UnescapeDataString(url);
+            if(u.EndsWith("/שירה_לב"))return "<a href=\""+path+"\">שיר בדיקה</a>";
+            if(u.EndsWith(path))return "<section aria-label=\"מילות השיר שיר בדיקה\">בדיקה ראשונה עם מילים\nשורה נוספת עם מילים\nשורת בדיקה עם צלילים\nשורת סיום ללא לחן</section>";
+            return null;
+        });
+        check(result!=null,"release credited to second artist only");
+        Console.WriteLine("PASS multilingual artist credits, native discovery, unrelated names and co-artist recovery");
+    }
+ }
+}
+
+namespace Singlight {
+using System;
+using System.IO;
+using System.Threading;
+
+
+
+ public static partial class Lyrics {
+    internal static void TestIsraelSource(){
+        Action<bool,string> require=(ok,reason)=>{if(!ok)throw new InvalidDataException("Shironet "+reason);};
+        var p=new Project{Artist="Demo / רינה לדוגמה",Title="פנסי בדיקה"};
+        string link="<a href='/artist?type=lyrics&amp;lang=1&amp;prfid=125&amp;wrkid=4006'>פנסי <b>בדיקה</b></a>";
+        string url="https://mshironet.mako.co.il/artist?lang=1&prfid=125&type=lyrics&wrkid=4006";
+        string index="<a href='/artist?lang=1&amp;prfid=125'>רינה לדוגמה</a>";
+        string html="<h1>רינה לדוגמה - פנסי בדיקה</h1><span class='artist_lyrics_text'>בדיקה ראשונה כאן<br>בדיקה שנייה כאן<br/>בדיקה שלישית כאן<br />בדיקה שנייה כאן</span>";
+        string body="בדיקה ראשונה כאן\nבדיקה שנייה כאן\nבדיקה שלישית כאן\nבדיקה שנייה כאן";
+        var token=CancellationToken.None;
+        string result=IsraelSource(p,token,(u,t)=>u==url?html:u.Contains("/search?")?link:null);
+        require(result==body,"query and repeated rows");
+        result=IsraelSource(p,token,(u,t)=>u==url?html:u.Contains("heb_19_popular")?index:
+            u.EndsWith("prfid=125")?link:null);
+        require(result==body,"performer index");
+        require(IsraelSource(p,token,(u,t)=>u==url?html.Replace("רינה לדוגמה","אדם אחר"):link)==null,"wrong performer");
+        require(IsraelSource(p,token,(u,t)=>u==url?html.Replace("פנסי בדיקה","שם שונה"):link)==null,"wrong title");
+        require(IsraelSource(p,token,(u,t)=>u==url?"<h1>רינה לדוגמה - פנסי בדיקה</h1><p>Verify</p>":link)==null,"missing text");
+        require(IsraelSource(p,token,(u,t)=>u==url?html:link.Replace("/artist","https://example.org/artist"))==null,"off-site link");
+        require(IsraelSource(p,token,(u,t)=>u==url?html:link.Replace("wrkid=4006","wrkid=4006&amp;wrkid=777"))==null,"duplicate query key");
+        int requests=0;require(IsraelSource(p,token,(u,t)=>{requests++;throw new IOException();})==null&&requests<=6,"outage");
+        using(var stop=new CancellationTokenSource()){
+            bool cancelled=false;
+            try{IsraelSource(p,stop.Token,(u,t)=>{stop.Cancel();return link;});}
+            catch(OperationCanceledException){cancelled=true;}
+            require(cancelled,"cancel");
+        }
+        Console.WriteLine("PASS Shironet song and performer discovery, metadata, URL validation, outage and cancellation");
+    }
+ }
+}
+
+namespace Singlight {
+using System;
+
+
+
+ public static partial class Lyrics {
+    internal static void TestRepeatAudio(){
+        var p=new Project{Duration=32};
+        var data=new byte[150+32*50];
+        int[] melody={0,3,1,5,2,6,1,4,0,2,5,1,6,3,1,4};
+        int[] other={2,0,5,1,6,3,3,0,4,4,2,3,0,6,1,2};
+        // Eight seconds versus 8.32 s, shifted onset, key change,
+        // brief dropouts, vibrato and alternating octave jumps.
+        for(int i=0;i<400;i++){
+            data[150+i]=(byte)(112+4*melody[i/25]);
+            data[150+1100+i]=(byte)(112+4*other[i/25]);
+        }
+        for(int i=0;i<406;i++)
+            if(i%52>3)data[150+550+10+i]=(byte)(112+4*melody[i/26]+12+i%3-1-(i/52%2)*48);
+        p.PitchGuide=Convert.ToBase64String(data);
+        if(!RepeatedVocal(p,0,8,11,19.32)||!RepeatedVocal(p,11,19.32,0,8))
+            throw new Exception("Repeat audio: key, tempo or onset change rejected");
+        if(RepeatedVocal(p,0,8,22,30)||RepeatedVocal(p,0,8,1,9)||
+            RepeatedVocal(p,0,8,11,15)||RepeatedVocal(p,0,8,25,33)||
+            RepeatedVocal(p,Double.NaN,8,11,19)||RepeatedVocal(p,0,1,11,12))
+            throw new Exception("Repeat audio: unrelated or invalid span accepted");
+        for(int i=0;i<data.Length;i++)data[i]=i<150?(byte)0:(byte)120;
+        p.PitchGuide=Convert.ToBase64String(data);
+        if(RepeatedVocal(p,0,8,11,19))throw new Exception("Repeat audio: flat guide accepted");
+        Array.Clear(data,0,data.Length);
+        for(int i=0;i<80;i++)data[150+i]=data[150+550+i]=(byte)(96+4*melody[i/5]);
+        p.PitchGuide=Convert.ToBase64String(data);
+        if(RepeatedVocal(p,0,8,11,19))throw new Exception("Repeat audio: sparse guide accepted");
+        p.PitchGuide="broken";
+        if(RepeatedVocal(p,0,8,11,19))throw new Exception("Repeat audio: invalid guide accepted");
+        Console.WriteLine("PASS repeated vocal audio, transposition, octave slips, timing, unrelated melody, silence and sparse voice");
+    }
+ }
+}
+
+namespace Singlight {
+using System;
+using System.Linq;
+using System.IO;
+using System.Threading;
+
+
+ public static partial class Lyrics {
+    internal static void TestRecordings(){
+        Action<bool,string> check=(ok,test)=>{if(!ok)throw new Exception("Recording check: "+test);};
+        var p=new Project{Artist="Example",Title="Spring",Duration=86};
+        var rows=Enumerable.Range(0,20).Select(i=>"north"+i+" green"+i+" stone"+i+" river"+i).ToArray();
+        for(int i=0;i<rows.Length;i++)p.Lines.Add(new Line(1+4*i,4+4*i,rows[i]){Marks=new[]{0.0,.24,.5,.78}});
+        string all=String.Join("\n",rows);
+        string missing=all.Replace("stone7 ","").Replace("green11 ","");
+        var trial=CloneDraft(p);
+        string status=SelectSource(trial,new Project(),null,missing,all,null);
+        check(trial.LyricSource!=null&&FullText(trial,all)&&status.Contains("where sources differ"),"missing sung words");
+        var reverse=CloneDraft(p);
+        SelectSource(reverse,new Project(),null,all,missing,null);
+        check(FullText(reverse,all)&&reverse.LyricSource!=null,"source order");
+        var unverified=CloneDraft(p);
+        SelectSource(unverified,new Project(),null,all,null,null);
+        check(unverified.LyricSource==null,"one text response counted twice");
+        var wrong=CloneDraft(p);
+        SelectSource(wrong,new Project(),null,all.Replace("stone","snow").Replace("river","sea"),all,null);
+        check(wrong.LyricSource==null,"unrelated text");
+        string truncated=String.Join("\n",rows.Take(14));
+        var incomplete=CloneDraft(p);
+        SelectSource(incomplete,new Project(),null,truncated,truncated,null);
+        check(incomplete.LyricSource==null,"missing final verse");
+        var noisy=CloneDraft(p);
+        noisy.Lines[6].Text="north6 green6 river6";noisy.Lines[6].Marks=null;
+        SelectSource(noisy,new Project(),null,all,all,null);
+        check(noisy.LyricSource!=null&&FullText(noisy,all),"missing transcription word");
+        var repeat=CloneDraft(p);
+        for(int i=0;i<4;i++)repeat.Lines[12+i].Text=repeat.Lines[3+i].Text;
+        var repeated=String.Join("\n",repeat.Lines.Select(l=>l.Text));
+        var once=String.Join("\n",repeat.Lines.Where((l,i)=>i<12||i>15).Select(l=>l.Text));
+        var guide=new byte[150+86*50];
+        for(int i=0;i<800;i++){
+            int pitch=96+4*((i/20*7+i/45)%14);
+            guide[150+13*50+i]=(byte)pitch;
+            guide[150+49*50+i]=(byte)(pitch+12);
+        }
+        repeat.PitchGuide=Convert.ToBase64String(guide);
+        var result=CompareRecordings(repeat,new Project(),null,null,null,repeated,once);
+        check(result!=null&&result.Contains("matched by melody")&&FullText(repeat,repeated),"omitted chorus with a key change");
+        var noMusic=CloneDraft(repeat);noMusic.PitchGuide=null;
+        check(CompareRecordings(noMusic,new Project(),null,null,null,repeated,once)==null,"unsupported repeat");
+        var fragment=new Project{Duration=120,Lines=new System.Collections.Generic.List<Line>{
+          new Line(21,24,"a short phrase"),new Line(55,59,"one more phrase")}};
+        Hold(fragment,"offline");var original=fragment.Draft;
+        check(OfferTranscript(fragment)&&fragment.Pending&&fragment.PartialTranscript&&fragment.TimingPreview.Count==2,"short preview");
+        fragment.TimingPreview[0].Text="changed";
+        check(original[0].Text=="a short phrase"&&fragment.Lines.Count==0,"preview isolation");
+        var blank=new Project{Title=p.Title,Artist=p.Artist,Duration=p.Duration};
+        var entry=new Record{duration=p.Duration,trackName=p.Title,artistName="Unrelated",syncedLyrics=
+            String.Join("\n",p.Lines.Select(l=>"["+Studio.Clock(l.A)+"]"+l.Text))};
+        check(!KeepPreviewClock(blank,entry),"different artist suggested");
+        entry.artistName=p.Artist;
+        check(KeepPreviewClock(blank,entry)&&blank.Lines.Count==0&&blank.LyricSource==null&&
+            blank.TimingPreview.All(l=>l.Check=="Review"),"unverified clock is preview only");
+        Console.WriteLine("PASS differing sources, recorded omissions, missing verse, single source rejection, partial preview");
     }
  }
 }

@@ -36,6 +36,7 @@ namespace Singlight {
                    names.Any(a=>HebrewCredit(a,r.artistName??""))))
                 .OrderByDescending(r=>!String.IsNullOrWhiteSpace(r.syncedLyrics)).ThenBy(r=>Math.Abs(r.duration.Value-p.Duration)).Take(6)){
                 token.ThrowIfCancellationRequested();
+                KeepPreviewClock(p,r);
                 if(!String.IsNullOrWhiteSpace(r.syncedLyrics)&&r.syncedLyrics.Length<=100000){
                     try{
                         var lrc=Studio.ImportText(r.syncedLyrics,p.Duration+5);
@@ -57,7 +58,7 @@ namespace Singlight {
         }
         p.Lines=new List<Line>();return p.Reference=backup;
     }
-    static bool HebrewEvidence(Project p,string[] rows,out List<Word> heard,out Word[] expected,out int[] map){
+    static bool RecordingEvidence(Project p,string[] rows,out List<Word> heard,out Word[] expected,out int[] map){
         heard=new List<Word>();expected=Words(String.Join(" ",rows),0).ToArray();map=null;
         if(p.Lines==null||p.Lines.Count>3000||expected.Length<12||expected.Length>5000)return false;
         foreach(var l in p.Lines){
@@ -95,31 +96,31 @@ namespace Singlight {
         if(n<12||m<12||(long)n*m>8000000||Math.Min(n,m)<Math.Max(n,m)*.89)return false;
         return AnchorMap(left,right).Count(x=>x>=0)>=Math.Max(n,m)*.89;
     }
-    static string TimedHebrew(Project p,Project catalog,string[] local){
+    static string TimedHebrew(Project p,Project catalog,string[] local,string provider="Nagnu"){
         var rows=HebrewRows(catalog.Reference);
         if(rows==null||catalog.Lines==null||catalog.Lines.Count!=rows.Length||rows.Length<5)return null;
         List<Word> heard;Word[] words;int[] map;
-        if(!HebrewEvidence(p,rows,out heard,out words,out map))return null;
+        if(!RecordingEvidence(p,rows,out heard,out words,out map))return null;
         bool agree=HebrewAgreement(local,rows);
         var timed=catalog.Lines.Select((l,i)=>new Line(l.A,l.B,rows[i])).ToList();
         var reverse=Enumerable.Repeat(-1,heard.Count).ToArray();
         for(int i=0;i<map.Length;i++)if(map[i]>=0)reverse[map[i]]=i;
         var copy=CloneDraft(p);
-        string source=agree?"LRCLIB timing + Nagnu cross-check":"LRCLIB timing + recorded vocals";
+        string source=agree?"LRCLIB timing + "+provider+" cross-check":"LRCLIB timing + recorded vocals";
         string message=Synced(copy,timed,heard,words.ToList(),reverse,source);
         if(message==null||copy.Lines.Count(l=>l.Check=="Synced")<copy.Lines.Count*(agree?.42:.48))return null;
         p.Lines=copy.Lines;p.LyricSource=source;return message;
     }
-    static string MatchHebrew(Project p,Project catalog,string native,string video,string genius,string plain){
-        string[] local=HebrewRows(native);
-        string message=TimedHebrew(p,catalog,local);
+    static string MatchHebrew(Project p,Project catalog,string native,string video,string genius,string plain,string israel=null){
+        string[] local=HebrewRows(native),second=HebrewRows(israel);
+        string message=TimedHebrew(p,catalog,local??second,local==null?"Shironet":"Nagnu");
         if(message!=null)return message;
-        foreach(var pair in new[]{new{Rows=local,Name="Nagnu"},new{Rows=HebrewRows(catalog.Reference),Name="LRCLIB"},
+        foreach(var pair in new[]{new{Rows=local,Name="Nagnu"},new{Rows=second,Name="Shironet"},new{Rows=HebrewRows(catalog.Reference),Name="LRCLIB"},
                     new{Rows=HebrewRows(video),Name="Video description"},new{Rows=HebrewRows(genius),Name="Genius"},
                     new{Rows=HebrewRows(plain),Name="Lyrics.ovh"}}){
             if(pair.Rows==null)continue;
             List<Word> heard;Word[] words;int[] map;
-            if(!HebrewEvidence(p,pair.Rows,out heard,out words,out map)||map.Count(x=>x>=0)<words.Length*.50)continue;
+            if(!RecordingEvidence(p,pair.Rows,out heard,out words,out map)||map.Count(x=>x>=0)<words.Length*.50)continue;
             var trial=CloneDraft(p);
             string body=String.Join("\n",pair.Rows);
             try{Compare(trial,body,pair.Name,false,true);Studio.Check(trial);}catch{continue;}

@@ -39,7 +39,15 @@ namespace Singlight {
     }
     internal static string Genius(Project p,CancellationToken ct,Func<string,CancellationToken,string> fetch){
         if(String.IsNullOrWhiteSpace(p.Artist))return null;
-        var json=fetch("https://genius.com/api/search/song?per_page=8&q="+Uri.EscapeDataString(Lead(p.Artist)+" "+BaseTitle(p.Title)),ct);
+        foreach(var artist in new[]{Lead(p.Artist)}.Concat(ArtistAliases(p.Artist)).Distinct().Take(3)){
+            ct.ThrowIfCancellationRequested();
+            string body=GeniusForArtist(p,artist,ct,fetch);
+            if(!String.IsNullOrWhiteSpace(body))return body;
+        }
+        return null;
+    }
+    static string GeniusForArtist(Project p,string artist,CancellationToken ct,Func<string,CancellationToken,string> fetch){
+        var json=fetch("https://genius.com/api/search/song?per_page=8&q="+Uri.EscapeDataString(artist+" "+BaseTitle(p.Title)),ct);
         var data=Studio.Json().Deserialize<Identify.Envelope>(json).response;
         var hits=(data.hits??new Identify.Hit[0]).Concat((data.sections??new Identify.Section[0]).Where(x=>x!=null&&x.hits!=null).SelectMany(x=>x.hits));
         foreach(var hit in hits.Take(12)){
@@ -108,14 +116,17 @@ namespace Singlight {
         return !String.IsNullOrWhiteSpace(body)&&p.Lines.Count>=4&&
             p.Lines.All(l=>!Filler(l.Text))&&WordSequence(String.Join(" ",p.Lines.Select(l=>l.Text)))==WordSequence(body);
     }
-    // Never stitch local words into a reference. Require two providers to
-    // agree on the full word sequence unless an artist sheet is available.
-    internal static string SelectSource(Project p,Project catalog,string label,string plain,string genius,string video,Action timingMismatch=null){
+    // Publisher fingerprints take precedence over flexible recording comparisons.
+    internal static string SelectSource(Project p,Project catalog,string label,string plain,string genius,string video,Action timingMismatch=null,string israel=null){
         if(IsHurricane(p))return CheckHurricane(p,new[]{label,video,catalog.Reference,genius,plain},timingMismatch);
         if(IsEverlastingAcoustic(p))return CheckAcoustic(p,label,catalog.Reference,genius,plain,video,timingMismatch);
         var sheet=Profile(p);
+        if(sheet==null){
+            string selected=CompareRecordings(p,catalog,label,israel,video,genius,plain);
+            if(selected!=null)return selected;
+        }
         if(sheet==null&&HebrewTitle(p)){
-            string message=MatchHebrew(p,catalog,label,video,genius,plain);
+            string message=MatchHebrew(p,catalog,label,video,genius,plain,israel);
             if(message!=null)return message;
         }
         if(sheet!=null&&sheet.followAudio){
@@ -183,11 +194,12 @@ namespace Singlight {
     // just one source. Never combine different recordings or splice lyric lines.
     sealed class LyricReplies {
         public Project Catalog;
-        public string Label,PlainText,GeniusText;
+        public List<Line> PreviewClock;
+        public string Label,PlainText,GeniusText,IsraelText;
         public bool TimingMismatch;
         public string Match(Project p,string video){
             return SelectSource(p,Catalog??new Project(),Label,PlainText,GeniusText,video,
-                ()=>TimingMismatch=true);
+                ()=>TimingMismatch=true,IsraelText);
         }
         public static void Keep(ref string slot,string body){
             if(!String.IsNullOrWhiteSpace(body)&&body.Length<=100000)slot=body;
@@ -213,10 +225,11 @@ namespace Singlight {
             bool hebrew=sheet==null&&!hurricane&&!acoustic&&HebrewTitle(p);
             var catalog=CloneDraft(p);
             var label=TryRead(()=>hurricane?GetHurricaneReference(ct):acoustic?GetAcousticReference(ct):hebrew?HebrewSource(p,ct,FetchText):sheet==null?null:Publisher(sheet,ct));
+            var israel=TryRead(()=>hebrew?IsraelSource(p,ct,FetchText):null);
             var search=TryRead(()=>hurricane?HurricaneCatalog(catalog,ct):hebrew?HebrewCatalog(catalog,ct,FetchLyrics):Lookup(catalog,ct,FetchLyrics));
             var plain=TryRead(()=>Plain(p,ct));
             var genius=TryRead(()=>Genius(p,ct,FetchText));
-            var remaining=new List<Task<string>>{label,search,plain,genius};
+            var remaining=new List<Task<string>>{label,search,plain,genius,israel};
             string report=null;
             try{
                 // Don't wait for a slow service after another source has
@@ -229,22 +242,30 @@ namespace Singlight {
                     foreach(var task in remaining.Where(t=>t.IsCompleted).ToArray()){
                         remaining.Remove(task);
                         string body=Done(task);
+                        if(task==search&&task.Status==TaskStatus.RanToCompletion&&catalog.TimingPreview!=null)
+                            replies.PreviewClock=catalog.TimingPreview;
                         if(String.IsNullOrWhiteSpace(body))continue;
                         if(task==search){
                             if(String.IsNullOrWhiteSpace(catalog.Reference))continue;
                             replies.Catalog=catalog;
                         }else if(task==label)LyricReplies.Keep(ref replies.Label,body);
+                        else if(task==israel)LyricReplies.Keep(ref replies.IsraelText,body);
                         else if(task==plain)LyricReplies.Keep(ref replies.PlainText,body);
                         else LyricReplies.Keep(ref replies.GeniusText,body);
                         changed=true;
                     }
                     cancel.ThrowIfCancellationRequested();
-                    if(!changed||hebrew&&(remaining.Contains(search)||remaining.Contains(label)))continue;
+                    if(!changed)continue;
+                    if(hebrew&&(remaining.Contains(search)||
+                       (replies.Label==null&&replies.IsraelText==null&&(remaining.Contains(label)||remaining.Contains(israel)))))continue;
+                    // Give the timed catalog a chance to disambiguate a missing
+                    // verse before accepting two text-only replies.
+                    if(sheet==null&&!acoustic&&!hurricane&&remaining.Contains(search))continue;
                     report=replies.Match(p,video);
                     if(p.LyricSource!=null||replies.TimingMismatch)return report;
                 }
                 cancel.ThrowIfCancellationRequested();
-                return report??replies.Match(p,video);
+                return replies.Match(p,video);
             }finally{limit.Cancel();}
         }
     }
@@ -283,6 +304,7 @@ namespace Singlight {
             if(work.LyricSource!=null){
                 Studio.Check(work);
                 p.Lines=work.Lines;p.LyricSource=work.LyricSource;p.Draft=null;p.Report=report;
+                p.TimingPreview=null;p.TranscriptPreview=false;
                 return;
             }
             if(work.TimingPreview!=null){
@@ -292,6 +314,10 @@ namespace Singlight {
         }
         ct.ThrowIfCancellationRequested();
         Hold(p,report??"Lyrics unavailable. Your vocal timing is saved for another attempt.");
+        if(replies.PreviewClock!=null&&!replies.TimingMismatch&&Profile(p)==null&&!IsHurricane(p)&&!IsEverlastingAcoustic(p)){
+            p.TimingPreview=replies.PreviewClock;p.TranscriptPreview=p.PartialTranscript=false;
+            p.Report="Matching catalog edition found. Too few words were heard to verify it. Check the words and timing before rendering.";
+        }
     }
  }
 }

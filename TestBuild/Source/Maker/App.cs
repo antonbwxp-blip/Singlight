@@ -38,7 +38,8 @@ namespace Singlight {
    string path=File.Exists(p.Original)?p.Original:p.PathFor("Instrumental.mp3");
    bool guided=render&&p.Pending&&p.TimingPreview==lines;
    bool transcript=guided&&p.TranscriptPreview;
-   Lab(transcript?"Unverified words   /   Check the lyrics before rendering":guided?"Estimated timing   /   Check the song before rendering":p.Title,30,16,780,36,22,guided?Video.Part(3):paper,true);
+   bool partial=transcript&&p.PartialTranscript;
+   Lab(partial?"Partial draft   /   Some lyrics may be missing":transcript?"Unverified words   /   Check the lyrics before rendering":guided?"Estimated timing   /   Check the song before rendering":p.Title,30,16,780,36,22,guided?Video.Part(3):paper,true);
    var clock=Lab("",30,52,780,28,15,grey);
    var current=Lab("",34,90,774,128,30,mint,true);
    var next=Lab("",40,217,762,87,21,grey);
@@ -53,7 +54,7 @@ namespace Singlight {
     current.Text=active?lines[i].Text:i<0?"":Studio.Clock(lines[i].A-t);
     current.ForeColor=!active?grey:lines[i].Singer==2?Color.Plum:lines[i].Singer==3?Color.PeachPuff:mint;
     int j=i+(active?1:0);next.Text=j>=0&&j<lines.Count?lines[j].Text:"";
-    clock.Text=Studio.Clock(t)+"   /   "+Studio.Clock(p.Duration)+"     "+p.Artist;
+    clock.Text=Studio.Clock(t)+"   /   "+Studio.Clock(p.Duration)+"     "+(guided?"Back to edit the lyrics":p.Artist);
     bar.Value=Math.Min(bar.Maximum,(int)(100*t));
    };
    var toggle=Btn("Play",30,370,105,42,()=>{});
@@ -64,13 +65,26 @@ namespace Singlight {
    };
    toggle.Click+=delegate{if(output!=null){stop();toggle.Text="Play";}else try{start();}catch(Exception ex){Warn(ex.Message);}};
    bar.Scroll+=delegate{bool resume=output!=null;stop();draw(bar.Value*.01);if(resume)try{start();}catch(Exception ex){Warn(ex.Message);}};
+   var checks=lines.Where(l=>l.Check=="Review"||l.Check=="Gap").ToList();
+   if(checks.Count>0){
+    var jump=Btn("Next check ("+checks.Count+")",281,370,174,42,()=>{
+     bool resume=output!=null;stop();
+     var line=checks.FirstOrDefault(l=>l.A>bar.Value*.01+.04)??checks[0];
+     draw(line.A);
+     if(resume)start();
+    });
+    jump.Enabled=false;
+    bar.EnabledChanged+=delegate{jump.Enabled=bar.Enabled;};
+   }
    timer.Tick+=delegate{if(output==null)return;draw(output.Seconds);if(output.Ended){stop();toggle.Text="Replay";draw(0);}};
    Btn("Back",146,370,120,42,Close);
-   if(render)Btn(transcript?(p.Dual?"Accept and render both":"Accept and render"):p.Dual?"Render both videos":"Render video",578,370,230,42,()=>{DialogResult=DialogResult.OK;Close();},true);
+   if(render)Btn(partial?(p.Dual?"Render both with gaps":"Render with gaps"):transcript?(p.Dual?"Accept and render both":"Accept and render"):p.Dual?"Render both videos":"Render video",578,370,230,42,()=>{DialogResult=DialogResult.OK;Close();},true);
    toggle.Enabled=bar.Enabled=false;clock.Text="Preparing audio…";
    Shown+=async delegate{
     try{samples=await Task.Run(()=>VoiceRoom.Audio.Decode(path,true));if(IsDisposed||!Visible)return;
-     toggle.Enabled=bar.Enabled=true;start();timer.Start();}
+     toggle.Enabled=bar.Enabled=true;
+     if(guided)draw(lines.Count==0?0:lines[0].A);else start();
+     timer.Start();}
     catch(Exception ex){if(!IsDisposed)Warn(ex.Message);}
    };
    FormClosed+=delegate{timer.Dispose();stop();samples=null;};
@@ -181,7 +195,7 @@ namespace Singlight {
   }
   void Save(){
    var list=ReadGrid();p.Report=reviewing?"Lyrics accepted in the editor. Preview the timing before rendering.":report.Text;
-   p.TimingPreview=null;p.TranscriptPreview=false;p.Draft=null;p.LyricSource="Editor";p.Lines=list;p.Title=title.Text.Trim();p.Artist=artist.Text.Trim();p.Save();changed=false;DialogResult=DialogResult.OK;Close();
+   p.TimingPreview=null;p.TranscriptPreview=p.PartialTranscript=false;p.Draft=null;p.LyricSource="Editor";p.Lines=list;p.Title=title.Text.Trim();p.Artist=artist.Text.Trim();p.Save();changed=false;DialogResult=DialogResult.OK;Close();
   }
   bool reviewing;
   internal static bool Reviewable(Line l){

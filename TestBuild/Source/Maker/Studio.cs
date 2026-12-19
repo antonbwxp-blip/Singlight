@@ -29,6 +29,7 @@ namespace Singlight {
   [ScriptIgnore] public string Reference;
   [ScriptIgnore] public List<Line> TimingPreview;
   [ScriptIgnore] public bool TranscriptPreview;
+  [ScriptIgnore] public bool PartialTranscript;
   [ScriptIgnore] public bool Pending{get{return Draft!=null&&Lines.Count==0;}}
   public double Duration;
   public int Height=1080,Transpose;
@@ -212,7 +213,10 @@ namespace Singlight {
      Lyrics.Resolve(Song,Cancel,VideoSheet,message=>Report(78,message));
      Report(78,Song.Pending?"Waiting for confirmed lyrics.":"Lyrics checked. "+Song.Lines.Count+" lines ready.");
     }
-    if(lrc==null&&!WebCheck)Lyrics.Hold(Song,"Supply an LRC file or check online for original lyrics.");
+    if(lrc==null&&!WebCheck){
+     Lyrics.Hold(Song,"Online lookup is off. Edit the words or import an LRC.");
+     Lyrics.OfferTranscript(Song);
+    }
     if(lrc==null&&!Song.Pending&&Lyrics.NeedsReview(Song)){
      foreach(var l in Song.Lines)if(Lyrics.Sparse(l))l.Check="Review";
      Song.Report="Some lines are uncertain. "+Song.Report;

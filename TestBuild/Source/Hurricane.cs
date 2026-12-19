@@ -302,29 +302,31 @@ namespace Singlight {
         Studio.Check(new Project{Duration=p.Duration,Lines=lines});
         if(automatic){
             p.Lines=lines;p.LyricSource="Hurricane / bilingual lyrics and vocal timing guide";
-        }else {p.TimingPreview=lines;p.TranscriptPreview=false;}
+        }else {p.TimingPreview=lines;p.TranscriptPreview=p.PartialTranscript=false;}
         return true;
     }
     // A transcription is never a verified reference. Preview a separate copy
     // so Back, edits and future lookups still have the original vocal timing.
     internal static bool OfferTranscript(Project p){
-        if(p==null||p.Lines==null||!p.Pending||p.TimingPreview!=null||p.Draft.Count<4||
+        if(p==null||p.Lines==null||!p.Pending||p.TimingPreview!=null||p.Draft.Count==0||p.Draft.Count>3000||
            !(p.Duration>0&&p.Duration<=7200))return false;
-        var lines=new List<Line>();int words=0;
+        var lines=new List<Line>();int words=0;double end=0;
         foreach(var l in p.Draft){
             if(l==null||String.IsNullOrWhiteSpace(l.Text)||l.Text.Length>180||Sparse(l)||
-               !(l.A>=0&&l.B-l.A>=.049&&l.B<=p.Duration+.02))continue;
+               !(l.A>=0&&l.A>=end-.005&&l.B-l.A>=.049&&l.B<=p.Duration+.02))continue;
             int count=Words(l.Text,0).Count();
             if(count==0)continue;
             lines.Add(new Line(l.A,l.B,l.Text){Singer=l.Singer,Check="Review",
                 Marks=Timing.Valid(l,count)?(double[])l.Marks.Clone():null});
-            words+=count;
+            words+=count;end=l.B;
         }
-        if(lines.Count<4||words<12||lines.Last().B-lines[0].A<p.Duration*.55)return false;
+        if(lines.Count==0||lines.Count==1&&words<3)return false;
         try{Studio.Check(new Project{Duration=p.Duration,Lines=lines});}
         catch(Exception){return false;}
         p.TimingPreview=lines;p.TranscriptPreview=true;
-        p.Report=lines.Count+" lines detected from the recording. The words are unverified. Check them before rendering.";
+        p.PartialTranscript=lines.Count<p.Draft.Count||lines.Count<4||words<12||end-lines[0].A<p.Duration*.55;
+        p.Report=p.PartialTranscript?"Partial draft. Some words or sections may be missing. Preview or edit before rendering.":
+            lines.Count+" lines detected from the recording. The words are unverified. Check them before rendering.";
         return true;
     }
     internal static void AcceptTimingPreview(Project p){
@@ -332,9 +334,10 @@ namespace Singlight {
         Studio.Check(new Project{Duration=p.Duration,Lines=p.TimingPreview});
         p.Lines=p.TimingPreview;p.TimingPreview=null;p.Draft=null;
         p.LyricSource=p.TranscriptPreview?"Transcription accepted in preview":"Studio timing accepted in preview";
-        p.Report=p.TranscriptPreview?"You accepted the detected words. Use Edit lyrics to correct them.":
+        p.Report=p.PartialTranscript?"Partial draft accepted. Use Edit lyrics to add any missing words.":
+            p.TranscriptPreview?"You accepted the detected words. Use Edit lyrics to correct them.":
             "You selected the studio timing. Use Sync lyrics to adjust it if needed.";
-        p.TranscriptPreview=false;
+        p.TranscriptPreview=p.PartialTranscript=false;
     }
     static string CheckHurricane(Project p,string[] candidates,Action mismatch){
         foreach(var body in candidates){

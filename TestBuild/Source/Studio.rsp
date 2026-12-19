@@ -71,6 +71,10 @@ Acoustic.cs
 Hurricane.cs
 HebrewProvider.cs
 Hebrew.cs
+ArtistNames.cs
+IsraelCatalog.cs
+RepetitionAudio.cs
+RecordingMatch.cs
 SessionTools.cs
 MusicalKey.cs
 VoiceRepair.cs

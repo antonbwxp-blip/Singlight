@@ -20,7 +20,8 @@ namespace Singlight {
         return Regex.Replace(title??"", @"(?i)\s*[\[(](?:(?:feat\.?|ft\.?|featuring)\s+[^\])]+|official (?:audio|(?:music )?video|lyric(?:s)? video|visuali[sz]er)|lyrics?|lyric video|visuali[sz]er|hd|4k|spotisaver(?:\.net)?)[\])]\s*$","").Trim();
     }
     static bool SharedArtist(string a,string b){
-        if(Same(a,b)||Same(Lead(a),Lead(b)))return true;
+        if(String.IsNullOrWhiteSpace(a)||String.IsNullOrWhiteSpace(b))return false;
+        if(ArtistMatches(a,b))return true;
         Func<string,IEnumerable<string>> names=s=>Regex.Split(s??"", @"(?i)\s*(?:,|;|/|\s+&\s+|\s+(?:feat\.?|ft\.?|featuring|x)\s+)")
             .Select(t=>Key(Fold(t))).Where(t=>t.Length>=4);
         return names(a).Intersect(names(b)).Any();
@@ -47,10 +48,13 @@ namespace Singlight {
         var used=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var lead=Lead(p.Artist);var title=BaseTitle(p.Title);
         if(Key(p.Artist)==""){yield return url+"track_name="+Uri.EscapeDataString(title);yield break;}
-        foreach(var pair in new[]{new[]{p.Artist,p.Title},new[]{lead,title},new[]{Fold(lead),Fold(title)},new[]{Fold(p.Artist),Fold(p.Title)}}){
+        var forms=new[]{new[]{p.Artist,p.Title},new[]{lead,title},new[]{Fold(lead),Fold(title)}}
+            .Concat(ArtistAliases(p.Artist).Select(a=>new[]{a,title})).Concat(new[]{new[]{Fold(p.Artist),Fold(p.Title)}});
+        foreach(var pair in forms){
             if(String.IsNullOrWhiteSpace(pair[0])||String.IsNullOrWhiteSpace(pair[1]))continue;
             string query=url+"artist_name="+Uri.EscapeDataString(pair[0])+"&track_name="+Uri.EscapeDataString(pair[1]);
             if(used.Add(query))yield return query;
+            if(used.Count>=4)break;
         }
         if(Key(title).Length>=4)yield return url+"track_name="+Uri.EscapeDataString(title);
         yield return url+"q="+Uri.EscapeDataString(Fold(lead)+" "+Fold(title));
@@ -80,7 +84,8 @@ namespace Singlight {
             new Line(l.A,l.B,l.Text){Marks=l.Marks==null?null:(double[])l.Marks.Clone(),Singer=l.Singer,Detected=l.Detected,Check=l.Check}).ToList()};
     }
     static string Plain(Project p,CancellationToken cancel){
-        foreach(string artist in new[]{Lead(p.Artist),p.Artist}.Distinct()){
+        foreach(string artist in new[]{Lead(p.Artist)}.Concat(ArtistAliases(p.Artist)).Concat(new[]{p.Artist}).Distinct().Take(4)){
+            cancel.ThrowIfCancellationRequested();
             if(String.IsNullOrWhiteSpace(artist))continue;
             try{
                 string path="https://api.lyrics.ovh/v1/"+Uri.EscapeDataString(artist)+"/"+Uri.EscapeDataString(BaseTitle(p.Title));
@@ -117,6 +122,7 @@ namespace Singlight {
                 string text=timed?r.syncedLyrics:r.plainLyrics;
                 matched=true;
                 if(text.Length>100000||!tried.Add((exact?"exact":"related")+text))continue;
+                if(timed)KeepPreviewClock(p,r);
                 if(++examined>8)break;
                 var draft=new Project{Artist=p.Artist,Title=p.Title,Duration=p.Duration,
                     Lines=p.Lines.Select(l=>new Line(l.A,l.B,l.Text){Marks=l.Marks,Singer=l.Singer,Detected=l.Detected}).ToList()};

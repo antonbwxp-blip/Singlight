@@ -12,18 +12,16 @@ namespace Singlight {
         return Regex.Replace(Regex.Replace(Fold(text).Replace('_',' '),@"\p{Cf}",""),@"\s+"," ").Trim();
     }
     static IEnumerable<string> HebrewArtists(string artist){
-        foreach(string part in Regex.Split(artist??"", @"(?i)[,;/&]|\s+(?:feat\.?|ft\.?|featuring|x)\s+")){
-            string name=HebrewName(part);
-            if(Same(name,"Eden Ben Zaken"))name="עדן בן זקן";
-            if(name.Length<=100&&Regex.IsMatch(name,@"[א-ת]")&&!Regex.IsMatch(name,@"[a-z\\?#]"))yield return name;
+        foreach(string part in ArtistMembers(artist)){
+            var name=new[]{part}.Concat(ArtistVariants(part)).Select(HebrewName)
+                .FirstOrDefault(x=>x.Length<=100&&Regex.IsMatch(x,@"[א-ת]")&&!Regex.IsMatch(x,@"[a-zа-яё/\\?#]"));
+            if(name!=null)yield return name;
         }
     }
     static bool HebrewCredit(string name,string credits){
         name=HebrewName(name);credits=HebrewName(credits);
         if(!Regex.IsMatch(name,@"[א-ת]"))return false;
-        if(Same(name,credits))return true;
-        // In joint credits the conjunction is normally attached to the next name.
-        return Regex.IsMatch(credits,@"(?:^|[\s,&]+ו?\s*)"+Regex.Escape(name)+@"(?=$|[\s,&])");
+        return ArtistMatches(name,credits);
     }
     static string HebrewPart(string s){
         return Uri.EscapeDataString(HebrewName(s).Replace(' ','_'));
@@ -34,7 +32,7 @@ namespace Singlight {
            !url.IsDefaultPort||url.UserInfo!=""||url.Query!=""||url.Fragment!="")return null;
         string[] path=Uri.UnescapeDataString(url.AbsolutePath).Trim('/').Split('/');
         if(path.Length!=3||path[0]!="אומנים"||path[1].Length>240||path[2].Length>200||
-           !HebrewCredit(artist,path[1])||!Same(path[2],title)||Key(title)=="")return null;
+           !Same(path[2],title)||Key(title)==""||!HebrewCredit(artist,path[1]))return null;
         return url.AbsoluteUri;
     }
     internal static string HebrewLink(string html,string artist,string title){
@@ -79,7 +77,9 @@ namespace Singlight {
         if(text!=null)return text;
         foreach(string artist in names){
             string found=HebrewLink(read(root+HebrewPart(artist)),artist,title);
-            if(found==null||!names.All(n=>HebrewSongUrl(found,n,title)!=null))continue;
+            // Some releases credit a guest in the tags only. Require the
+            // artist we looked up, then verify the recording in MatchHebrew.
+            if(found==null)continue;
             text=HebrewPage(read(found),title);
             if(text!=null)return text;
         }

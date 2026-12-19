@@ -87,7 +87,7 @@
      <TextBlock Grid.Row="4" x:Name="LyricTitle" Margin="0,0,145,0" Text="Automatic lyrics" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
      <Button Grid.Row="4" x:Name="Lrc" HorizontalAlignment="Right" Height="33">Use LRC</Button>
      <Button Grid.Row="4" x:Name="Sync" HorizontalAlignment="Right" Height="34" Visibility="Collapsed" Foreground="#80DEB6">Sync lyrics</Button>
-     <CheckBox Grid.Row="5" x:Name="Web" IsChecked="True">Use only lyrics matched online</CheckBox>
+     <CheckBox Grid.Row="5" x:Name="Web" IsChecked="True" ToolTip="Compare artist and title with lyric catalogs. Audio stays on this computer.">Check lyrics online</CheckBox>
      <CheckBox Grid.Row="6" x:Name="Duet" IsChecked="True">Detect duet voices and color their lines</CheckBox>
      <Grid Grid.Row="7">
       <CheckBox x:Name="Review" HorizontalAlignment="Left">Preview song before rendering</CheckBox>

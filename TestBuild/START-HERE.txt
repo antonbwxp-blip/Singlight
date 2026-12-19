@@ -1,4 +1,4 @@
-SINGLIGHT STUDIO 2.20.11 TEST   |   WINDOWS x64
+SINGLIGHT STUDIO 2.20.12 TEST   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
 If you downloaded the Start EXE, open it to unpack and launch the app.
@@ -15,11 +15,17 @@ models are bundled. The first run does not need a model download.
 Keep all three WebView2 DLLs with the EXE. The MP3 browser uses the
 Microsoft Edge WebView2 Runtime installed on most Windows 11 PCs.
 
-HEBREW LYRICS AND DRAFT PREVIEW
-Singlight checks Hebrew song titles and artist credits with LRCLIB and Nagnu.
-It checks matches against your vocal timing. Only the artist and title go to
-these services. If no reliable match is found, you can preview detected words
-when there is enough usable audio. Choose Render to accept or Back to edit.
+LYRIC RECOVERY AND PREVIEW
+Singlight checks alternate artist spellings, including Hebrew, English and
+Russian credits. It compares Hebrew songs with Nagnu and Shironet, alongside
+LRCLIB and other providers. The lyrics services receive artist and title.
+Vocal timing, words and melody are compared on this computer.
+
+Reopen an unfinished song to check again automatically when online lookup is
+enabled. The original project is unchanged until you save or render.
+Preview the draft if a match is uncertain. Next check jumps between lines
+that need attention. Back keeps your draft available for editing.
+A partial draft can have gaps. Listen first and accept it only if it fits.
 
 SINGING IN YOUR KEY
 
