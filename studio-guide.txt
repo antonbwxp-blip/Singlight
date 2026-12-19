@@ -1,8 +1,21 @@
-SINGLIGHT STUDIO 2.20.15   |   WINDOWS x64
+SINGLIGHT STUDIO 2.20.22   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
-The release ZIP retains its TEST labels and self-signed certificate.
-Windows may show an unknown publisher warning.
+The Windows ZIP retains TEST labels and is self-signed. Windows may show
+an unknown publisher warning. No certificate installation is needed.
+
+Choose Preview glow next to Lyric highlight to see the animated background
+and disc light before conversion. Choose Stop glow to turn the preview off.
+
+In the song preview, Volume adjusts playback only. Choose 0% to mute.
+It stays at your setting during this session, including after seeking.
+
+If the first lyric search is inconclusive, Singlight checks additional
+sources. The local context model compares nearby words and repeated
+passages. For unresolved songs up to twelve minutes long, new conversions
+can also run a second local transcription with continuous context.
+Singlight renders the best usable lyrics automatically. Choose Preview
+before rendering if you want to check the result first.
 
 Extract to a new folder. Open SinglightStudio and double-click
 SinglightStudio.exe. The recording tools are built in. No setup script or
@@ -24,7 +37,7 @@ Reopen an unfinished song to check again automatically when online lookup is
 enabled. The original project is unchanged until you save or render.
 Preview the draft if a match is uncertain. Next check jumps between lines
 that need attention. Back keeps your draft available for editing.
-A partial draft can have gaps. Listen first and accept it only if it fits.
+A partial draft can have gaps. You can edit and render again later.
 
 SINGING IN YOUR KEY
 
@@ -81,12 +94,10 @@ checks the English and Hebrew words against the published lyrics and
 looks for matching vocal timing in both verses and choruses. Check
 Preview song before rendering to hear the timing, including the outro.
 Open an unfinished Song.singlight project and choose Retry lyrics once.
-If the words are verified but timing is uncertain, the app opens a preview.
-Play it and choose Render if it matches. Back keeps your original draft.
-If no match is possible, choose Review draft to play and correct the
-unverified words. Cancel keeps your original draft. Accept and save lyrics
-applies your edits. Choose Render Video when ready. If there are no
-detected words, use Edit lyrics to add text or import a timed LRC.
+When usable timing is available, Singlight can render automatically even
+if some words are uncertain. Enable Preview before rendering if you want
+to listen first. If there are no usable words, choose Edit lyrics to add
+text or import a timed LRC.
 
 RECORDING LOUDNESS
 
@@ -110,8 +121,7 @@ It reuses the vocal timing and keeps useful responses for this song.
 A match continues straight to preview or rendering. Cancel stops the
 lookup, including the pause between attempts.
 
-If the sources never agree or verified lyrics do not fit the vocals,
-Singlight keeps the project for a later retry or a timed LRC import.
+If no usable timing is available, Singlight keeps the project for a later retry or a timed LRC import.
 For an older unfinished project, open Song.singlight and choose Retry
 lyrics once. Select Preview song before rendering to check the timing.
 
@@ -136,7 +146,7 @@ on this PC. Opening a project does not change your default.
   If that page is unavailable, a LyricsBull fallback is accepted only if
   the complete word sequence matches the artist's verified description.
   Use the studio version, about 3 minutes 46 seconds long. Keep internet
-  access on. If the words cannot be verified the project stays on hold.
+  access on. An incomplete match may use the detected words.
 * In Make Karaoke Video, choose Both versions, Instrumental only or
   With vocals only before starting a new song. Change the key by up to
   six semitones either way. Key changes affect MP4 audio and keep tempo.
