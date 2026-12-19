@@ -13,12 +13,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --proto '=https' --proto-redir '=https' -sSL --retry 2 --max-time 90 -D headers -o preview.zip -w '%{http_code} %{size_download}\n' 'https://nightly.link/antonbwxp-blip/Singlight/suites/136398510281/artifacts/17304326148'
+          curl --proto '=https' --proto-redir '=https' -sSL --retry 2 --max-time 90 -D headers -o preview.zip -w '%{http_code} %{size_download}\n' 'https://nightly.link/antonbwxp-blip/Singlight/suites/136403300909/artifacts/17304143526'
           grep -Ei '^(HTTP/|content-type:|content-disposition:)' headers
-          echo '86428d5a716fd6538d97d1a60a45978c946d1d05e329c05444f364814fe19830  preview.zip' | sha256sum -c -
+          echo '82b22805aaa5232ff4da071f82ffa64a6742ad4208bddcffe737a615642d7740  preview.zip' | sha256sum -c -
           unzip -tq preview.zip
           unzip -Z1 preview.zip > files.txt
-          for item in SinglightStudio.exe Microsoft.Web.WebView2.Core.dll Microsoft.Web.WebView2.WinForms.dll WebView2Loader.dll engine/Separate.exe engine/ffmpeg.exe engine/instrumental.onnx engine/lyrics.bin Source/Studio.rsp Source/App.cs Source/Acoustic.cs Source/Online.cs Source/Sources.cs Source/Maker/Studio.cs Source/RecordingLevel.cs; do
+          for item in SinglightStudio.exe Microsoft.Web.WebView2.Core.dll Microsoft.Web.WebView2.WinForms.dll WebView2Loader.dll engine/Separate.exe engine/ffmpeg.exe engine/instrumental.onnx engine/lyrics.bin Source/Studio.rsp Source/App.cs Source/Acoustic.cs Source/Online.cs Source/Sources.cs Source/Maker/Studio.cs Source/RecordingLevel.cs Source/Hurricane.cs Source/Maker/App.cs; do
             grep -Fxi "SinglightStudio/$item" files.txt
           done
-          unzip -p preview.zip SinglightStudio/START-HERE.txt | sed -n '1p' | grep -F '2.20.6 TEST'
+          unzip -p preview.zip SinglightStudio/START-HERE.txt | sed -n '1p' | grep -F '2.20.7 TEST'
