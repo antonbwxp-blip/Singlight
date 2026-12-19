@@ -1,0 +1,41 @@
+name: Singlight Windows test build
+on:
+  push:
+    branches: ['testing/studio-2.20']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify runtime, compile the desktop app and exercise audio and XAML
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -UseBasicParsing 'https://github.com/antonbwxp-blip/Singlight/releases/download/v2.19/Singlight-Studio-2.19-Windows-x64.zip' -OutFile windows.zip
+          if ((Get-FileHash windows.zip -Algorithm SHA256).Hash -ne '441775ca53a5bf7b0bd45032446664868e258706c42973cad90a0d2cad77c8ed') { throw 'Runtime archive mismatch' }
+          Expand-Archive -LiteralPath windows.zip -DestinationPath output
+          $app = Resolve-Path output\SinglightStudio
+          Copy-Item -Path 'TestBuild\*' -Destination $app -Recurse -Force
+          Push-Location "$app\Source"
+          $fx="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
+          & "$fx\csc.exe" "/lib:$fx\WPF" '@Studio.rsp'
+          if ($LASTEXITCODE) { throw 'Compiler failed' }
+          Pop-Location
+          Push-Location $app
+          $p=Start-Process -FilePath .\SinglightStudio.exe -ArgumentList '--verify-build' -PassThru -Wait
+          if (Test-Path 'Check.log') { Get-Content 'Check.log' }
+          if ($p.ExitCode -ne 0 -or !(Test-Path 'Check.log') -or !(Select-String -Quiet -SimpleMatch 'PASS' 'Check.log')) {throw 'Desktop or audio test failed'}
+          Remove-Item -LiteralPath 'Check.log'
+          Pop-Location
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Singlight-Studio-2.20-Windows-x64-Test
+          path: output/
+          if-no-files-found: error
+          retention-days: 14

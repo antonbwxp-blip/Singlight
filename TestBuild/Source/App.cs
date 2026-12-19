@@ -1,0 +1,1008 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using System.Windows.Markup;
+using System.Windows.Input;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+using System.Reflection;
+using System.IO;
+using System.Threading.Tasks;
+using System.Diagnostics;
+using System.Collections.Generic;
+using Path=System.IO.Path;
+using Line=System.Windows.Shapes.Line;
+[assembly:AssemblyTitle("Singlight Studio")]
+[assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
+[assembly:AssemblyVersion("2.20.0.0")]
+namespace VoiceRoom {
+ internal partial class Studio {
+    public Window Win;
+    KaraokePane maker;
+    TabControl pages;
+    bool OnRecord{get{return pages.SelectedIndex==1;}}
+    T Get<T>(string name) where T:FrameworkElement{return (T)Win.FindName(name);}
+    TextBlock Label(string n){return Get<TextBlock>(n);}
+    Button Btn(string n){return Get<Button>(n);}
+    ComboBox Pick(string n){return Get<ComboBox>(n);}
+    Slider Slide(string n){return Get<Slider>(n);}
+    public static Brush BrushFor(string color){var b=(Brush)new BrushConverter().ConvertFromString(color);b.Freeze();return b;}
+    static Brush mint=BrushFor("#80DEB6"), coral=BrushFor("#FF896F"),lilac=BrushFor("#CCBFFF"),gray=BrushFor("#30313F"),ink=BrushFor("#231F34");
+    string root,backName;
+    byte[] guide;
+    Singlight.Recognition recognition;
+    System.Threading.CancellationTokenSource identifying;
+    bool programName,managedName;
+    readonly string offlineFlag=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Singlight Studio","lyrics-search.off");
+    bool OnlineEnabled{get{return Get<CheckBox>("AutoLyrics").IsChecked==true;}}
+    int edited;
+    bool unsaved;
+    bool[] saved=new bool[3];
+    readonly string[] versions={"Original","Mastered","Mix"};
+    float[] Samples(int i){return i==0?source:result==null?null:i==1?result.Vocal:result.Mix;}
+    int Channels(int i){return i==0?1:i==1?result.VocalChannels:2;}
+    Effects fx=Effects.Preset(0);
+    bool settingPreset;
+    int selected=1;
+    Result result;
+    float[] source,back;
+    double seconds,position;
+    bool busy,dirty,clipped;
+    Device rec,play;
+    VideoStage stage;
+    double VideoPosition(double secondsInTake){
+        if(result==null||selected==0)return secondsInTake;
+        return secondsInTake+(selected==2?result.MixFrom:result.From+result.Shift)/48000.0;
+    }
+    double? VideoClock(){
+        if(Recording)return play!=null?play.Seconds:back.Length/96000.0;
+        return play==null?(double?)null:VideoPosition(play.Seconds);
+    }
+    void ClearVideo(){if(stage!=null){stage.Dispose();stage=null;}}
+    Canvas wave;
+    Line cursor;
+    List<double> points=new List<double>();
+    DispatcherTimer tick=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(40)};
+    bool Recording{get{return rec!=null;}}
+    bool Have{get{return source!=null;}}
+    bool HasTrack{get{return back!=null;}}
+    bool Locked{get{return busy||Recording;}}
+    static string Time(double t){return string.Format("{0:00}:{1:00}.{2}",(int)(t/60),(int)t%60,(int)(t*10)%10);}
+    public Studio(string customRoot){
+        var asm=Assembly.GetExecutingAssembly();
+        using(var stream=asm.GetManifestResourceStream("Studio.xaml"))Win=(Window)XamlReader.Load(stream);
+        using(var s=asm.GetManifestResourceStream("Room.ico"))Win.Icon=BitmapFrame.Create(s,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
+        Win.SourceInitialized+=delegate{DarkCaption(Win);};
+#if !PREVIEW
+        Win.WindowState=WindowState.Maximized;
+#endif
+        Win.Width=Math.Min(1460,SystemParameters.WorkArea.Width*.95);Win.Height=Math.Min(864,SystemParameters.WorkArea.Height*.95);
+        root=customRoot??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),"Singlight Studio");
+        if(customRoot==null&& !Path.IsPathRooted(root))root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"Singlight Studio");
+        if(customRoot==null&&Directory.Exists(Preferences.Data.AudioFolder))root=Preferences.Data.AudioFolder;
+        wave=Get<Canvas>("Wave");
+        Pick("Mic").ItemsSource=Device.Inputs();Pick("Mic").SelectedIndex=0;
+        Pick("Tone").ItemsSource=Effects.Names;Pick("Tone").SelectedIndex=0;
+        Pick("PitchMode").ItemsSource=new[]{"Tune to song","Tune to notes"};Pick("PitchMode").SelectedIndex=0;
+        Pick("PitchMode").SelectionChanged+=delegate{Change();};
+        pages=Get<TabControl>("Pages");
+        maker=new KaraokePane(Win,SendToRecorder);
+        pages.SelectionChanged+=(o,e)=>{if(e.Source==pages)SwitchPage();};
+        Win.PreviewKeyDown+=(o,e)=>{
+            if(Keyboard.Modifiers!=ModifierKeys.Control||e.IsRepeat)return;
+            int index=e.Key==Key.Tab?1-pages.SelectedIndex:e.Key==Key.D1?0:e.Key==Key.D2?1:-1;
+            if(index<0||Locked||ToolsOpen)return;
+            pages.SelectedIndex=index;e.Handled=true;
+        };
+        foreach(string n in new[]{"Room","Reduce","Music","Shift","Tune","VoiceGain"})Slide(n).ValueChanged+=delegate{Change();};
+        Get<CheckBox>("Filters").Click+=delegate{Change();};
+        Slide("Monitor").ValueChanged+=delegate{
+            Label("MonitorText").Text=Slide("Monitor").Value+"%";
+            if(play!=null)play.Volume=ListeningVolume();
+        };
+        Get<CheckBox>("Trim").Click+=delegate{Change();if(Have)Apply();};
+        Btn("Record").Click+=delegate{Toggle();};
+        Btn("Play").Click+=delegate{Listen();};
+        Btn("Rewind").Click+=delegate{Seek(0);};
+        Btn("Track").Click+=delegate{Track();};
+        Btn("Video").Click+=delegate{if(stage!=null)stage.Show();};
+        Btn("Import").Click+=delegate{Import();};
+        Btn("Folder").Click+=delegate{try{Process.Start("explorer.exe","\""+(Directory.Exists(root)?root:Path.GetDirectoryName(root))+"\"");}catch(Exception e){Alert(e);}};
+        Btn("Apply").Click+=delegate{Apply();};
+        Btn("Export").Click+=delegate{Export();};
+        var online=Get<CheckBox>("AutoLyrics");
+        online.IsChecked=!File.Exists(offlineFlag);
+        Action lookupStatus=()=>{Label("LookupStatus").Text=OnlineEnabled?"Lyric search on":"Lyric search off";};
+        lookupStatus();online.Click+=delegate{
+            lookupStatus();
+            if(!OnlineEnabled&&identifying!=null){ForgetRecognition();Refresh();}
+            Say(OnlineEnabled?"Online identification sends a short phrase to Genius. Melody settings are separate.":"Automatic lyrics search off. Melody settings are separate.");
+#if !PREVIEW
+            try{
+                if(OnlineEnabled){if(File.Exists(offlineFlag))File.Delete(offlineFlag);}
+                else{Directory.CreateDirectory(Path.GetDirectoryName(offlineFlag));File.WriteAllText(offlineFlag,"off");}
+            }catch{Say("The lyrics search preference changed for this session only.");}
+#endif
+        };
+        InitTools();
+        Btn("IdentifySong").Click+=delegate{Recognize(true);};
+        foreach(string field in new[]{"Artist","Title"})Get<TextBox>(field).TextChanged+=delegate{
+            if(!programName){managedName=false;edited++;}
+        };
+        for(int i=0;i<3;i++){int j=i;Btn(new[]{"Original","Vocal","Mix"}[j]).Click+=delegate{CompareVersion(j);};}
+        wave.MouseLeftButtonDown+=(s,e)=>{if(Have&&!Locked&&!ToolsOpen)Seek(e.GetPosition(wave).X/Math.Max(1,wave.ActualWidth)*seconds,true);};
+        Win.PreviewKeyDown+=(s,e)=>{if(OnRecord&&!ToolsOpen&&Keyboard.Modifiers==ModifierKeys.Control&&e.Key==Key.R){e.Handled=true;if(!e.IsRepeat&&!busy)Toggle();}};
+        Win.PreviewKeyDown+=(s,e)=>{if(OnRecord&&!ToolsOpen&&Keyboard.Modifiers==ModifierKeys.Control&&e.Key==Key.S){e.Handled=true;if(!e.IsRepeat&&Btn("Export").IsEnabled)Export();}};
+#if !PREVIEW && !VERIFYAUDIO
+        Btn("Feedback").Click+=delegate{
+            const string url="https://antonbwxp-blip.github.io/Singlight/feedback.html";
+            var version=typeof(Studio).Assembly.GetName().Version;
+            string target=url+"#v="+version.ToString(version.Build>0?3:2);
+            try{
+                using(var browser=Process.Start(new ProcessStartInfo(target){UseShellExecute=true})){}
+            }catch(System.ComponentModel.Win32Exception){
+                Say("Could not open a browser. Open "+url+" to send feedback.");
+            }catch(InvalidOperationException){
+                Say("Open "+url+" in your browser to send feedback.");
+            }
+        };
+        Updates.Attach(Win,Btn("UpdateMenu"));
+#endif
+        Win.Closing+=(s,e)=>{
+            if(busy){e.Cancel=true;Say("Please wait until the current operation finishes.");return;}
+            if(Recording){e.Cancel=true;Toggle();return;}
+            if(maker.Busy){e.Cancel=true;maker.Cancel(true);return;}
+            if(ToolsOpen)CloseTools();
+            if(!MayReplace()){e.Cancel=true;return;}
+            CancelUpdate();StoreSettings();maker.Dispose();
+            ForgetRecognition();StopPlaying();tick.Stop();ClearVideo();
+        };
+        wave.SizeChanged+=delegate{if(Have&&!Recording&&Samples(selected)!=null){Draw(Samples(selected),Channels(selected));ShowPosition();}};
+        settle.Tick+=delegate{FinishEdit();};
+        InitInsights();InitRack();
+        tick.Tick+=delegate{Tick();};tick.Start();
+        Refresh();
+    }
+    void Alert(Exception ex){
+        Say(ex.Message);MessageBox.Show(Win,ex.Message,"Singlight Studio",MessageBoxButton.OK,MessageBoxImage.Information);
+    }
+    void Say(string message){Label("Status").Text=message;Label("Status").ToolTip=message;}
+    void State(string message,Brush b){Label("State").Text=message;Get<Ellipse>("Lamp").Fill=b;}
+    void Level(double peak){
+        double db=20*Math.Log10(Math.Max(.0001,peak));
+        var bar=Get<Border>("Meter");bar.Width=((Border)bar.Parent).ActualWidth*Math.Max(0,Math.Min(1,(db+60)/60));bar.Background=peak>.95?coral:mint;
+        Label("MeterText").Text=db<=-60?"— dB":db.ToString("0")+" dB";
+    }
+    void Refresh(){
+        bool idle=!Locked;
+        UpdateInsights();RefreshTools(idle);if(ready)ShowCoach();
+        Btn("Melody").IsEnabled=idle;
+        Btn("IdentifySong").IsEnabled=idle&&Have;
+        Btn("IdentifySong").Content=identifying!=null?"Stop identifying":recognition!=null?"Review matches":"Identify song";
+        Btn("Record").IsEnabled=!busy||separating!=null;
+        Label("RecordText").Text=separating!=null?"Cancel split":Recording?"Stop":Have?"New take":"Record";
+        Get<Border>("Dot").CornerRadius=new CornerRadius(Recording?3:10);
+        Get<TabItem>("Maker").IsEnabled=Btn("Track").IsEnabled=Btn("Import").IsEnabled=Pick("Mic").IsEnabled=idle;
+        Slide("Monitor").IsEnabled=idle||(Recording&&HasTrack);
+        Btn("Track").Content=HasTrack?"Remove":"+  Add track";
+        Btn("Video").Visibility=stage==null||stage.Visible?Visibility.Collapsed:Visibility.Visible;
+        Btn("Video").IsEnabled=!busy;
+        if(stage!=null)stage.Controls(busy,Recording);
+        Label("TrackName").Text=HasTrack?backName:"Backing track";
+        Label("TrackTip").Text=HasTrack?Time(back.Length/96000.0)+"   Use headphones.":"Optional backing track";
+        Label("TrackName").ToolTip=backName;
+        bool live=play!=null&&play.Feed!=null;
+        Btn("Apply").Content=live?"Live preview":dirty?"Apply now":"Up to date";
+        Btn("Apply").IsEnabled=idle&&Have&&dirty&&!live;
+        Btn("Export").IsEnabled=Btn("Play").IsEnabled=Btn("Rewind").IsEnabled=idle&&Have&&Samples(selected)!=null;
+        Btn("Export").Content=Have?"Save "+versions[selected].ToLowerInvariant():"Save audio";
+        Btn("Play").Content=play==null?"▶   Play":"Ⅱ   Pause";
+        Get<CheckBox>("Trim").IsEnabled=Get<CheckBox>("Filters").IsEnabled=idle;
+        bool filters=Get<CheckBox>("Filters").IsChecked==true;
+        Pick("PitchMode").IsEnabled=idle&&filters;
+        Pick("PitchMode").Visibility=guide!=null?Visibility.Visible:Visibility.Collapsed;
+        Label("PitchLabel").Visibility=guide==null?Visibility.Visible:Visibility.Collapsed;
+        Get<StackPanel>("Rack").IsEnabled=idle&&filters;
+        Pick("BackingMode").IsEnabled=Slide("VoiceGain").IsEnabled=idle&&HasTrack;
+        Btn("ResetFx").IsEnabled=Btn("SavePreset").IsEnabled=Get<DockPanel>("PresetEditor").IsEnabled=idle;
+        Pick("Tone").IsEnabled=Slide("Reduce").IsEnabled=Slide("Room").IsEnabled=Slide("Tune").IsEnabled=idle&&filters;
+        Btn("Vocal").Content=filters?"Mastered":"Dry vocal";
+        versions[1]=filters?"Mastered":"Dry vocal";
+        foreach(string n in new[]{"Reduce","Room","Tune"})Slide(n).Opacity=filters?1:.3;
+        Slide("Music").IsEnabled=Get<Grid>("Timing").IsEnabled=idle&&HasTrack;
+        Get<Grid>("Timing").Opacity=HasTrack?1:.55;
+        Label("MusicText").Opacity=HasTrack?1:.55;
+        for(int i=0;i<3;i++){
+            var b=Btn(new[]{"Original","Vocal","Mix"}[i]);
+            b.IsEnabled=idle&&Samples(i)!=null;b.Background=i==selected&&Have?lilac:gray;
+            b.Foreground=i==selected&&Have?ink:Brushes.White;
+        }
+        Get<StackPanel>("Hint").Visibility=Have||Locked?Visibility.Hidden:Visibility.Visible;
+        Label("ReadyHint").Text=stage!=null?"Preview the video or press Record to sing from the start.":
+            HasTrack?"Press Record to start the track and microphone together.":"Record your voice solo or add a backing track above.";
+        Get<ProgressBar>("Progress").Visibility=busy?Visibility.Visible:Visibility.Hidden;
+        wave.Cursor=Have&&idle?Cursors.Hand:Cursors.Arrow;
+        if(idle)State(play!=null?"Playing":!Have?"Ready":saved[selected]?versions[selected]+" saved":"Unsaved",Have&&play==null&&!saved[selected]?coral:mint);
+    }
+    void Change(){
+        if(settingPreset)return;
+        if(ready){persist.Stop();persist.Start();}
+        Label("VoiceGainText").Text=Slide("VoiceGain").Value+"%";
+        Label("TuneText").Text=Slide("Tune").Value+"%";
+        Label("RoomText").Text=Slide("Room").Value+"%";Label("ReductionText").Text=Slide("Reduce").Value+"%";
+        Label("MusicText").Text=Slide("Music").Value+"%";Label("ShiftText").Text=Slide("Shift").Value+" ms";
+        if(Have)EditSound();
+        Refresh();
+    }
+    Settings Config(){
+        var current=fx.Copy();current.Reverb=(int)Slide("Room").Value;
+        return new Settings{Study=result!=null&&result.ReferenceGuide==guide?result.Study:null,SongGuide=guide,Personal=CurrentProfile(),CutIn=cutIn,CutOut=cutOut,TrimMusic=trimMusic,Voice=(int)Slide("VoiceGain").Value,Fx=current,Reduction=(int)Slide("Reduce").Value,Music=(int)Slide("Music").Value,Delay=(int)Slide("Shift").Value,Trim=Get<CheckBox>("Trim").IsChecked==true,Bypass=Get<CheckBox>("Filters").IsChecked!=true,Tune=(int)Slide("Tune").Value,Guide=Pick("PitchMode").SelectedIndex==0?guide:null};
+    }
+    bool NeedsSave{get{return Have&&(unsaved||!saved[selected]);}}
+    bool MayReplace(){
+        if(!NeedsSave)return true;
+        StopPlaying();
+        if(stage!=null)stage.StopPreview();
+        Refresh();
+#if PREVIEW
+        return permitDiscard;
+#else
+        return MessageBox.Show(Win,"Discard the unsaved take?\n\nChoose No to keep it open and save the version you want. Any files you already saved will stay where they are.",
+            "Singlight Studio",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+#endif
+    }
+    WeakReference peakSource=new WeakReference(null);
+    double[] cachedPeaks;
+    void Draw(float[] data,int ch){
+        wave.Children.Clear();double h=wave.ActualHeight,w=wave.ActualWidth;
+        if(w<1)return;
+        for(int i=1;i<16;i++)wave.Children.Add(new Line{X1=w*i/16,X2=w*i/16,Y1=8,Y2=h-8,Stroke=BrushFor("#242634"),StrokeThickness=1});
+        var shape=new StreamGeometry();
+        using(var ctx=shape.Open()){
+            int cols=(int)w/3;
+            if(peakSource.Target!=data||cachedPeaks==null||cachedPeaks.Length!=cols){
+                peakSource.Target=data;cachedPeaks=new double[cols];
+                for(int k=0;k<cols;k++){
+                double amp=0;
+                int a=(int)((long)k*data.Length/cols),b=(int)((long)(k+1)*data.Length/cols);
+                for(int j=a;j<b;j++)amp=Math.Max(amp,Math.Abs(data[j]));
+                cachedPeaks[k]=Math.Pow(amp,.68);
+                }
+            }
+            for(int k=0;k<cols;k++){
+                double height=Math.Max(.9,cachedPeaks[k]*h*.47);
+                ctx.BeginFigure(new Point(3*k+1,h*.5-height),false,false);ctx.LineTo(new Point(3*k+1,h*.5+height),true,false);
+            }
+        }
+        shape.Freeze();wave.Children.Add(new System.Windows.Shapes.Path{Data=shape,Stroke=selected==0?BrushFor("#A1A8C6"):selected==1?lilac:mint,StrokeThickness=1.9});
+        cursor=new Line{Stroke=coral,Y1=2,Y2=h-2,StrokeThickness=2};wave.Children.Add(cursor);
+        seconds=data.Length/(double)(48000*ch);Label("Length").Text=Time(seconds);ShowPosition();
+    }
+    void ShowPosition(){
+        Label("Clock").Text=Time(position);
+        if(cursor!=null)cursor.X1=cursor.X2=wave.ActualWidth*Math.Min(1,position/Math.Max(.001,seconds));
+    }
+    void Live(double peak){
+        points.Add(peak);int count=Math.Max(1,(int)(wave.ActualWidth/4));if(points.Count>count)points.RemoveRange(0,points.Count-count);
+        LiveAdvice(peak);
+        double mid=wave.ActualHeight/2;
+        var path=new StreamGeometry();
+        using(var ctx=path.Open()){
+            for(int k=0;k<points.Count;k++){
+                double x=k*4+1,amp=Math.Max(1,Math.Pow(points[k],.62)*(mid-5));
+                ctx.BeginFigure(new Point(x,mid-amp),false,false);ctx.LineTo(new Point(x,mid+amp),true,false);
+            }
+        }
+        path.Freeze();wave.Children.Clear();
+        wave.Children.Add(new System.Windows.Shapes.Path{Data=path,Stroke=coral,StrokeThickness=2.6});
+    }
+    void Tick(){
+        if(ToolsOpen){ToolTick();return;}
+        if(Recording){
+            Level(rec.Level);Live(rec.Level);Label("Clock").Text=Time(rec.Seconds);
+            if(rec.Clipped&&!clipped){clipped=true;Say("The microphone peaked. Lower the input level or move back a little.");}
+            if(rec.Ended){Toggle();return;}
+            if(play!=null&&play.Ended){string error=play.Error;StopPlaying();if(error!=null)Say(error);}
+        }else if(play!=null){
+            position=play.Seconds;
+            if(play.Feed!=null&&play.Feed.Error!=null){Say("Preview delayed. "+play.Feed.Error);play.Feed.Error=null;}
+            if(play.Ended){var err=play.Error;StopPlaying();position=0;if(stage!=null)stage.ShowFrame(VideoPosition(0));Refresh();if(err!=null)Say(err);}
+            ShowPosition();
+        }
+    }
+    void StopPlaying(){if(play!=null){play.Dispose();play=null;}}
+    void Listen(){
+        if(Locked||!Have)return;
+        if(stage!=null)stage.StopPreview();
+        try{
+            if(play!=null){position=play.Seconds;StopPlaying();}
+            else{
+                if(position>=seconds-.01)position=0;
+                if(stage!=null)stage.ShowFrame(VideoPosition(position));
+                play=CreatePlayback();play.Start();
+            }
+        }catch(Exception ex){StopPlaying();Alert(ex);}Refresh();
+    }
+    void Seek(double at,bool start=false){
+        bool resume=start||play!=null;if(start)at=Math.Min(at,Math.Max(0,seconds-.03));StopPlaying();position=Math.Max(0,Math.Min(at,seconds));ShowPosition();
+        if(stage!=null){stage.StopPreview();stage.ShowFrame(VideoPosition(position));}
+        if(resume)Listen();else Refresh();
+    }
+    void Choose(int index){
+        if(Samples(index)==null)return;
+        StopPlaying();selected=index;position=0;
+        if(stage!=null){stage.StopPreview();stage.ShowFrame(VideoPosition(0));}
+        Draw(Samples(index),Channels(index));
+        Refresh();
+    }
+    void Working(string text){
+        CancelUpdate();
+        if(stage!=null)stage.StopPreview();
+        StopPlaying();busy=true;State(text,lilac);Get<ProgressBar>("Progress").Value=2;Refresh();
+    }
+    static string Browse(string title){
+        var d=new OpenFileDialog{Title=title,Filter="Audio and karaoke videos|*.mp3;*.wav;*.m4a;*.mp4;*.flac;*.ogg;*.aac;*.wma;*.webm;*.mkv;*.mov;*.avi;*.m4v;*.wmv;*.mpg;*.mpeg;*.ts;*.vob|All files|*.*"};
+        return d.ShowDialog()==true?d.FileName:null;
+    }
+    sealed class Owner:System.Windows.Forms.IWin32Window {
+        public IntPtr Handle{get;set;}
+    }
+    void NameFields(Singlight.SongName name){
+        programName=true;
+        try{Get<TextBox>("Artist").Text=name.Artist??"";Get<TextBox>("Title").Text=name.Title??"";}
+        finally{programName=false;managedName=true;}
+    }
+    void ForgetRecognition(){
+        var pending=identifying;identifying=null;recognition=null;
+        if(pending!=null)pending.Cancel();
+    }
+    bool NeedName(){
+        return String.IsNullOrWhiteSpace(Get<TextBox>("Artist").Text)&&String.IsNullOrWhiteSpace(Get<TextBox>("Title").Text);
+    }
+#if PREVIEW
+    Singlight.Recognition analysisFixture;
+    Func<string,System.Threading.CancellationToken,string> mockWeb=(url,ct)=>{throw new InvalidOperationException("Unexpected network request");};
+#endif
+    async void Recognize(bool manual){
+        if(identifying!=null){ForgetRecognition();Say("Song identification stopped. The take is still available.");Refresh();return;}
+        if(Locked||!Have)return;
+        var take=source;int revision=edited;
+        if(recognition==null){
+            var job=new System.Threading.CancellationTokenSource();identifying=job;
+            var token=job.Token;Refresh();Say("Checking the melody and words locally. You can still preview your take.");
+            try{
+#if PREVIEW
+                var report=analysisFixture??await Task.Run(()=>Singlight.Identify.Analyze(take,token));
+#else
+                var report=await Task.Run(()=>Singlight.Identify.Analyze(take,token));
+#endif
+                if(token.IsCancellationRequested||source!=take||identifying!=job)return;
+                if(OnlineEnabled&&report.Winner==null&&(manual||(!HasTrack&&revision==edited&&NeedName()))){
+                    Say("Searching Genius by lyrics and checking possible titles on LRCLIB...");
+#if PREVIEW
+                    await Task.Run(()=>Singlight.Identify.AutoSearch(report,token,mockWeb));
+#else
+                    await Task.Run(()=>Singlight.Identify.AutoSearch(report,token));
+#endif
+                    if(token.IsCancellationRequested||source!=take||identifying!=job)return;
+                }
+                recognition=report;
+            }catch(OperationCanceledException){return;}
+            catch(Exception){if(!token.IsCancellationRequested)Say("Unable to identify this take. You can enter the artist and title manually.");return;}
+            finally{if(identifying==job){identifying=null;Refresh();}job.Dispose();}
+        }
+        if(source!=take||recognition==null||Locked)return;
+        var match=recognition.Winner;
+        if(!manual){
+            if(!HasTrack&&revision==edited&&NeedName()&&match!=null){
+                NameFields(match.Name);Say(match.WebMatch?recognition.Note:"Matched a Singlight project. Check the artist and title before saving.");
+            }else if(revision==edited&&NeedName()){
+                Say("Open Song details to try Find melody. "+recognition.Note);
+                if(OnRecord&&!HasTrack&&AutoHum&&!ToolsOpen&&HumClip.Suitable(recognition.Melody)&&source.Length>=10*Audio.Rate)OpenHum(true);
+            }
+            else if(revision!=edited)Say("Identification finished. Your edits were kept.");
+            return;
+        }
+        StopPlaying();if(stage!=null)stage.StopPreview();Refresh();
+        var ctx=System.Threading.SynchronizationContext.Current;
+        try{
+            using(var form=new Singlight.IdentifyWindow(recognition)){
+                if(form.ShowDialog(new Owner{Handle=new System.Windows.Interop.WindowInteropHelper(Win).Handle})==System.Windows.Forms.DialogResult.OK){
+                    NameFields(form.ChoiceName);Say("Artist and title updated. Choose Save to export this version.");
+                }
+            }
+        }catch(Exception ex){Alert(ex);}
+        finally{System.Threading.SynchronizationContext.SetSynchronizationContext(ctx);}
+    }
+    void SwitchPage(){
+        if(!OnRecord){
+            CloseTools();StopPlaying();if(stage!=null)stage.ReturnToStudio();
+        }else{maker.Stop();if(stage!=null)stage.Show();}
+        Get<Grid>("RecordPane").Visibility=Get<StackPanel>("RecordTools").Visibility=OnRecord?Visibility.Visible:Visibility.Collapsed;
+        Get<ContentControl>("VideoMaker").Visibility=Btn("LoadProject").Visibility=OnRecord?Visibility.Collapsed:Visibility.Visible;
+        Refresh();
+        if(!OnRecord)maker.Activate();
+    }
+    internal void Make(string input){
+        if(Locked)return;
+        pages.SelectedIndex=0;
+        maker.Open(input);
+    }
+    async Task SendToRecorder(Singlight.Project chosen,bool automatic=false){
+        if(chosen==null)return;
+        // A render can finish while the singer is using the other tab.
+        // Do not replace an unsaved mix, interrupt playback or start the mic.
+        if(automatic&&(Locked||NeedsSave||ToolsOpen||play!=null||(stage!=null&&stage.Previewing)||!Win.IsEnabled)){
+            maker.RecordLater();
+            return;
+        }
+        if(Locked)return;
+        pages.SelectedIndex=1;
+        await LoadTrack(chosen.PathFor("Karaoke.mp4"),chosen);
+    }
+    async void Track(){
+        if(HasTrack){
+            CancelUpdate();StopPlaying();ClearVideo();if(selected==2)Choose(Samples(1)!=null?1:0);
+            SetPair(null,null);back=null;backName=null;guide=null;ClearBackingCache();if(result!=null)result.Mix=null;saved[2]=false;
+            if(!Have&&managedName)NameFields(new Singlight.SongName());
+            Say("Backing removed. Files you saved are unchanged.");Refresh();return;
+        }
+        string path=Browse("Choose a karaoke backing track");if(path==null)return;
+        Singlight.Project project=null;
+        try{
+            string sidecar=Path.Combine(Path.GetDirectoryName(path),"Song.singlight");
+            if(File.Exists(sidecar)){
+                var candidate=Singlight.Project.Open(sidecar);
+                if(candidate.Dual&&(candidate.PathFor("WithVocals.mp4")==path||candidate.PathFor("Karaoke.mp4")==path))project=candidate;
+            }
+        }catch{}
+        await LoadTrack(path,project);
+    }
+    async Task LoadTrack(string path,Singlight.Project project=null){
+        if(identifying!=null)ForgetRecognition();
+        Working("Loading track");Say("Opening "+Path.GetFileName(path));
+        Frames initial=null;
+        try{
+            bool checkVideo=VideoStage.Candidate(path);
+            if(checkVideo)initial=new Frames(path,0);
+            var data=await Task.Run(()=>Audio.Decode(path,true,checkVideo));
+            var names=project!=null?new Singlight.SongName{Artist=project.Artist,Title=project.Title}:await Task.Run(()=>Singlight.SongName.Read(path));
+            ClearVideo();
+            if(selected==2)Choose(result!=null?1:0);
+            if(result!=null)result.Mix=null;
+            saved[2]=false;NameFields(names);guide=project==null?null:project.Guide();
+            
+            if(initial!=null){
+                await Task.WhenAny(initial.Opened,Task.Delay(5000));
+                if(initial.Opened.IsCompleted&&initial.Opened.Result){
+                    stage=new VideoStage(Win,path,data,data.Length/96000.0,initial,Toggle,()=>play!=null,VideoClock,Say,at=>Seek(at-VideoPosition(0),true),()=>Have&&selected==2&&Samples(2)!=null&&(!dirty||play!=null));
+                    initial=null;
+                }
+            }
+            ClearBackingCache();
+            if(project!=null)Get<CheckBox>("ReplaceSinger").IsChecked=false;
+            back=data;backName=Path.GetFileName(path);SetPair(project,path);
+            if(Have){dirty=true;Say("Choose Apply now to mix this track with your take, or record a new take.");}
+            else Say(pair!=null?"Switch between Instrumental and With vocals above the video.":stage!=null?"Use headphones to keep the backing track out of your mic.":"Press Record to start the backing track and microphone together.");
+            if(checkVideo&&stage==null)Say("Audio loaded. No playable video was found in this file.");
+            if(stage!=null)stage.Show();
+        }catch(Exception ex){Alert(ex);}finally{
+            if(initial!=null)initial.Dispose();
+            busy=false;Refresh();
+        }
+    }
+    void Adopt(float[] data){
+        ForgetRecognition();
+        cutIn=cutOut=-1;trimMusic=false;
+        learned=false;source=data;selected=0;result=null;dirty=true;unsaved=true;saved=new bool[3];
+        position=0;seconds=data.Length/48000.0;
+    }
+    async void Import(){
+        string path=Browse("Open a recorded vocal");if(path==null)return;
+        if(!MayReplace())return;
+        Working("Opening take");Say("Preparing the recording…");
+        try{
+            var data=await Task.Run(()=>Audio.Decode(path,false));
+            if(!HasTrack)NameFields(await Task.Run(()=>Singlight.SongName.Read(path)));
+            Adopt(data);await Render();
+        }catch(Exception ex){Recover(ex);}finally{busy=false;Refresh();}
+    }
+    async void Toggle(){
+        if(separating!=null){separating.Cancel();Say("Stopping separation...");return;}
+        if(busy)return;
+        if(!Recording){
+            if(!MayReplace())return;
+            CancelUpdate();StopPlaying();
+            try{
+                if(HasTrack){
+                    Working("Preparing track");Say("Preparing headphone playback…");
+                    if(stage!=null)await stage.Cue();
+                    play=Device.Playback(back,2,0,(float)(Slide("Monitor").Value/100));
+                }
+#if PREVIEW
+                rec=Device.Simulate();
+#else
+                rec=Device.Record(Pick("Mic").SelectedIndex-1);
+                rec.Start();
+#endif
+                if(play!=null)play.Start();
+                ForgetRecognition();
+                if(!HasTrack&&managedName)NameFields(new Singlight.SongName());
+                learned=false;source=null;result=null;unsaved=false;saved=new bool[3];points.Clear();cursor=null;
+                wave.Children.Clear();Label("Length").Text="";clipped=false;position=0;
+                State("Recording",coral);Say("Press Stop or Ctrl + R to finish. Nothing is saved until you choose Save.");
+            }catch(Exception ex){StopPlaying();if(rec!=null){rec.Dispose();rec=null;}Alert(ex);}finally{busy=false;Refresh();}
+        }else{
+            var input=rec;rec=null;StopPlaying();Level(0);Working("Preparing take");
+            if(stage!=null)stage.StopPreview();
+            try{
+                input.Dispose();
+                if(input.Samples<8000)throw new Exception(input.Error??"Record for at least a second. Check the selected input if the meter stays flat.");
+                var raw=await Task.Run(()=>input.Take());Adopt(raw);await Render();
+                if(result==null)return;
+                if(input.Error!=null)Say("Recording stopped early. You can still save the partial take.");
+                else if(!HasTrack&&NeedName()&&raw.Length>=Audio.Rate*3){
+                    busy=false;Recognize(false);
+                }else if(!HasTrack&&NeedName())Say("Sing a longer phrase. Try 12 seconds of the chorus.");
+                else if(!HasTrack)Say("Kept your name. Choose Identify song to search manually.");
+            }catch(Exception ex){Recover(ex);}finally{busy=false;Refresh();}
+        }
+    }
+    void Recover(Exception ex){
+        if(Have)Choose(0);else{wave.Children.Clear();Label("Clock").Text="00:00.0";}
+        Alert(ex);
+    }
+    async void Apply(){try{await Render();}catch(Exception ex){Recover(ex);}finally{busy=false;Refresh();}}
+    async Task Render(){
+        Working("Mastering");Say("Checking the edges and balancing your voice…");
+        var settings=Config();var progress=Get<ProgressBar>("Progress");
+        float[] music=back;
+        if(HasTrack&&ReplaceSinger){
+            dirty=true;
+            if(stripped==null){
+                try{stripped=await RemoveSinger();}
+                catch(OperationCanceledException){RecoverTake();Say("Separation stopped. The microphone take is safe. Choose Apply now to retry.");return;}
+                catch(Exception){RecoverTake();throw;}
+            }
+            music=stripped;
+            State("Mastering",lilac);Say("Mixing your microphone with the instrumental.");
+        }
+        result=await Task.Run(()=>Master.Render(source,music,settings,n=>Win.Dispatcher.BeginInvoke(new Action(()=>progress.Value=n))));
+        saved[1]=saved[2]=false;unsaved=true;dirty=false;
+        Choose(HasTrack?2:1);
+        if(result.Quiet&&settings.CutIn<0)Say("No clear vocal detected. Kept the full take. Check the input or try moving closer to the mic.");
+        else{
+            double removed=(source.Length-result.To+result.From)/48000.0;
+            Say((HasTrack&&ReplaceSinger?"Instrumental + your voice. ":"")+(result.Peak>=.999?"Input peaked. ":"")+(settings.Trim?removed.ToString("0.0")+" s trimmed. ":"")+"Select a version and press Ctrl + S to save it.");
+        }
+    }
+    async void Export(){
+        if(identifying!=null&&NeedName()){
+            if(MessageBox.Show(Win,"Still identifying this song. Save now with a name you enter? Choose No to keep waiting.","Singlight Studio",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            ForgetRecognition();
+        }
+        if(dirty&&selected!=0){
+            int wanted=selected;double at=VideoPosition(play==null?position:play.Seconds);
+            try{
+                await Render();
+                if(dirty||Samples(wanted)==null)return;
+                Choose(wanted);position=Math.Min(seconds,Math.Max(0,at-VideoPosition(0)));ShowPosition();
+            }catch(Exception ex){Alert(ex);return;}
+            finally{busy=false;Refresh();}
+        }
+        StopPlaying();Refresh();
+        var dlg=new SaveFileDialog{Title="Save "+versions[selected].ToLowerInvariant()+" audio",Filter="WAV audio|*.wav|MP3 audio|*.mp3",AddExtension=true,OverwritePrompt=true,FilterIndex=Preferences.Data.AudioFormat==2?2:1,
+            InitialDirectory=Directory.Exists(root)?root:Path.GetDirectoryName(root),
+            FileName=Singlight.SongName.Stem(Get<TextBox>("Artist").Text,Get<TextBox>("Title").Text)};
+        if(dlg.ShowDialog(Win)!=true)return;
+        string target=dlg.FileName;string ext=Path.GetExtension(target).ToLowerInvariant();
+        if(ext!=".mp3"&&ext!=".wav"){Say("Choose a .wav or .mp3 file.");return;}
+        try{await SaveVersion(target);}catch(Exception ex){Alert(ex);}
+    }
+    async Task SaveVersion(string target){
+        Working("Saving");int choice=selected;var audio=Samples(choice);
+        try{
+            int channels=Channels(choice);
+            await Task.Run(()=>Audio.SaveSelected(target,audio,channels));
+            root=Path.GetDirectoryName(target);saved[choice]=true;unsaved=false;
+            Preferences.Data.AudioFolder=root;
+            Preferences.Data.AudioFormat=String.Equals(Path.GetExtension(target),".mp3",StringComparison.OrdinalIgnoreCase)?2:1;
+            bool remembered=Preferences.Save();
+            Say("Saved "+versions[choice].ToLowerInvariant()+" to "+target+(remembered?"":" (folder could not be remembered)"));
+        }finally{busy=false;Refresh();}
+    }
+#if PREVIEW
+    bool permitDiscard;
+    internal async Task TestConversion(string f){
+        pages.SelectedIndex=0;
+        await maker.TestConversion(f);
+        // No manual transfer call here. The render itself must switch tabs.
+        for(int k=0;k<400&&busy;k++)await Task.Delay(60);
+        if(busy||!OnRecord||stage==null||!stage.Visible||!HasTrack||guide==null)throw new Exception("Missing automatic video or guide");
+        if(Recording||play!=null||stage.Previewing||!Btn("Record").IsEnabled)throw new Exception("Recorder should be idle and ready");
+        if(!Label("ReadyHint").Text.Contains("video"))throw new Exception("Missing video instructions");
+        if(pair!=maker.Song||backName!=Path.GetFileName(maker.Song.PathFor("Karaoke.mp4"))||
+            Get<TextBox>("Artist").Text!=pair.Artist||Get<TextBox>("Title").Text!=pair.Title)throw new Exception("Wrong video or song details");
+        Console.WriteLine("PASS render to Record automatically, correct video and song details, microphone idle");
+        CheckUI.Shot(Win,"converted.png");
+        if(Application.Current.Windows.Count!=1)throw new Exception("Unexpected second window");
+        if(pair==null||Pick("BackingMode").SelectedIndex!=0)throw new Exception("Missing pair");
+        var demo=Audio.Decode(Path.Combine(Environment.CurrentDirectory,"check.wav"),false);
+        Adopt(demo);
+        foreach(int index in new[]{1,0}){
+            Pick("BackingMode").SelectedIndex=index;
+            for(int k=0;k<400&&busy;k++)await Task.Delay(60);
+            if(busy||source!=demo||dirty||!unsaved||result.Mix==null||backName.Contains("With Vocals")!=(index==1))throw new Exception("Switching backing lost mix");
+            if(index==1)CheckUI.Shot(Win,"singalong.png");
+        }
+        permitDiscard=true;Console.WriteLine("Both versions mixed with one unsaved take.");
+        var previous=result.Mix;
+        var oldStage=stage;
+        pages.SelectedIndex=0;
+        await SendToRecorder(maker.Song,true);
+        if(OnRecord||stage!=oldStage||source!=demo||!unsaved||result.Mix!=previous||!maker.CanSend)
+            throw new Exception("Automatic transfer disturbed an unsaved session");
+        Console.WriteLine("PASS unsaved take and mix protected, manual transfer available");
+        pages.SelectedIndex=1;
+        stage.ReturnToStudio();Track();pages.SelectedIndex=0;
+        if(!maker.CanSend)throw new Exception("Project lost on tab switch");
+        Console.WriteLine("Single window, tab persistence and video handoff passed");
+    }
+    internal Task TestBrowser(){pages.SelectedIndex=0;return maker.TestBrowser();}
+    internal void TestTabs(){
+        if(OnRecord||!maker.View.IsVisible)throw new Exception("Startup tab");
+        maker.TestLinks();
+        pages.SelectedIndex=1;
+        if(maker.View.IsVisible||!Btn("Record").IsVisible)throw new Exception("Record tab");
+        pages.SelectedIndex=0;
+        if(!maker.View.IsVisible||Btn("Record").IsVisible)throw new Exception("Maker tab");
+        pages.SelectedIndex=1;
+    }
+    internal async Task TestRecorder(string track){
+        int files=Directory.GetFileSystemEntries(root).Length;
+        var song=Audio.Decode(track,true,false,42,14);
+        back=song;backName="Test song";
+        Get<CheckBox>("ReplaceSinger").IsChecked=true;
+        var raw=new float[14*Hz];
+        for(int i=Hz*2;i<Hz*11;i++)raw[i]=(float)(.14*Math.Sin(2*Math.PI*243*i/Hz));
+        Adopt(raw);
+        var watch=Stopwatch.StartNew();
+        await Render();busy=false;Refresh();
+        Console.WriteLine("Separation and render seconds "+watch.Elapsed.TotalSeconds);
+        if(stripped==null||stripped.Length!=song.Length||result.Mix==null||selected!=2||source!=raw||result.From>1.8*Hz||result.To<11.45*Hz)
+            throw new Exception("Separation, bounds or timing");
+        double energy=0,removed=0;
+        for(int i=0;i<stripped.Length;i++){
+            double diff=song[i]-stripped[i];removed+=diff*diff;energy+=stripped[i]*stripped[i];
+        }
+        Console.WriteLine("Instrumental RMS {0:F4}, removed RMS {1:F4}",Math.Sqrt(energy/song.Length),Math.Sqrt(removed/song.Length));
+        if(energy<.5||removed<.5)throw new Exception("Empty split");
+        var cached=stripped;
+        var expected=Master.Render(raw,cached,Config(),n=>{});
+        if(!System.Linq.Enumerable.SequenceEqual(result.Mix,expected.Mix))throw new Exception("Wrong mix source");
+        Console.WriteLine("PASS instrumental + mic, exact rendered mix, original reference timing preserved");
+        CheckUI.Shot(Win,"replace.png");
+        Seek(3,true);await Task.Delay(300);
+        if(play==null||play.Seconds<=3.05)throw new Exception("Playback after waveform seek");
+        Seek(8,true);await Task.Delay(180);
+        if(play==null||play.Seconds<=8.01)throw new Exception("Moving seek failed");
+        StopPlaying();OpenCut();
+        if(play!=null||first!=result.DetectedFrom||last!=result.DetectedTo)throw new Exception("Slider reset");
+        Slide("EdgeStart").Value=.5;Slide("EdgeEnd").Value=12.5;
+        CheckUI.Shot(Win,"cut.png");
+        if(first!=Hz/2||last!=25*Hz/2)throw new Exception("Slider position");
+        Btn("HearEnd").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(80);if(toolPlayer==null)throw new Exception("Preview ending");
+        CloseTools();
+        if(cutIn!=-1||toolPlayer!=null)throw new Exception("Cancel trim");
+        OpenCut();SetRange(Hz/2,25*Hz/2);Get<CheckBox>("CropMusic").IsChecked=true;
+        CommitEdges();await Render();busy=false;Refresh();
+        if(result.From!=Hz/2||result.To!=25*Hz/2||result.Mix.Length!=24*Hz||result.MixFrom!=Hz/2||stripped!=cached||source!=raw)throw new Exception("Trim not applied");
+        if(source.Length!=14*Hz||!unsaved||Directory.GetFileSystemEntries(root).Length!=files)throw new Exception("Unexpected save");
+        OpenCut();SetRange(last+1,0);
+        if(last-first<Hz/6)throw new Exception("Boundaries crossed");
+        Btn("DetectCut").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(first!=result.DetectedFrom||last!=result.DetectedTo)throw new Exception("Reset to detection");
+        CloseTools();Track();
+        if(ReplaceSinger||stripped!=null||!Have)throw new Exception("Stale instrumental");
+        Adopt(new float[2*Hz]);if(cutIn!=-1||cutOut!=-1||trimMusic)throw new Exception("Trim leaked to another take");
+        Console.WriteLine("PASS click to play, trim preview, cancel, reset, render, limits and new take");
+        permitDiscard=true;
+    }
+    internal async Task TestHumPage(){
+        var tone=new float[12*Hz];
+        for(int i=0;i<tone.Length;i++)tone[i]=(float)(.13*Math.Sin(2*Math.PI*250*i/Hz));
+        Adopt(tone);await Render();busy=false;Refresh();
+        humFixture=Path.Combine(Environment.CurrentDirectory,"HumFixture");
+        Directory.CreateDirectory(humFixture);
+        File.WriteAllText(Path.Combine(humFixture,"index.html"),@"<!doctype html><meta charset=utf-8>
+        <button role=tab aria-selected=true>Hum / Cover</button>
+        <button id=hum aria-label='Click and Hum'>Click and Hum</button>
+        <div id=found></div>
+        <script>hum.onclick=async()=>{
+          try {
+            const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+            const ac=new AudioContext();await ac.resume();const fft=ac.createAnalyser();
+            ac.createMediaStreamSource(stream).connect(fft);
+            const bin=new Uint8Array(fft.frequencyBinCount);
+            let ok=0,total=0;
+            const timer=setInterval(()=>{
+                fft.getByteFrequencyData(bin);total++;
+                const peak=bin.indexOf(Math.max(...bin))*ac.sampleRate/fft.fftSize;
+                if(Math.abs(peak-250)<35)ok++;
+                if(total===90){
+                   clearInterval(timer);stream.getTracks().forEach(t=>t.stop());ac.close();
+                   if(ok>72)found.innerHTML='<h2>Blue Sky</h2><p>Example Band</p><button>View Details</button>';
+                }
+            },100);
+          }catch(e){found.innerText=e.message;}
+        }</script>");
+        OpenHum(false);CheckUI.Shot(Win,"melody.png");
+        if(page!=null||AutoHum)throw new Exception("Audio sent without opt-in");
+        BeginHum();
+        for(int i=0;i<300&&!Btn("UseHum").IsEnabled;i++)await Task.Delay(100);
+        if(Get<TextBox>("HumTitle").Text!="Blue Sky"||Get<TextBox>("HumArtist").Text!="Example Band")throw new Exception("Hum fixture: "+Label("HumStatus").Text);
+        Btn("UseHum").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(ToolsOpen||!unsaved||source!=tone||Get<TextBox>("Title").Text!="Blue Sky")throw new Exception("Apply match");
+        Console.WriteLine("PASS WebView2 250 Hz virtual input, result and manual naming");
+        permitDiscard=true;
+    }
+    internal async Task TestRecognition(string vocal,string project){
+        var song=Singlight.Project.Open(project);Singlight.Identify.Remember(song);
+        int before=Directory.GetFileSystemEntries(root).Length;
+        Adopt(Audio.Decode(vocal,false));await Render();busy=false;Refresh();Recognize(false);
+        for(int i=0;i<1100&&identifying!=null;i++)await Task.Delay(100);
+        if(identifying!=null||Get<TextBox>("Artist").Text!=song.Artist||Get<TextBox>("Title").Text!=song.Title)
+            throw new Exception("Missing identification in the export name");
+        CheckUI.Shot(Win,"auto-name.png");
+        if(before!=Directory.GetFileSystemEntries(root).Length||!unsaved)throw new Exception("Unexpected save during identification");
+        Get<TextBox>("Title").Text="My preferred title";Recognize(false);
+        if(Get<TextBox>("Title").Text!="My preferred title")throw new Exception("Manual change overwritten");
+        permitDiscard=true;
+        Console.WriteLine("Local match populated artist and title, manual edit kept, no autosave");
+        var opt=Get<CheckBox>("AutoLyrics");
+        int calls=0;
+        mockWeb=(url,ct)=>{
+            calls++;
+            if(url.StartsWith("https://genius.com/"))return @"{""response"":{""hits"":[{""result"":{""title"":""Northern Spring"",""artist_names"":""Harbor""}}]}}";
+            return @"[{""trackName"":""Northern Spring"",""artistName"":""Harbor"",""plainLyrics"":""Hundreds of sparrows in the quiet morning sky above the trees""}]";
+        };
+        const string testWords="Hundreds of sparrows in the quiet morning sky above the trees";
+        NameFields(new Singlight.SongName());ForgetRecognition();
+        analysisFixture=new Singlight.Recognition{Words=testWords};
+        opt.IsChecked=false;Recognize(false);
+        if(calls!=0||!NeedName())throw new Exception("Offline toggle failed");
+        opt.IsChecked=true;ForgetRecognition();Recognize(false);
+        for(int i=0;i<100&&identifying!=null;i++)await Task.Delay(50);
+        if(calls!=2||identifying!=null||Get<TextBox>("Artist").Text!="Harbor"||Get<TextBox>("Title").Text!="Northern Spring")throw new Exception("Online name missing");
+        CheckUI.Shot(Win,"web-name.png");
+        ForgetRecognition();NameFields(new Singlight.SongName());
+        analysisFixture=new Singlight.Recognition{Words=testWords};
+        // Make the simulated reply wait for the edit even on a fast CPU.
+        var resolver=mockWeb;
+        using(var typed=new System.Threading.ManualResetEventSlim(false)){
+            mockWeb=(url,ct)=>{typed.Wait(ct);return resolver(url,ct);};
+            Recognize(false);Get<TextBox>("Title").Text="Name typed while waiting";
+            typed.Set();
+        for(int i=0;i<100&&identifying!=null;i++)await Task.Delay(50);
+        }
+        mockWeb=resolver;
+        if(identifying!=null||Get<TextBox>("Title").Text!="Name typed while waiting"||Get<TextBox>("Artist").Text!="")throw new Exception("Late match replaced edits");
+        if(before!=Directory.GetFileSystemEntries(root).Length||!unsaved)throw new Exception("Unexpected save");
+        Console.WriteLine("Automatic lyric search, opt-out, artist and title, late edits and unsaved take passed with simulated services.");
+        OpenHum(false);if(page!=null||!Finding||AutoHum)throw new Exception("Unexpected search");
+        var selection=Slide("StartHum");selection.Value=selection.Maximum;
+        if(HumLast-HumFirst>10*Hz||HumLast>source.Length)throw new Exception("Clip bounds");
+        Get<TextBox>("HumArtist").Text="Example Artist";Get<TextBox>("HumTitle").Text="A Song";
+        Btn("UseHum").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(ToolsOpen||Get<TextBox>("Artist").Text!="Example Artist"||Get<TextBox>("Title").Text!="A Song"||!unsaved)throw new Exception("Melody handoff");
+        Console.WriteLine("PASS free melody UI, clip bounds, no sending before opt-in and manual handoff");
+    }
+    internal async Task TestBridge(string path){
+        var song=Singlight.Project.Open(path);
+        Make(path);
+        CheckUI.Shot(Win,"project.png");
+        await maker.TestSync();
+        if(!maker.CanSend)throw new Exception("Handoff disabled");
+        await SendToRecorder(maker.Song);
+        if(!HasTrack||stage==null||guide==null||Config().Guide==null||Get<TextBox>("Artist").Text!=song.Artist||Get<TextBox>("Title").Text!=song.Title)
+            throw new Exception("Karaoke handoff failed");
+        Pick("PitchMode").SelectedIndex=1;
+        if(Config().Guide!=null)throw new Exception("Pitch mode failed");
+        Pick("PitchMode").SelectedIndex=0;
+        Win.UpdateLayout();CheckUI.Shot(Win,"handoff.png");
+        Track();
+        if(stage!=null||guide!=null)throw new Exception("Removed guide retained");
+        Console.WriteLine("Video, melody and metadata handoff passed.");
+    }
+    async Task PanelChecks(){
+        var panel=new EffectsPanel(Win,Config().Fx,0,new float[2*Audio.Rate],0,0);
+        var view=panel.Dialog;view.Opacity=0;view.ShowInTaskbar=false;view.ShowActivated=false;
+        view.Show();view.UpdateLayout();
+        panel.TestPreset(1);
+        if(panel.Values.Echo!=12||panel.Values.Time!=108)throw new Exception("Preset binding");
+        CheckUI.Shot(view,"effects.png");
+        await panel.TestPreview(false);
+        if(!panel.IsPlaying)throw new Exception("Before failed");
+        await panel.TestPreview(true);
+        if(!panel.IsPlaying)throw new Exception("After failed");
+        view.Close();
+        if(panel.IsPlaying||fx.Echo!=0)throw new Exception("Cancel failed");
+        Console.WriteLine("Before/after and preset binding passed");
+    }
+    internal async Task TestStage(string path){
+        await LoadTrack(Path.Combine(Environment.CurrentDirectory,"check.mp3"));
+        if(stage!=null||!HasTrack)throw new Exception("Unexpected window for audio");
+        Track();
+        await LoadTrack(path);
+        if(stage==null||!stage.Visible||stage.Index!=0)throw new Exception("No video");
+        double music=Slide("Music").Value;
+        Slide("Monitor").Value=68;
+        if(stage.TestLevel!=68)throw new Exception("Video volume not linked");
+        stage.PlayFrom(0.6);
+        if(!stage.Previewing||stage.PlayTime<.55)throw new Exception("Video click to play");
+        if(stage.TestOutput!=.68f)throw new Exception("Initial preview volume");
+        stage.TestLevel=37;
+        if(stage.TestOutput!=.37f||Slide("Monitor").Value!=37)throw new Exception("Preview volume");
+        stage.TestMute();
+        if(stage.TestOutput!=0||Slide("Monitor").Value!=0)throw new Exception("Mute");
+        stage.TestMute();
+        if(stage.TestOutput!=.37f)throw new Exception("Unmute");
+        await Task.Delay(1350);
+        int delta=(int)(stage.PlayTime*Frames.Fps)-stage.Index;
+        Console.WriteLine("Preview audio {0:0.000}s, video frame {1}, delta {2}",stage.PlayTime,stage.Index,delta);
+        if(stage.Index<10||Math.Abs(delta)>5)throw new Exception("Video lag");
+        stage.TestPreview();await Task.Delay(130);
+        int paused=stage.Index;await Task.Delay(160);
+        if(stage.Index!=paused||stage.Previewing)throw new Exception("Pause");
+        stage.ShowFrame(5.2);await Task.Delay(960);
+        if(stage.Index!=130)throw new Exception("Seek "+stage.Index);
+        CheckUI.Shot(Win,"stage.png");
+        stage.TestFull(true);stage.TestFull(false);
+        stage.ReturnToStudio();if(stage.Visible)throw new Exception("Close");
+        await stage.Cue();
+        if(stage.Index!=0||!stage.Visible)throw new Exception("Cue");
+        Toggle();
+        for(int k=0;k<100&&busy;k++)await Task.Delay(80);
+        if(!Recording||play==null)throw new Exception("Recording did not start");
+        if(play.Volume!=.37f)throw new Exception("Initial backing volume");
+        stage.TestFull(true);stage.TestLevel=53;
+        if(play.Volume!=.53f||Slide("Monitor").Value!=53)throw new Exception("Recording volume");
+        stage.TestMute();
+        if(play.Volume!=0||Slide("Music").Value!=music||!Recording)throw new Exception("Recording mute");
+        stage.TestMute();stage.TestFull(false);
+        if(play.Volume!=.53f||Slide("Music").Value!=music)throw new Exception("Recording restore");
+        Console.WriteLine("Video volume, mute, unmute and full screen during recording passed");
+        await Task.Delay(1400);
+        delta=(int)(play.Seconds*Frames.Fps)-stage.Index;
+        Console.WriteLine("Backing audio {0:0.000}s, video frame {1}, delta {2}",play.Seconds,stage.Index,delta);
+        if(stage.Index<15||Math.Abs(delta)>5)Console.WriteLine("Slow startup");
+        for(int i=0;i<6;i++){
+            await Task.Delay(1000);delta=(int)(play.Seconds*Frames.Fps)-stage.Index;
+            Console.WriteLine("Playing {0:0.000}s, video frame {1}, delta {2}, {3}",play.Seconds,stage.Index,delta,stage.DebugTime);
+        }
+        if(Math.Abs(delta)>3)throw new Exception("Track clock");
+        Toggle();
+        for(int k=0;k<100&&busy;k++)await Task.Delay(80);
+        if(Recording||busy||selected!=2||Samples(2)==null||!unsaved)throw new Exception("Recording did not produce an unsaved mix");
+        Seek(4.0);stage.Show();Listen();
+        stage.TestLevel=85;
+        if(play==null||play.Volume!=.85f||Slide("Music").Value!=music)throw new Exception("Mix preview volume");
+        await Task.Delay(950);
+        if(play==null||Math.Abs(stage.Index-play.Seconds*Frames.Fps)>4)throw new Exception("Mix playback");
+        Listen();Track();
+        if(stage!=null)throw new Exception("Removing a video did not clean up");
+        Console.WriteLine("Video tests passed");
+    }
+    internal async Task Demo(string dir){
+        await PanelChecks();
+        var prior=CapturePreset();var trial=CapturePreset();trial.Name="Studio check";trial.Fx.Fix=55;trial.Fx.AutoEq=38;trial.Fx.SmartEq=73;trial.Fx.Adapt=30;trial.Fx.Declip=23;trial.Fx.Blend=73;trial.Fx.Wet=24;trial.Voice=87;
+        Preferences.Data.Custom[trial.Name]=trial;
+        ListPresets(trial.Name);Recall();StoreSettings();
+        var loaded=Preferences.Load();
+        if(loaded.Last==null||loaded.Last.Fx.Fix!=55||loaded.Last.Fx.AutoEq!=38||loaded.Last.Fx.SmartEq!=73||loaded.Last.Fx.Adapt!=30||loaded.Last.Fx.Declip!=23||loaded.Custom[trial.Name].Fx.Blend!=73||loaded.Last.Fx.Wet!=24||loaded.Last.Voice!=87)throw new Exception("Preset round trip");
+        Preferences.Data.Custom.Remove(trial.Name);ListPresets(prior.Name);ShowPreset(prior);StoreSettings();
+        Console.WriteLine("Preset and last-used settings persisted.");
+        Singlight.Player.Play(Path.Combine(dir,"check.mp3"),.55,1.0);
+        await Task.Delay(150);
+        if(Singlight.Player.Status("mode")!="playing"||Singlight.Player.Position<=.55)throw new Exception("Line player start");
+        await Task.Delay(650);
+        if(Singlight.Player.Status("mode")=="playing"||Math.Abs(Singlight.Player.Position-1.0)>.025)throw new Exception("Line player end");
+        Singlight.Player.Stop();Console.WriteLine("Line playback range passed.");
+        var audio=Audio.Decode(Path.Combine(dir,"check.wav"),false);
+        back=Audio.Decode(Path.Combine(dir,"mix.wav"),true);backName="Practice instrumental.wav";
+        Adopt(audio);
+        await Render();busy=false;Refresh();
+        if(!Have||Samples(1)==null||Samples(2)==null||!Btn("Export").IsEnabled||selected!=2||!unsaved)
+            throw new Exception("Missing output");
+        var takeBefore=source;
+        pages.SelectedIndex=0;pages.SelectedIndex=1;
+        if(source!=takeBefore||!unsaved)throw new Exception("Tab switch lost take");
+        if(Get<Expander>("SongDetails").IsExpanded)throw new Exception("Song details default");
+        var size=Slide("TimelineSize");
+        size.Value=168;Win.UpdateLayout();
+        if(Math.Abs(Get<Border>("TimelineCard").ActualHeight-168)>1)throw new Exception("Resize audio-only timeline");
+        size.Value=200;Win.UpdateLayout();
+        Choose(0);Seek(3.0);CompareVersion(1);
+        if(Math.Abs(VideoPosition(position)-3.0)>.001)throw new Exception("A/B offset");
+        Get<CheckBox>("MatchLevel").IsChecked=true;
+        Listen();await Task.Delay(100);CompareVersion(0);
+        if(play==null||Math.Abs(play.Volume-Slide("Monitor").Value/100*result.MatchDry)>.001||Math.Abs(position-3.1)>.50)
+            throw new Exception("Matched preview or resume");
+        Listen();Get<CheckBox>("MatchLevel").IsChecked=false;
+        Choose(1);
+        Console.WriteLine("PASS collapsed details, audio timeline size, dry/wet position and level matching");
+        var restore=CapturePreset();
+        foreach(int version in new[]{1,2}){
+            Choose(version);Seek(1.1,true);var active=play;
+            if(active==null||active.Feed==null)throw new Exception("Missing live device");
+            foreach(int amount in new[]{0,25,75,100}){
+                fx.Wet=amount;fx.Harmony=amount/2;Change();
+                await Task.Delay(100);
+                if(play!=active||play.Ended||play.Feed.Error!=null)throw new Exception("Interrupted playback");
+            }
+            if(play.Seconds<1.3)throw new Exception("Playhead stalled");
+            Listen();
+        }
+        ShowPreset(restore);CancelUpdate();Choose(1);
+        Console.WriteLine("Live mix and master controls kept the device running.");
+        Slide("Shift").Value=Slide("Shift").Value==-45?-30:-45;
+        if(!dirty||!Btn("Apply").IsEnabled)throw new Exception("Settings change not detected");
+        await Render();busy=false;Refresh();Choose(1);
+        if(MayReplace())throw new Exception("Missing discard prompt");
+        var before=source;
+        Toggle();
+        if(Recording||before!=source||!unsaved)throw new Exception("Cancelled discard lost the original");
+        Win.Close();
+        if(!Win.IsVisible)throw new Exception("Cancelled close lost the take");
+        if(Directory.GetFileSystemEntries(root).Length!=0)throw new Exception("Unexpected automatic files");
+        string originalFolder=Preferences.Data.AudioFolder;
+        string output=Path.Combine(root,"selected.wav");
+        try{
+            await SaveVersion(Path.Combine(root,"missing","cancelled.wav"));
+            throw new Exception("Save should have failed");
+        }catch(DirectoryNotFoundException){}
+        if(!unsaved||source!=before)throw new Exception("Failed save lost the take");
+        if(Preferences.Data.AudioFolder!=originalFolder)throw new Exception("Failed export changed folder");
+        await SaveVersion(output);
+        if(Preferences.Load().AudioFolder!=root||Preferences.Load().AudioFormat!=1)throw new Exception("WAV folder");
+        if(unsaved||!saved[1]||saved[0]||saved[2]||!MayReplace()||Audio.ReadWave(output).Length!=result.Vocal.Length||Directory.GetFileSystemEntries(root).Length!=1)
+            throw new Exception("Did not save only the selected version");
+        await Render();busy=false;Refresh();Choose(1);
+        if(!unsaved||Directory.GetFileSystemEntries(root).Length!=1||saved[1])throw new Exception("Reapplying effects wrote a file");
+        string mp3dir=Directory.CreateDirectory(Path.Combine(root,"MP3")).FullName;
+        await SaveVersion(Path.Combine(mp3dir,"selected.mp3"));
+        if(Preferences.Load().AudioFolder!=mp3dir||Preferences.Load().AudioFormat!=2)throw new Exception("MP3 folder");
+        Console.WriteLine("PASS audio export preferences after WAV, MP3 and failed save");
+        await Render();busy=false;Refresh();Choose(1);
+        permitDiscard=true;
+        Console.WriteLine("Manual save, cancellation, close, failed save and remaster tests passed.");
+    }
+#endif
+ }
+ internal static class Program {
+    [STAThread] public static void Main(string[] args){
+        if(args.Length==1&&args[0]=="--verify-build"){
+            try{StartupCheck.Run();File.WriteAllText("Check.log","PASS Singlight Studio 2.20 build checks");}
+            catch(Exception ex){File.WriteAllText("Check.log",ex.ToString());Environment.ExitCode=1;}
+            return;
+        }
+        if(args.Length==1&&args[0]=="--verify-sound"){
+            try{StartupCheck.Run();}
+            catch(Exception ex){Environment.ExitCode=1;MessageBox.Show(ex.ToString(),"Singlight startup check");}
+            return;
+        }
+        try{
+            if(Updates.Forward(args))return;
+            System.Windows.Forms.Application.EnableVisualStyles();
+            var app=new Application();var ui=new Studio(null);
+            if(args.Length>0&&File.Exists(args[0]))ui.Make(Path.GetFullPath(args[0]));
+            app.Run(ui.Win);
+        }
+        catch(Exception e){MessageBox.Show(e.Message,"Singlight Studio");}
+    }
+ }
+}
