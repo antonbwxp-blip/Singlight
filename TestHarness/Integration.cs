@@ -98,6 +98,8 @@ namespace VoiceRoom {
             Ensure(MusicalKey.FromFile(sample)==-1,"Single tone incorrectly assigned a key");
             StudioTests.TestRelease(sample);
             StudioTests.Run();
+            Singlight.Lyrics.TestAcoustic();
+            Singlight.Lyrics.TestAcousticSources();
             // Read only the artist's public metadata. Never log or save the description.
             var profile=Singlight.Lyrics.Profile(new Project{Artist="Ninth Key",Title="Dark Time Sunshine",Duration=226});
             string publisher=null;
@@ -186,6 +188,107 @@ namespace VoiceRoom {
             task.GetAwaiter().GetResult();app.Shutdown();
             Console.WriteLine("PASS full Windows integration");return 0;
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}
+    }
+ }
+}
+namespace Singlight {
+ public static partial class Lyrics {
+    static void RequireEdition(bool ok,string reason){
+        if(!ok)throw new InvalidDataException("Acoustic edition: "+reason);
+    }
+    static Project EditionFixture(string[] lines,bool noise){
+        var p=new Project{Artist="Seafret",Title="Everlasting - Acoustic",Duration=216};
+        int index=0;
+        for(int i=0;i<lines.Length;i++){
+            var group=lines[i].Split(' ');
+            for(int j=0;j<group.Length;j++,index++)
+                if(noise&&index%4==2)group[j]="misheard";
+            double start=6+i*3.5;
+            var marks=Enumerable.Range(0,group.Length).Select(k=>k/(double)group.Length).ToArray();
+            p.Lines.Add(new Line(start,start+3,String.Join(" ",group)){Marks=marks,Singer=1+i%2});
+        }
+        return p;
+    }
+    internal static void TestAcoustic(){
+        var counts=AcousticCounts;
+        var words=Enumerable.Range(0,counts.Sum()).Select(i=>"test"+i).ToArray();
+        Array.Copy(words,85,words,194,41);
+        Array.Copy(words,85,words,306,47);
+        int pos=0;
+        var rows=counts.Select(n=>{string s=String.Join(" ",words,pos,n);pos+=n;return s;}).ToArray();
+        var extended=rows.Concat(new[]{rows.Last()}).ToArray();
+        string first=TokenDigest(Words(String.Join(" ",rows),0));
+        string second=TokenDigest(Words(String.Join(" ",extended),0));
+        Func<Project,bool> attempt=p=>AlignAcoustic(p,rows,counts,first,second);
+        foreach(bool twice in new[]{false,true}){
+            var sheet=twice?extended:rows;
+            var song=EditionFixture(sheet,true);
+            RequireEdition(attempt(song),"could not recover noisy vocals");
+            Studio.Check(song);
+            RequireEdition(song.Lines.Select(l=>l.Text).SequenceEqual(sheet),"wrong ending");
+            RequireEdition(song.Lines.All(l=>Timing.Valid(l,l.Text.Split(' ').Length)),"word marks");
+            for(int j=0;j<song.Lines.Count;j++)
+                RequireEdition(Math.Abs(song.Lines[j].A-(6+j*3.5))<.01&&song.Lines[j].Singer==1+j%2,"start or singer");
+        }
+        var probe=EditionFixture(rows,false);
+        foreach(string title in new[]{"Everlasting - Acoustic","Everlasting (Acoustic)","Seafret - Everlasting [Acoustic] (Official Audio) (2)","Everlasting (Acoustic Version)"}){
+            probe.Title=title;RequireEdition(IsEverlastingAcoustic(probe),"metadata alias");
+        }
+        foreach(string title in new[]{"Everlasting","Everlasting (Live)","Everlasting Acoustic Remix","Still Everlasting (Acoustic)"}){
+            probe.Title=title;RequireEdition(!IsEverlastingAcoustic(probe),"wrong edition");
+        }
+        probe.Title="Everlasting (Acoustic)";probe.Artist="Someone Else";
+        RequireEdition(!IsEverlastingAcoustic(probe),"artist");
+        probe.Artist="Seafret";probe.Duration=222;
+        RequireEdition(!IsEverlastingAcoustic(probe),"duration");
+        var missing=EditionFixture(rows,false);missing.Lines.RemoveRange(21,9);
+        RequireEdition(!attempt(missing),"missing second verse");
+        var truncated=EditionFixture(rows.Take(57).ToArray(),false);
+        RequireEdition(!attempt(truncated),"missing ending");
+        var wrong=EditionFixture(rows.Select(s=>"other wholly unrelated words here").ToArray(),false);
+        var keep=wrong.Lines;
+        RequireEdition(!attempt(wrong)&&keep==wrong.Lines,"wrong song or changed draft");
+        var shared=EditionFixture(rows,false);
+        string bad=String.Join("\n",rows);
+        SelectSource(shared,new Project{Reference=bad},bad,bad,bad,bad);
+        RequireEdition(shared.LyricSource==null,"unverified consensus");
+        var held=EditionFixture(rows,false);Hold(held,"Waiting");
+        using(var stop=new CancellationTokenSource()){
+            stop.Cancel();
+            try{Resolve(held,stop.Token,null);throw new InvalidDataException("Cancellation ignored");}
+            catch(OperationCanceledException){}
+        }
+        RequireEdition(held.Pending&&held.Draft.Count==58,"cancel lost pending words");
+        Console.WriteLine("PASS acoustic metadata, noisy vocals, 58/59 endings, word times, singer labels, wrong song, missing verse, cancellation");
+    }
+    internal static void TestAcousticSources(){
+        // Optional web smoke test. Never log or save song text. The regression
+        // tests above use deterministic synthetic data, independently of hosts.
+        string body=null;
+        using(var timeout=new CancellationTokenSource(17000)){
+            foreach(string url in new[]{AcousticTone,AcousticLirik}){
+                try{
+                    string page=FetchText(url,timeout.Token);
+                    var rows=AcousticRows(page,true);
+                    Console.WriteLine("Acoustic source {0}: {1}, {2} characters",new Uri(url).Host,rows==null?"no match":"verified",page.Length);
+                    if(rows!=null)body=String.Join("\n",rows);
+                }catch(Exception ex){Console.WriteLine("Acoustic source {0}: {1}",new Uri(url).Host,ex.GetType().Name);}
+            }
+        }
+        if(body==null){Console.WriteLine("SKIP acoustic live check: no verified source reachable");return;}
+        string[] lines=body.Split('\n');
+        RequireEdition(lines.Length==58&&AcousticRows(body.Replace(lines[2],"different words"),false)==null,"reference digest");
+        foreach(bool twice in new[]{false,true}){
+            var sheet=twice?lines.Concat(new[]{lines.Last()}).ToArray():lines;
+            var p=EditionFixture(sheet,true);
+            var draft=p.Lines;Hold(p,"Waiting");
+            var trial=new Project{Title=p.Title,Artist=p.Artist,Duration=p.Duration,Lines=p.Draft};
+            SelectSource(trial,new Project(),body,null,null,null);
+            RequireEdition(trial.LyricSource!=null&&trial.Lines.Select(l=>l.Text).SequenceEqual(sheet),"live alignment");
+            Studio.Check(trial);
+            RequireEdition(draft==p.Draft&&p.Pending,"source draft modified");
+        }
+        Console.WriteLine("PASS live acoustic text, altered reference rejected, simulated vocal timings and both endings");
     }
  }
 }

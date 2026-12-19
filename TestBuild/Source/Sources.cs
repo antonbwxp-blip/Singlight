@@ -109,6 +109,7 @@ namespace Singlight {
     // Never stitch local words into a reference. Require two providers to
     // agree on the full word sequence unless an artist sheet is available.
     internal static string SelectSource(Project p,Project catalog,string label,string plain,string genius,string video){
+        if(IsEverlastingAcoustic(p))return CheckAcoustic(p,label,catalog.Reference,genius,plain,video);
         var sheet=Profile(p);
         if(sheet!=null&&sheet.followAudio){
             foreach(var sourceText in new[]{label,video,catalog.Reference,genius,plain}){
@@ -183,11 +184,12 @@ namespace Singlight {
             limit.CancelAfter(24000);
             var ct=limit.Token;
             var plain=TryRead(()=>Plain(p,ct));
-            var label=TryRead(()=>sheet==null?null:Publisher(sheet,ct));
+            bool acoustic=IsEverlastingAcoustic(p);
+            var label=TryRead(()=>acoustic?GetAcousticReference(ct,FetchText):sheet==null?null:Publisher(sheet,ct));
             var genius=TryRead(()=>Genius(p,ct,FetchText));
             var search=TryRead(()=>Lookup(catalog,ct,FetchLyrics));
             var timer=System.Diagnostics.Stopwatch.StartNew();
-            if(sheet!=null&&sheet.followAudio&&label.Wait(23500,cancel)&&Done(label)!=null){
+            if((acoustic||sheet!=null&&sheet.followAudio)&&label.Wait(23500,cancel)&&Done(label)!=null){
                 var matched=SelectSource(p,new Project(),Done(label),null,null,null);
                 if(p.LyricSource!=null){limit.Cancel();cancel.ThrowIfCancellationRequested();return matched;}
             }
@@ -199,7 +201,7 @@ namespace Singlight {
     }
     internal static void Resolve(Project p,CancellationToken ct,string video){
         var work=CloneDraft(p);
-        if(p.Draft!=null)work.Lines=p.Draft;
+        if(p.Draft!=null)work.Lines=CloneDraft(new Project{Lines=p.Draft}).Lines;
         string report=Check(work,ct,video);
         ct.ThrowIfCancellationRequested();
         if(work.LyricSource==null){

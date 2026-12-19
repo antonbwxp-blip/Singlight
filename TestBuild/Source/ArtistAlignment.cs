@@ -142,7 +142,7 @@ namespace Singlight {
         }
         return clean;
     }
-    static bool FollowRecording(Project p,CueSheet sheet,string[] rows){
+    static bool FollowRecording(Project p,CueSheet sheet,string[] rows,Func<int[],bool> evidence=null){
         var original=p.Lines;
         if(original==null||original.Count==0||original.Count>3000)return false;
         var expected=Words(String.Join(" ",rows),0).ToArray();
@@ -163,6 +163,7 @@ namespace Singlight {
         int count=expected.Length;
         if(heard.Count<24||heard.Count>6000||(long)count*heard.Count>8000000)return false;
         var map=AnchorMap(heard,expected);
+        if(evidence!=null&&!evidence(map))return false;
         var anchors=Enumerable.Range(0,count).Where(i=>map[i]>=0).ToArray();
         if(anchors.Length<count*.28||anchors[0]>12||anchors.Last()<count-13)return false;
         int tail=count-sheet.repeatLength;
