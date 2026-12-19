@@ -205,7 +205,8 @@ namespace VoiceRoom {
     static string[] ProjectAssets(Project song){
         var names=new List<string>{"Instrumental.mp3","Wave.dat","Cover.png"};
         if(!song.Pending){names.Add("Lyrics.lrc");names.Add("Karaoke.mp4");}
-        if(song.Dual){names.Add("Original.singlight.mp3");if(!song.Pending)names.Add("WithVocals.mp4");}
+        if(song.Dual||song.StoredOriginal)names.Add("Original.singlight.mp3");
+        if(song.Dual&&!song.Pending)names.Add("WithVocals.mp4");
         if(song.StoredBacking)names.Add("Backing.singlight.mp3");
         return names.Select(song.PathFor).ToArray();
     }
@@ -308,6 +309,7 @@ namespace VoiceRoom {
         var d=Preferences.Data;
         string[] keep=(d.RecentVideos??new string[0]).Where(x=>!SongKey.SameFile(x,item.FileName)).ToArray();
         DeleteFiles(set);
+        PendingInput.ForgetFolder(set.Folder);
         d.RecentVideos=keep;d.RecentsInitialized=true;Preferences.Save();
         Say("Project permanently deleted, including "+set.Files.Length+" files.");
         RefreshRecents(false);

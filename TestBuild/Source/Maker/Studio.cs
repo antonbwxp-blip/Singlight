@@ -34,7 +34,7 @@ namespace Singlight {
   public double Duration;
   public int Height=1080,Transpose;
   public int DetectedKey=-1,OriginalKey=-1;
-  public bool StoredBacking,ExplicitVocalName;
+  public bool StoredBacking,ExplicitVocalName,StoredOriginal;
   public List<Line> Lines=new List<Line>();
   [ScriptIgnore] public string Folder;
   public string AudioStem,Report;
@@ -72,7 +72,7 @@ namespace Singlight {
    p.Folder=Path.GetDirectoryName(Path.GetFullPath(file));
    int.TryParse(Regex.Match(Path.GetFileName(file),@"(?i)^Song \((\d{1,3})\)\.singlight$").Groups[1].Value,out p.ProjectCopy);
    if((!File.Exists(p.PathFor("Instrumental.mp3"))&&!(allowVideoPair&&File.Exists(p.PathFor("Karaoke.mp4")))) || p.Duration<=0 || p.Duration>7200 || p.Lines==null)throw new Exception("Choose a Singlight project with its accompanying MP3.");
-   p.Original=p.Dual?p.PathFor("Original.singlight.mp3"):""; // Never follow paths stored by an untrusted project.
+   p.Original=p.Dual||p.StoredOriginal?p.PathFor("Original.singlight.mp3"):""; // Never follow paths stored by an untrusted project.
    foreach(Line l in p.Lines)if(l.Singer<1||l.Singer>3)l.Singer=1;
    return p;
   }
@@ -133,7 +133,7 @@ namespace Singlight {
    }
   }
   public Action<int,string> Report=(i,s)=>{};
-  public bool WebCheck,Duets,KeepVocals,InstrumentalOnly;
+  public bool WebCheck,Duets,KeepVocals,InstrumentalOnly,KeepInputCopy;
   public int DetectedKey=-1,OriginalKey=-1;
   public string VideoSheet;
   public CancellationToken Cancel;
@@ -196,7 +196,11 @@ namespace Singlight {
     if(KeepVocals&&analyze){
      SafeFiles.Copy(W("instrumental.mp3"),Song.PathFor("Backing.singlight.mp3"),Cancel);Song.StoredBacking=true;
     }
-    if(Song.Dual){SafeFiles.Copy(W("input.mp3"),Song.PathFor("Original.singlight.mp3"),Cancel);Song.Original=Song.PathFor("Original.singlight.mp3");}
+    if(Song.Dual||(InstrumentalOnly&&!KeepVocals&&KeepInputCopy)){
+     SafeFiles.Copy(W("input.mp3"),Song.PathFor("Original.singlight.mp3"),Cancel);
+     Song.Original=Song.PathFor("Original.singlight.mp3");
+     Song.StoredOriginal=!Song.Dual;
+    }
     SafeFiles.Retry("Preparing waveform",Song.PathFor("Wave.dat"),()=>{SaveWave();return true;},Cancel);
     if(analyze){
     if(lrc==null){Report(58,"Finding vocal phrases");Song.Lines=Transcribe(lang);

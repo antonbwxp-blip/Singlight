@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Microsoft.Win32.SafeHandles;
 using System.Reflection;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -57,76 +58,188 @@ namespace VoiceRoom {
     Singlight.Converter converter;
     TrackLink active;
     CancellationTokenSource direct;
-    // Origin is assigned only on completion of our two in-app download paths.
-    // Never trust a filename supplied by Song.singlight or a directory scan.
+    // Only a specific file selected or downloaded in this app can be removed.
+    // The saved project is never an authority for paths outside its own folder.
     internal sealed class ImportedDownload {
         internal readonly string FileName;
-        readonly string root;
-        readonly long length;
-        readonly DateTime created,written;
-        ImportedDownload(FileInfo info,string folder){
-            FileName=info.FullName;root=folder;length=info.Length;
-            created=info.CreationTimeUtc;written=info.LastWriteTimeUtc;
+        readonly string root,identity;
+        readonly long length,created,written;
+        internal bool Locked {get;private set;}
+        ImportedDownload(FileInfo info,string folder,string id){
+            FileName=info.FullName;root=folder;length=info.Length;identity=id;
+            created=info.CreationTimeUtc.Ticks;written=info.LastWriteTimeUtc.Ticks;
         }
         static bool Same(string a,string b){return String.Equals(a,b,StringComparison.OrdinalIgnoreCase);}
         static bool Regular(FileInfo f,string folder){
             if(!f.Exists||f.Length<=0||!Same(f.Extension,".mp3")||!Same(f.DirectoryName,folder)||
-                (f.Attributes&(FileAttributes.ReparsePoint|FileAttributes.ReadOnly))!=0)return false;
+                f.Name.IndexOf(':')>=0||(f.Attributes&(FileAttributes.ReparsePoint|FileAttributes.ReadOnly))!=0)return false;
             for(var dir=f.Directory;dir!=null;dir=dir.Parent)
                 if((dir.Attributes&FileAttributes.ReparsePoint)!=0)return false;
             return new DriveInfo(Path.GetPathRoot(folder)).DriveType==DriveType.Fixed;
         }
+        static bool ProjectMedia(FileInfo f){
+            if(f.Name.EndsWith(".singlight.mp3",StringComparison.OrdinalIgnoreCase)||
+                File.Exists(Path.Combine(f.DirectoryName,"Wave.dat")))return true;
+            foreach(var file in Directory.EnumerateFiles(f.DirectoryName,"*.singlight"))return true;
+            return false;
+        }
+        // Compare Windows file IDs as well as dates and hashes. Request DELETE
+        // only on the final handle so a path swap cannot remove a replacement.
+        [StructLayout(LayoutKind.Sequential)]
+        struct FileInfoNative {
+            public uint Attributes,CreatedLow,CreatedHigh,ReadLow,ReadHigh,WriteLow,WriteHigh,
+                        Volume,SizeHigh,SizeLow,Links,IndexHigh,IndexLow;
+        }
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+        static extern SafeFileHandle CreateFile(string name,uint access,FileShare share,IntPtr sec,uint mode,uint flags,IntPtr template);
+        [DllImport("kernel32.dll",SetLastError=true)]
+        static extern bool GetFileInformationByHandle(SafeFileHandle h,out FileInfoNative info);
+        [DllImport("kernel32.dll",SetLastError=true)]
+        static extern bool SetFileInformationByHandle(SafeFileHandle h,int kind,ref byte value,uint size);
+        static SafeFileHandle OpenSource(string path,bool deleting){
+            const uint openExisting=3,openReparsePoint=0x00200000,readAndDelete=0x80010000;
+            var h=CreateFile(path,deleting?readAndDelete:0u,deleting?FileShare.Read:FileShare.ReadWrite|FileShare.Delete,
+                IntPtr.Zero,openExisting,openReparsePoint,IntPtr.Zero);
+            if(h.IsInvalid){
+                int error=Marshal.GetLastWin32Error();h.Dispose();throw new System.ComponentModel.Win32Exception(error);
+            }
+            return h;
+        }
+        static string Identity(SafeFileHandle h){
+            FileInfoNative i;
+            if(!GetFileInformationByHandle(h,out i))throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            if(i.Links!=1||(i.Attributes&(uint)(FileAttributes.Directory|FileAttributes.ReadOnly|FileAttributes.ReparsePoint))!=0)return null;
+            return i.Volume.ToString("X8")+i.IndexHigh.ToString("X8")+i.IndexLow.ToString("X8");
+        }
         internal static ImportedDownload Capture(string file,string folder){
             try{
                 var f=new FileInfo(file);folder=Path.GetFullPath(folder);
-                return Regular(f,folder)?new ImportedDownload(f,folder):null;
+                if(!Regular(f,folder)||ProjectMedia(f))return null;
+                using(var h=OpenSource(f.FullName,false)){
+                    string id=Identity(h);return id==null?null:new ImportedDownload(f,folder,id);
+                }
             }catch(Exception){return null;}
+        }
+        internal static ImportedDownload ForSelection(string file){
+            return Find(file,null);
         }
         bool Unchanged(){
             var f=new FileInfo(FileName);
-            return Regular(f,root)&&length==f.Length&&created==f.CreationTimeUtc&&written==f.LastWriteTimeUtc;
+            return Regular(f,root)&&length==f.Length&&created==f.CreationTimeUtc.Ticks&&written==f.LastWriteTimeUtc.Ticks&&!ProjectMedia(f);
         }
         internal static string Original(Project p){
-            return p.Dual?p.PathFor("Original.singlight.mp3"):p.KeepVocals?p.PathFor("Instrumental.mp3"):null;
+            return p.Dual||p.StoredOriginal?p.PathFor("Original.singlight.mp3"):p.KeepVocals?p.PathFor("Instrumental.mp3"):null;
         }
-        // Run hashing off the UI thread, only after Render published every requested file.
+        // Only successful in-app imports can create a local download record.
+        // A manual open may resume that exact file but cannot register a new one.
+        internal static string DownloadFolder{
+            get{
+#if PREVIEW || VERIFYAUDIO
+                return Path.Combine(Environment.CurrentDirectory,"Handoff");
+#else
+                return Path.Combine(Singlight.Downloads.Folder(),"Singlight");
+#endif
+            }
+        }
+        internal static void Remember(Project p,ImportedDownload input){
+            if(input==null){if(p!=null)PendingInput.ForgetFolder(p.Folder);return;}
+            if(!Same(input.root,DownloadFolder))return;
+            if(p!=null&&(Original(p)==null||String.IsNullOrEmpty(p.Hash)))return;
+            var list=new System.Collections.Generic.List<PendingInput>();
+            list.Add(new PendingInput{Folder=p==null?null:p.Folder,Hash=p==null?null:p.Hash,Source=input.FileName,
+                Id=input.identity,Bytes=input.length,Written=input.written,Created=input.created});
+            foreach(var item in PendingInput.Read()){
+                if(item==null||Same(input.FileName,item.Source)||(p!=null&&Same(item.Folder,p.Folder)))continue;
+                list.Add(item);
+            }
+            PendingInput.Save(list);
+        }
+        internal static ImportedDownload Find(string source,Project project){
+            try{
+                string root=DownloadFolder;
+                if(source!=null&&!Same(Path.GetDirectoryName(source),root))return null;
+                foreach(var item in PendingInput.Read()){
+                    if(item==null||String.IsNullOrEmpty(item.Source))continue;
+                    if(project!=null){
+                        if(!Same(project.Folder,item.Folder)||project.Hash!=item.Hash)continue;
+                    }else if(!Same(source,item.Source))continue;
+                    var t=Capture(item.Source,root);
+                    if(t!=null&&t.identity==item.Id&&t.length==item.Bytes&&t.created==item.Created&&t.written==item.Written)return t;
+                }
+            }catch(Exception){}
+            return null;
+        }
+        internal static ImportedDownload Restore(Project p){
+            return p==null||Original(p)==null||String.IsNullOrEmpty(p.Hash)?null:Find(null,p);
+        }
+        bool OutputsReady(Project p){
+            if(p==null||p.Pending||Original(p)==null||String.IsNullOrEmpty(p.Hash)||!Unchanged())return false;
+            string copy=Original(p);
+            if(Same(p.Folder,root)||!Regular(new FileInfo(copy),p.Folder))return false;
+            var saved=Project.Open(p.PathFor("Song.singlight"));
+            if(saved.Pending||saved.Hash!=p.Hash||p.Dual!=saved.Dual||p.KeepVocals!=saved.KeepVocals||
+                !Same(Original(saved),copy)||!Same(saved.PathFor("Karaoke.mp4"),p.PathFor("Karaoke.mp4"))||
+                new FileInfo(saved.PathFor("Karaoke.mp4")).Length<2000)return false;
+            if(p.Dual&&(!Same(saved.PathFor("WithVocals.mp4"),p.PathFor("WithVocals.mp4"))||
+                new FileInfo(saved.PathFor("WithVocals.mp4")).Length<2000))return false;
+            return true;
+        }
         internal bool VerifiedDuplicate(Project p){
             try{
-                if(p==null||p.Pending||Original(p)==null||String.IsNullOrEmpty(p.Hash)||!Unchanged())return false;
-                string copy=Original(p);
-                if(Same(p.Folder,root)||!Regular(new FileInfo(copy),p.Folder))return false;
-                var saved=Project.Open(p.PathFor("Song.singlight"));
-                if(saved.Pending||saved.Hash!=p.Hash||!Same(Original(saved),copy)||
-                    !Same(saved.PathFor("Karaoke.mp4"),p.PathFor("Karaoke.mp4"))||
-                    new FileInfo(saved.PathFor("Karaoke.mp4")).Length<2000)return false;
-                if(p.Dual&&(!Same(saved.PathFor("WithVocals.mp4"),p.PathFor("WithVocals.mp4"))||
-                    new FileInfo(saved.PathFor("WithVocals.mp4")).Length<2000))return false;
-                return Pipeline.Hash(copy)==p.Hash&&Pipeline.Hash(FileName)==p.Hash&&Unchanged();
+                using(var h=OpenSource(FileName,false))return identity==Identity(h)&&OutputsReady(p)&&
+                    Pipeline.Hash(Original(p))==p.Hash&&Pipeline.Hash(FileName)==p.Hash&&Unchanged();
             }catch(Exception){return false;}
         }
-        // Called after the final cancellation check. Keep the verified source
-        // and its project copy open while checking their hashes. A download
-        // that was edited, moved, or replaced is not a cleanup candidate.
         internal bool DeleteDuplicate(Project p,CancellationToken token){
-            if(token.IsCancellationRequested||!VerifiedDuplicate(p))return false;
+            Locked=false;
             try{
-                using(var copy=File.Open(Original(p),FileMode.Open,FileAccess.Read,FileShare.Read))
-                using(var source=File.Open(FileName,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete))
-                using(var sha=System.Security.Cryptography.SHA256.Create()){
-                    if(BitConverter.ToString(sha.ComputeHash(copy)).Replace("-","")!=p.Hash||
-                       BitConverter.ToString(sha.ComputeHash(source)).Replace("-","")!=p.Hash||!Unchanged())return false;
-                    if(token.IsCancellationRequested)return false;
-                    File.Delete(FileName);
-                }
-                return !File.Exists(FileName);
-            }catch(Exception){return false;}
+                return Singlight.SafeFiles.Retry("Removing the converted MP3",FileName,()=>{
+                    // Retry sharing violations only. Every attempt must check the
+                    // file identity, project, videos, both hashes and cancellation.
+                    if(!OutputsReady(p))return false;
+                    using(var copy=File.Open(Original(p),FileMode.Open,FileAccess.Read,FileShare.Read))
+                    using(var h=OpenSource(FileName,true))
+                    using(var source=new FileStream(h,FileAccess.Read))
+                    using(var sha=System.Security.Cryptography.SHA256.Create()){
+                        if(Identity(h)!=identity||BitConverter.ToString(sha.ComputeHash(copy)).Replace("-","")!=p.Hash||
+                           BitConverter.ToString(sha.ComputeHash(source)).Replace("-","")!=p.Hash||!Unchanged())return false;
+                        token.ThrowIfCancellationRequested();
+                        byte remove=1;
+                        if(!SetFileInformationByHandle(h,4,ref remove,1))throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                    }
+                    return !File.Exists(FileName);
+                },token);
+            }catch(Exception ex){Locked=Singlight.SafeFiles.Locked(ex);return false;}
         }
     }
     ImportedDownload download;
     void ShowCleanup(){
         var option=Get<CheckBox>("DeleteMP3");
-        Show("DeleteMP3",download!=null&&active==null&&Choice("VideoMode").SelectedIndex!=1);
+        Show("DeleteMP3",download!=null&&active==null&&(Song==null||ImportedDownload.Original(Song)!=null));
+        if(download!=null)option.ToolTip="Permanently remove this Singlight download after all videos are saved and an identical copy is verified in the project.\n"+download.FileName;
         option.IsEnabled=!Busy&&!syncing;
+    }
+    void ReleaseInput(Project completed){
+        // Leave the completed project ready for editing and the Record tab.
+        // No player, cue, preview path or import control should still use the input.
+        Stop();playingPath=null;videoSheet=null;lrc=null;
+        address.Clear();sequence=GetClipboardSequenceNumber();
+        string copy=ImportedDownload.Original(completed);
+        if(copy!=null&&File.Exists(copy))path=completed.Original=copy;
+        else path=completed.PathFor("Instrumental.mp3");
+    }
+    async Task<string> FinishInput(Project completed,ImportedDownload cleanup,CancellationToken token){
+        ReleaseInput(completed);
+        if(cleanup==null){if(download!=null)PendingInput.ForgetFile(download.FileName);download=null;ImportedDownload.Remember(completed,null);return "";}
+        Progress(100,"Video saved. Checking the project copy before removing the input MP3...");
+        bool removed=await Task.Run(()=>cleanup.DeleteDuplicate(completed,token));
+        if(removed||!cleanup.Locked){
+            download=null;ImportedDownload.Remember(completed,null);
+        }
+        if(removed)return " Input MP3 removed. Project copy verified.";
+        if(token.IsCancellationRequested)return " MP3 cleanup cancelled.";
+        if(cleanup.Locked)return " Input MP3 still in use. Kept for the next export.";
+        return " Input MP3 kept. The file or the saved copy could not be verified.";
     }
     string videoSheet;
     Singlight.Downloads outside;
@@ -162,6 +275,11 @@ namespace VoiceRoom {
             if(Song!=null||quality<0)return;
             Preferences.Data.EnhancedRemoval=quality==1;
             if(!Preferences.Save())Say("Could not save vocal removal preferences for next time.");
+        };
+        Get<CheckBox>("DeleteMP3").Click+=delegate{
+            if(Busy||download==null)return;
+            if(Yes("DeleteMP3"))ImportedDownload.Remember(Song,download);
+            else PendingInput.ForgetFile(download.FileName);
         };
         Options("VideoMode","Both versions|Instrumental only|With vocals only");
         Choice("VideoMode").SelectedIndex=Math.Max(0,Math.Min(2,Preferences.Data.ExportMode));
@@ -399,8 +517,12 @@ namespace VoiceRoom {
         State();
         if(file!=null){
             Open(file);
-            if(path==file&&Song==null){
-                if(createdHere)download=ImportedDownload.Capture(file,Path.Combine(Singlight.Downloads.Folder(),"Singlight"));
+            if(Song==null&&SongKey.SameFile(path,file)){
+                if(createdHere){
+                    download=ImportedDownload.Capture(file,ImportedDownload.DownloadFolder);
+                    Get<CheckBox>("DeleteMP3").IsChecked=download!=null;
+                    if(download!=null)ImportedDownload.Remember(null,download);
+                }
                 ShowCleanup();
                 Say("MP3 ready. Preview the recording to check the version before making your video.");
             }
@@ -462,7 +584,7 @@ namespace VoiceRoom {
         openProject.IsEnabled=address.IsEnabled=Btn("Paste").IsEnabled=idle&&!syncing;
         Get<Viewbox>("Options").IsEnabled=!Busy;
         Btn("Change").IsEnabled=idle&&!has;
-        Btn("Preview").IsEnabled=path!=null;
+        Btn("Preview").IsEnabled=path!=null&&idle;
         Btn("Choose").Content=has?"Change song":"Choose MP3";
         bool guided=has&&Song.Pending&&Song.TimingPreview!=null;
         bool transcript=guided&&Song.TranscriptPreview;
@@ -529,9 +651,11 @@ namespace VoiceRoom {
             Singlight.Lyrics.ReviewLegacy(song);
             CancelRecovery();Stop();videoSheet=null;download=null;Song=song;lrc=null;reviewPending=false;stale=false;
             sequence=GetClipboardSequenceNumber();
+            download=project?ImportedDownload.Restore(song):ImportedDownload.ForSelection(full);
+            Get<CheckBox>("DeleteMP3").IsChecked=download!=null;
             if(project){
                 path=Song.PathFor("Instrumental.mp3");
-                if(Song.KeepVocals)Song.Original=path;else if(Song.Dual&&File.Exists(Song.Original))path=Song.Original;
+                if(Song.KeepVocals)Song.Original=path;else if((Song.Dual||Song.StoredOriginal)&&File.Exists(Song.Original))path=Song.Original;
                 stale=(Song.Dual&&!File.Exists(Song.PathFor("WithVocals.mp4")))||info.LastWriteTimeUtc>File.GetLastWriteTimeUtc(Song.PathFor("Karaoke.mp4"));
                 Choice("VideoKey").SelectedIndex=6+SongKey.Clamp(Song.Transpose);
                 Choice("Resolution").SelectedIndex=Song.Height==720?1:0;
@@ -666,16 +790,21 @@ namespace VoiceRoom {
         int exportMode=Choice("VideoMode").SelectedIndex,key=Choice("VideoKey").SelectedIndex-6;
         job.InstrumentalOnly=exportMode==1;
         job.VideoSheet=videoSheet;job.KeepVocals=exportMode==2;job.WebCheck=Yes("Web");job.Duets=Yes("Duet");
-        var cleanup=Yes("DeleteMP3")&&exportMode!=1?download:null;
+        var cleanup=Yes("DeleteMP3")?download:null;
+        job.KeepInputCopy=cleanup!=null;
         bool success=false,offerPreview=false;
         try{
             job.OriginalKey=videoKeys.Manual;
             job.DetectedKey=keyScan==null?-1:await keyScan;
             token.ThrowIfCancellationRequested();
             if(job.Song!=null){job.Song.DetectedKey=job.DetectedKey;job.Song.OriginalKey=job.OriginalKey;}
+            if(analyze){
+                await Task.Run(()=>job.Separate(path,destination,hq,lang,lrc,theme,height));
+                ImportedDownload.Remember(job.Song,cleanup);
+            }
+            token.ThrowIfCancellationRequested();
             await Task.Run(()=>{
-                if(analyze)job.Separate(path,destination,hq,lang,lrc,theme,height);
-                else if(retry){
+                if(retry){
                     job.Report(60,"Checking online lyrics again...");
                     Singlight.Lyrics.Resolve(job.Song,token,videoSheet,message=>job.Report(60,message));
                     job.Song.Save();
@@ -697,18 +826,7 @@ namespace VoiceRoom {
                     "Choose Review draft to check the words.":"Choose Edit lyrics to import an LRC."));
             }else{
                 success=true;stale=review;
-                string cleanupNote="";
-                if(!review){
-                    download=null;
-                    if(cleanup!=null){
-                        if(await Task.Run(()=>cleanup.DeleteDuplicate(job.Song,token))){
-                            string copy=ImportedDownload.Original(job.Song);
-                            if(path==cleanup.FileName)path=copy;
-                            if(job.Song.Original==cleanup.FileName)job.Song.Original=copy;
-                            cleanupNote=" Duplicate download permanently deleted.";
-                        }else cleanupNote=" MP3 download kept.";
-                    }
-                }
+                string cleanupNote=review?"":await FinishInput(job.Song,cleanup,token);
                 Progress(100,(job.Song.SavedNote!=""?job.Song.SavedNote:review?"Preview ready.":job.Song.Duration>1197?"Video ready. This song exceeds the recording length limit.":job.Song.Dual?"Both videos ready.":"Video ready.")+cleanupNote);
             }
         }catch(OperationCanceledException){Progress(0,"Conversion cancelled. Your original MP3 is unchanged.");}
@@ -721,7 +839,7 @@ namespace VoiceRoom {
             if(job.Song!=null&&job.Song.Lines!=null&&File.Exists(job.Song.PathFor("Instrumental.mp3"))){
                 if(analyze&&job.Song.LyricSource==null&&!job.Song.Pending)
                     Singlight.Lyrics.Hold(job.Song,"Lyric matching was interrupted. Choose Retry lyrics.");
-                Song=job.Song;if(Song.Dual&&File.Exists(Song.Original))path=Song.Original;Singlight.Identify.Remember(Song);Cover(Song.PathFor("Cover.png"));
+                Song=job.Song;if((Song.Dual||Song.StoredOriginal)&&File.Exists(Song.Original))path=Song.Original;Singlight.Identify.Remember(Song);Cover(Song.PathFor("Cover.png"));
                 if(!File.Exists(Song.PathFor("Song.singlight")))Say("Your work is still in memory. Close the file using the project folder and choose Render video to retry.");
             }
             task.Dispose();task=null;RenderLight(false);State();

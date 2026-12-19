@@ -1,4 +1,4 @@
-SINGLIGHT STUDIO 2.20.12 TEST   |   WINDOWS x64
+SINGLIGHT STUDIO 2.20.13 TEST   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
 If you downloaded the Start EXE, open it to unpack and launch the app.
@@ -51,11 +51,24 @@ project file. Switch away from the open project before deleting it.
 Other projects' shared media and unrelated files stay in place.
 Deletion skips the Recycle Bin and cannot be undone.
 
-Delete duplicate MP3 after export is on for new in-app downloads.
-After all requested videos are saved, Singlight checks that the project
-has an identical source copy before permanently deleting the extra download.
-Local imports, failed exports, previews and instrumental-only conversions
-keep their source files. Closing the app clears the pending cleanup.
+Remove downloaded MP3 after export applies only to downloads made by
+Singlight. The option is on by default. Turn it off to keep a download.
+You can hover over the option to see the exact file. Your own files are
+left alone, even if you put them in the Singlight downloads folder.
+
+After the last requested video is saved, the preview switches to project
+audio. Singlight permanently removes the tracked download only after it
+verifies an identical project copy. Instrumental-only exports also keep
+a copy of the original when this option is on. The backing and original
+inside the project remain available for editing and recording.
+
+If Windows is using the file, Singlight retries automatically. A changed
+or replaced input stays in place. Cancelling the conversion, previewing
+lyrics or saving an unfinished draft does not remove the input. For new
+projects with cleanup enabled, this computer remembers the source across
+restarts so the next successful render can finish cleanup. Uncheck the
+option to keep the file. Earlier projects without a saved source record
+do not trigger cleanup. Singlight never searches for other duplicates.
 
 HURRICANE AND UNFINISHED VIDEOS
 

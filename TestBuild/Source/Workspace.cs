@@ -15,6 +15,43 @@ namespace VoiceRoom {
     public bool Enabled=true;
     public string Name;
  }
+ // This record stays in the local user profile, never in Song.singlight.
+ internal sealed class PendingInput {
+    public string Folder,Hash,Source,Id;
+    public long Bytes,Created,Written;
+    static string FilePath{
+        get{
+#if PREVIEW || VERIFYAUDIO
+            return Path.Combine(Environment.CurrentDirectory,"download-list-test.json");
+#else
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Singlight Studio","download-list.json");
+#endif
+        }
+    }
+    internal static PendingInput[] Read(){
+        try{
+            if(File.Exists(FilePath)&&new FileInfo(FilePath).Length<256*1024)
+                return Singlight.Studio.Json().Deserialize<PendingInput[]>(File.ReadAllText(FilePath))??new PendingInput[0];
+        }catch(Exception){}
+        return new PendingInput[0];
+    }
+    internal static void Save(IEnumerable<PendingInput> entries){
+        try{
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
+            Singlight.SafeFiles.Write(FilePath,Singlight.Studio.Json().Serialize(entries.Take(64).ToArray()));
+        }catch(Exception){} // No cleanup on a later session without a valid local record.
+    }
+    internal static void ForgetFile(string file){
+        var entries=Read();
+        var keep=entries.Where(x=>x!=null&&!String.Equals(x.Source,file,StringComparison.OrdinalIgnoreCase)).ToArray();
+        if(entries.Length!=keep.Length)Save(keep);
+    }
+    internal static void ForgetFolder(string folder){
+        var entries=Read();
+        var keep=entries.Where(x=>x!=null&&!String.Equals(x.Folder,folder,StringComparison.OrdinalIgnoreCase)).ToArray();
+        if(entries.Length!=keep.Length)Save(keep);
+    }
+ }
  internal sealed class Preferences {
     public string Destination,AudioFolder;
     public int AudioFormat=1,TimelineHeight=200,ExportMode;

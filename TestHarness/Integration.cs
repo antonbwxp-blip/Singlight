@@ -92,6 +92,7 @@ namespace VoiceRoom {
         if(preview.Visibility!=Visibility.Collapsed)throw new Exception("Unexpected preview option");
         Console.WriteLine("PASS reopen pending project, retry button and preview option");
         if(quality.SelectedIndex!=0||!Preferences.Load().EnhancedRemoval)throw new Exception("Project replaced preference");
+        await maker.TestInputHandoff(p);
         maker.Open(Path.GetFullPath("check.mp3"));
         if(quality.SelectedIndex!=1)throw new Exception("Enhanced not restored");
         maker.TestLinks();
@@ -305,7 +306,7 @@ namespace VoiceRoom {
             }
             var songs=new Project[3];
             for(int mode=0;mode<=2;mode++){
-                var job=new Engine{Duets=mode==2,WebCheck=false,InstrumentalOnly=mode==1,KeepVocals=mode==2};
+                var job=new Engine{Duets=mode==2,WebCheck=false,InstrumentalOnly=mode==1,KeepVocals=mode==2,KeepInputCopy=mode==1};
                 job.Separate(sample,temp,false,"en",lrc,"Aurora",720);
                 var p=job.Song;
                 p.OriginalKey=21;
@@ -313,6 +314,8 @@ namespace VoiceRoom {
                 job.Render(p,0);
                 var q=Project.Open(p.PathFor("Song.singlight"));songs[mode]=q;
                 Ensure(q.OriginalKey==21&&q.Transpose==p.Transpose&&q.Dual==(mode==0)&&q.KeepVocals==(mode==2),"Export settings");
+                if(mode==1)Ensure(q.StoredOriginal&&Engine.Hash(q.PathFor("Original.singlight.mp3"))==Engine.Hash(sample),
+                    "Instrumental-only export did not preserve the exact input");
                 Ensure(Directory.GetFiles(q.Folder,"*.mp4").Length==(mode==0?2:1),"MP4 count");
                 Ensure(File.Exists(q.PathFor("Karaoke.mp4"))&&q.Lines.Count==2&&q.Lines[1].Text=="אור כחול","Primary video and bilingual lines");
                 if(mode!=1){
@@ -722,21 +725,75 @@ namespace Singlight {
 
 namespace VoiceRoom {
  internal sealed partial class KaraokePane {
+    internal async Task TestInputHandoff(Project renderedSong){
+        var folder=Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory,"Handoff")).FullName;
+        var source=Path.Combine(folder,"Song for export.mp3");
+        File.Copy(Path.Combine(Environment.CurrentDirectory,"Fixtures","input.mp3"),source);
+        Open(source);
+        var option=Get<CheckBox>("DeleteMP3");
+        if(download!=null||option.Visibility!=Visibility.Collapsed||option.IsChecked==true)throw new Exception("User MP3 marked for deletion");
+        var local=Path.Combine(folder,"My own copy.mp3");File.Copy(source,local);
+        if(ImportedDownload.ForSelection(local)!=null)throw new Exception("User copy marked for deletion");
+        await keyScan;
+        Finish(source,true);
+        await keyScan;
+        if(download==null||!Yes("DeleteMP3"))throw new Exception("Imported input not tracked");
+        ImportedDownload.Remember(renderedSong,download);
+        if(File.ReadAllText(renderedSong.PathFor("Song.singlight")).Contains("Song for export.mp3"))throw new Exception("Input exposed in project");
+        Open(local);
+        if(download!=null||Yes("DeleteMP3")||!File.Exists(source))throw new Exception("User file inherited download");
+        await keyScan;
+        Open(source);
+        if(download==null||!Yes("DeleteMP3")||!File.Exists(local))throw new Exception("Lost verified download after manual reopen");
+        await keyScan;
+        Open(renderedSong.PathFor("Song.singlight"));
+        await keyScan;
+        if(download==null||!Yes("DeleteMP3")||download.FileName!=source||!File.Exists(source))throw new Exception("Lost input after restart");
+        address.Text="https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC";
+        path=playingPath=Song.Original=source;
+        string message=await FinishInput(Song,download,CancellationToken.None);
+        State();
+        if(!message.Contains("removed")||File.Exists(source)||!File.Exists(path)||path!=ImportedDownload.Original(Song)||
+           Song.Original!=path||playingPath!=null||address.Text.Length!=0||download!=null||option.Visibility!=Visibility.Collapsed||
+           !CanSend||ImportedDownload.Restore(Song)!=null||PendingInput.Read().Length!=0||!File.Exists(local))
+            throw new Exception("Input cleanup or project handoff failed: "+message);
+        Console.WriteLine("PASS MP3 import, restart recovery, preview release, verified cleanup and Record handoff");
+    }
+    static void TestMissingExportFile(ImportedDownload ticket,Project song,string name){
+        string file=song.PathFor(name),missing=file+".missing";
+        File.Move(file,missing);
+        try{
+            if(ticket.VerifiedDuplicate(song)||ticket.DeleteDuplicate(song,CancellationToken.None)||!File.Exists(ticket.FileName))
+                throw new Exception("Cleanup allowed without "+name);
+        }finally{File.Move(missing,file);}
+    }
     internal static void TestDownloadCleanup(string sample,string directory,Project[] songs){
         string root=Directory.CreateDirectory(Path.Combine(directory,"InAppDownloads")).FullName;
         string f=Path.Combine(root,"test.mp3");
         File.Copy(sample,f);
         if(ImportedDownload.Capture(sample,root)!=null)throw new Exception("External file eligible for cleanup");
         var ticket=ImportedDownload.Capture(f,root);
-        if(ticket==null||!ticket.VerifiedDuplicate(songs[0])||!ticket.VerifiedDuplicate(songs[2])||
-            ticket.VerifiedDuplicate(songs[1]))throw new Exception("Wrong audio duplicate check");
+        if(ticket==null||songs.Any(p=>!ticket.VerifiedDuplicate(p)))throw new Exception("Wrong audio duplicate check");
+        foreach(var song in songs){
+            if(ImportedDownload.ForSelection(song.PathFor("Instrumental.mp3"))!=null||
+               ImportedDownload.ForSelection(ImportedDownload.Original(song))!=null||
+               (song.StoredBacking&&ImportedDownload.ForSelection(song.PathFor("Backing.singlight.mp3"))!=null))
+                throw new Exception("An existing project's audio became eligible for cleanup");
+        }
         var held=Project.Open(songs[0].PathFor("Song.singlight"));
         Singlight.Lyrics.Hold(held,"Pending conversion");
         if(ticket.VerifiedDuplicate(held))throw new Exception("Unfinished conversion allowed cleanup");
-        string other=songs[0].PathFor("WithVocals.mp4");
-        File.Move(other,other+".missing");
-        try{if(ticket.VerifiedDuplicate(songs[0]))throw new Exception("Incomplete dual export allowed cleanup");}
-        finally{File.Move(other+".missing",other);}
+        TestMissingExportFile(ticket,songs[0],"WithVocals.mp4");
+        TestMissingExportFile(ticket,songs[0],"Karaoke.mp4");
+        TestMissingExportFile(ticket,songs[1],"Original.singlight.mp3");
+        TestMissingExportFile(ticket,songs[2],"Song.singlight");
+        var stamp=File.GetLastWriteTimeUtc(f);
+        using(var changed=File.Open(f,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
+            int first=changed.ReadByte();changed.Position=0;changed.WriteByte((byte)(first^1));
+        }
+        File.SetLastWriteTimeUtc(f,stamp);
+        if(ticket.VerifiedDuplicate(songs[0])||ticket.DeleteDuplicate(songs[0],CancellationToken.None)||!File.Exists(f))
+            throw new Exception("Same-size input change with restored timestamp went undetected");
         File.AppendAllText(f,"changed");
         if(ticket.VerifiedDuplicate(songs[0])||ticket.DeleteDuplicate(songs[0],CancellationToken.None)||!File.Exists(f))
             throw new Exception("Replaced download eligible for cleanup");
@@ -744,10 +801,36 @@ namespace VoiceRoom {
         ticket=ImportedDownload.Capture(extra,root);
         if(ticket==null||!ticket.VerifiedDuplicate(songs[0]))throw new Exception("Export no longer intact");
         if(ticket.DeleteDuplicate(songs[0],new CancellationToken(true))||!File.Exists(extra))throw new Exception("Download lost after cancellation");
-        bool sent=ticket.DeleteDuplicate(songs[0],CancellationToken.None);
-        if(!sent||File.Exists(extra)||!File.Exists(sample)||!File.Exists(ImportedDownload.Original(songs[0]))||!File.Exists(f))
-            throw new Exception("Incorrect download deletion");
-        Console.WriteLine("PASS verified permanent download deletion, export completeness and source protection: "+sent);
+        using(var hold=File.Open(extra,FileMode.Open,FileAccess.Read,FileShare.Read))
+        using(var stop=new CancellationTokenSource(80)){
+            if(ticket.DeleteDuplicate(songs[0],stop.Token)||!stop.IsCancellationRequested||!File.Exists(extra))
+                throw new Exception("Cancellation during a sharing violation did not preserve the input");
+        }
+        using(var hold=File.Open(extra,FileMode.Open,FileAccess.Read,FileShare.Read)){
+            var release=Task.Run(()=>{Thread.Sleep(200);hold.Dispose();});
+            try{
+                if(!ticket.DeleteDuplicate(songs[0],CancellationToken.None)||File.Exists(extra))
+                    throw new Exception("Temporary sharing violation prevented automatic cleanup");
+            }finally{release.Wait();}
+        }
+        for(int mode=1;mode<=2;mode++){
+            string selected=Path.Combine(root,"selected-"+mode+".mp3");
+            File.Copy(sample,selected);
+            if(ImportedDownload.ForSelection(selected)!=null||!File.Exists(selected))throw new Exception("Manual source marked for removal");
+            var imported=ImportedDownload.Capture(selected,root);
+            if(imported==null||!imported.DeleteDuplicate(songs[mode],CancellationToken.None)||File.Exists(selected))
+                throw new Exception("Downloaded MP3 cleanup failed in export mode "+mode);
+        }
+        foreach(var song in songs){
+            var reopened=Project.Open(song.PathFor("Song.singlight"));
+            if(Engine.Hash(ImportedDownload.Original(reopened))!=Engine.Hash(sample)||!File.Exists(reopened.PathFor("Karaoke.mp4"))||
+                (reopened.Dual&&!File.Exists(reopened.PathFor("WithVocals.mp4")))||
+                (reopened.StoredBacking&&!File.Exists(reopened.PathFor("Backing.singlight.mp3"))))
+                throw new Exception("Project assets lost after cleanup");
+        }
+        if(!File.Exists(f))throw new Exception("Changed input removed by unrelated export");
+        Console.WriteLine("PASS verified permanent download deletion, export completeness and source protection: all three modes");
+        Console.WriteLine("PASS user files protected, temporary locks, cancellation, changed files and project reopen");
     }
  }
 }
