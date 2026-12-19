@@ -1,4 +1,4 @@
-SINGLIGHT STUDIO 2.20.7 TEST   |   WINDOWS x64
+SINGLIGHT STUDIO 2.20.8 TEST   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
 Extract the entire ZIP into a new folder. Open SinglightStudio and double-click
@@ -514,8 +514,10 @@ Manual Genius and Google searches send the words shown in the search box.
 To work offline, turn off Auto-download copied links, use local tracks and LRC files,
 disable automatic melody searches and Auto-search lyrics online, and skip web searches.
 
-The 2.20 test executable is unsigned. Windows may show an unknown
-publisher warning. No certificate installation is required.
+SinglightStudio.exe and the Singlight separation engine carry a self-signed
+Authenticode test signature for this build. Windows may still warn about
+an unknown publisher. Singlight-Test.cer contains only the public certificate.
+You do not need to install it or change Windows trust settings.
 For the sound check, run SinglightStudio.exe --verify-sound.
 Run node TrainDirector.js in Source to regenerate the phrase ranker.
 

@@ -156,8 +156,13 @@ namespace VoiceRoom {
         };
         Btn("SuggestKey").Click+=delegate{if(suggestion.HasValue&&!Locked)Pick("BackingKey").SelectedIndex=6+suggestion.Value;};
         Btn("OpenRecent").Click+=delegate{
-            var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Singlight projects|*.singlight"};
-            if(dialog.ShowDialog(Win)==true)OpenSession(dialog.FileName);
+            var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Singlight projects|*.singlight|Deleted projects|*.singlight.*.deleted"};
+            if(dialog.ShowDialog(Win)!=true)return;
+            if(dialog.FileName.EndsWith(".deleted",StringComparison.OrdinalIgnoreCase)){
+                if(MessageBox.Show(Win,"Restore this project?\n\n"+dialog.FileName,"Restore project",
+                    MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
+                    RestoreProject(dialog.FileName);
+            }else OpenSession(dialog.FileName);
         };
         Btn("ForgetRecent").Click+=delegate{
             Preferences.Data.RecentVideos=new string[0];Preferences.Data.RecentsInitialized=true;
@@ -171,7 +176,65 @@ namespace VoiceRoom {
         Preferences.Data.RecentVideos=SongKey.Remember(Preferences.Data.RecentVideos,file);
         Preferences.Save();RefreshRecents(!Preferences.Data.RecentsInitialized);
     }
-    sealed class ListedProject {internal string FileName,Caption,Artist;}
+    // A project folder can also contain recordings, other projects and user
+    // files. Rename only the selected descriptor. Never follow a path in JSON.
+    readonly Stack<string> deletedProjects=new Stack<string>();
+    static string RestoreName(string path){
+        var name=Regex.Match(Path.GetFileName(path),@"^(Song(?: \(\d{1,3}\))?\.singlight)\.\d{8}-\d{6}-\d{7}\.deleted$",
+            RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        if(!name.Success)throw new InvalidDataException("Choose a deleted Singlight project.");
+        return Path.Combine(Path.GetDirectoryName(path),name.Groups[1].Value);
+    }
+    string MoveProject(string file,bool restore,DateTime modified){
+        if(Locked||ToolsOpen||maker.Busy)throw new IOException("Finish the current task first.");
+        string source=Path.GetFullPath(file);
+        string project=restore?RestoreName(source):source;
+        if(!Regex.IsMatch(Path.GetFileName(project),@"^Song(?: \(\d{1,3}\))?\.singlight$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant))
+            throw new InvalidDataException("Choose a Song.singlight project from the list.");
+        if(HasTrack&&songProject!=null&&SongKey.SameFile(project,songProject.PathFor("Song.singlight")))
+            throw new IOException("This project is open in Record. Remove the backing track or open another project first.");
+        if(maker.Song!=null&&SongKey.SameFile(project,maker.Song.PathFor("Song.singlight")))
+            throw new IOException("This project is open in Make Karaoke Video. Choose Change song or open another project first.");
+        var info=new FileInfo(source);
+        if(!info.Exists||info.Length>32000000||(!restore&&info.LastWriteTimeUtc!=modified))
+            throw new IOException("The project has changed. Check the refreshed list.");
+        if((info.Attributes&FileAttributes.ReparsePoint)!=0)throw new IOException("Cannot move a linked project file.");
+        for(var d=info.Directory;d!=null;d=d.Parent)
+            if((d.Attributes&FileAttributes.ReparsePoint)!=0)throw new IOException("Cannot move a project through a linked folder.");
+        Project.Open(source,true);
+        string target=restore?project:source+"."+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff",CultureInfo.InvariantCulture)+".deleted";
+        if(File.Exists(target))throw new IOException("A file with that name already exists. Both files have been kept.\n\n"+target);
+        File.Move(source,target);
+        return target;
+    }
+    void DeleteProject(ListedProject item){
+        if(Locked||ToolsOpen||maker.Busy){Say("Finish the current task first.");return;}
+        if(MessageBox.Show(Win,"Delete this project?\n\n"+item.Caption+"\n"+item.FileName+
+            "\n\nOnly the project file moves to a dated .deleted file in the same folder. Your videos, audio and lyrics stay in place."+
+            "\n\nUse Undo delete here or choose Deleted projects in Open project to restore it.",
+            "Delete project",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        try{TrashProject(item);}catch(Exception ex){Alert(ex);RefreshRecents(false);}
+    }
+    void TrashProject(ListedProject item){
+        var d=Preferences.Data;
+        string[] keep=(d.RecentVideos??new string[0]).Where(x=>!SongKey.SameFile(x,item.FileName)).ToArray();
+        deletedProjects.Push(MoveProject(item.FileName,false,item.Modified));
+        d.RecentVideos=keep;d.RecentsInitialized=true;Preferences.Save();
+        Get<ScrollViewer>("RecentScroll").ScrollToTop();
+        Say("Project deleted. Use Undo delete to restore it.");
+        RefreshRecents(false);
+    }
+    void RestoreProject(string path){
+        try{
+            var restored=MoveProject(path,true,DateTime.MinValue);
+            var d=Preferences.Data;
+            d.RecentVideos=SongKey.Remember(d.RecentVideos,restored);
+            d.RecentsInitialized=true;Preferences.Save();
+            Say("Project restored. Select it in Recent projects to open it.");
+        }catch(Exception ex){Alert(ex);}
+        RefreshRecents(false);
+    }
+    sealed class ListedProject {internal string FileName,Caption,Artist;internal DateTime Modified;}
     static List<ListedProject> Existing(string[] list,bool find,string folder){
         var candidates=new List<string>(list??new string[0]);
         if(find){
@@ -197,7 +260,7 @@ namespace VoiceRoom {
                 if(String.IsNullOrEmpty(path)||!File.Exists(path)||new FileInfo(path).Length>32000000)continue;
                 var song=Project.Open(path,true);
                 if(!File.Exists(song.PathFor("Karaoke.mp4"))&&!song.Pending)continue;
-                output.Add(new ListedProject{FileName=path,Caption=song.Title??"Untitled",Artist=song.Artist??""});
+                output.Add(new ListedProject{FileName=path,Modified=File.GetLastWriteTimeUtc(path),Caption=song.Title??"Untitled",Artist=song.Artist??""});
                 if(output.Count>=12)break;
             }catch(Exception){continue;}
         }
@@ -212,16 +275,31 @@ namespace VoiceRoom {
             d.RecentsInitialized=true;d.RecentVideos=entries.Select(x=>x.FileName).ToArray();Preferences.Save();
         }
         var list=Get<StackPanel>("RecentItems");list.Children.Clear();
+        while(deletedProjects.Count>0&&!File.Exists(deletedProjects.Peek()))deletedProjects.Pop();
+        if(deletedProjects.Count>0){
+            string path=deletedProjects.Peek();
+            var undo=new Button{Content="Undo delete",ToolTip=path,Height=30,Margin=new Thickness(0,0,0,5),
+                FontSize=12,Background=BrushFor("#28433E"),Foreground=BrushFor("#80DEB6")};
+            undo.Click+=delegate{RestoreProject(path);};list.Children.Add(undo);
+        }
         if(entries.Count==0)list.Children.Add(new TextBlock{Text="Your karaoke projects will appear here.",TextWrapping=TextWrapping.Wrap,FontSize=12,Foreground=lilac});
         foreach(var entry in entries){
             var item=entry;
-            var lines=new StackPanel{Width=188};
+            var lines=new StackPanel{Width=110};
             lines.Children.Add(new TextBlock{Text=item.Caption,FontSize=13,TextTrimming=TextTrimming.CharacterEllipsis});
             lines.Children.Add(new TextBlock{Text=item.Artist,FontSize=12,Foreground=lilac,TextTrimming=TextTrimming.CharacterEllipsis});
             var b=new Button{Height=46,Content=lines,ToolTip=item.FileName,Margin=new Thickness(0,0,0,4),
                 Padding=new Thickness(6,0,6,0),Background=SongKey.SameFile(item.FileName,songProject==null?null:songProject.PathFor("Song.singlight"))?BrushFor("#28433E"):BrushFor("#262836")};
             System.Windows.Automation.AutomationProperties.SetName(b,"Open "+item.Artist+" "+item.Caption);
-            b.Click+=delegate{OpenSession(item.FileName);};list.Children.Add(b);
+            b.Click+=delegate{OpenSession(item.FileName);};
+            var delete=new Button{Content="Delete project",ToolTip="Delete project and keep all media\n"+item.FileName,
+                FontSize=12,Height=46,Padding=new Thickness(6,0,6,0),Margin=new Thickness(5,0,0,4),
+                Background=BrushFor("#382633"),Foreground=BrushFor("#FFB9BF")};
+            System.Windows.Automation.AutomationProperties.SetName(delete,"Delete project "+item.Artist+" "+item.Caption);
+            delete.Click+=delegate{DeleteProject(item);};
+            var row=new DockPanel();
+            DockPanel.SetDock(delete,Dock.Right);row.Children.Add(delete);row.Children.Add(b);
+            list.Children.Add(row);
         }
     }
     async void OpenSession(string file){

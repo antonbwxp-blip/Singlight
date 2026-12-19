@@ -30,11 +30,38 @@ jobs:
           Pop-Location
           Push-Location $app
           if (Test-Path "Singlight-2.19.cer") {Remove-Item -LiteralPath "Singlight-2.19.cer"}
+          # A one-build Authenticode identity on the disposable Windows host.
+          # Distribute only its public certificate. No trust changes on user PCs.
+          $tool = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$tool) { throw 'Windows SDK SignTool missing' }
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Singlight Studio Test Build' -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddYears(1)
+          $cer = Join-Path $app 'Singlight-Test.cer'
+          $trusted = $null
+          try {
+            Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+            foreach ($bin in @('SinglightStudio.exe','engine\Separate.exe')) {
+              & $tool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint /s My /d 'Singlight Studio Test' $bin
+              if ($LASTEXITCODE) { throw "Signing failed for $bin" }
+            }
+            # Limit trust to this disposable verifier for the signature checks.
+            $trusted = Import-Certificate -FilePath $cer -CertStoreLocation 'Cert:\LocalMachine\Root'
+            foreach ($bin in @('SinglightStudio.exe','engine\Separate.exe')) {
+              & $tool.FullName verify /pa /v $bin
+              if ($LASTEXITCODE) { throw "Signature failed for $bin" }
+              $sig = Get-AuthenticodeSignature -FilePath $bin
+              if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $cert.Thumbprint) { throw "Wrong signer for $bin" }
+              Write-Host "PASS Authenticode $bin $($sig.Status) $($sig.SignerCertificate.Thumbprint)"
+            }
+            Write-Host "PASS public certificate SHA256 $((Get-FileHash $cer -Algorithm SHA256).Hash)"
+          } finally {
+            if ($trusted) { Remove-Item -LiteralPath ("Cert:\LocalMachine\Root\" + $cert.Thumbprint) -Force }
+            Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + $cert.Thumbprint) -DeleteKey -Force
+          }
           $p=Start-Process -FilePath .\SinglightStudio.exe -WindowStyle Hidden -ArgumentList '--verify-build' -PassThru -Wait
           if (Test-Path 'Check.log') { Get-Content 'Check.log' }
           if ($p.ExitCode -ne 0 -or !(Test-Path 'Check.log') -or !(Select-String -Quiet -SimpleMatch 'PASS' 'Check.log')) {throw 'Desktop or audio test failed'}
           Remove-Item -LiteralPath 'Check.log'
-          if (([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path SinglightStudio.exe))).Version.ToString() -ne '2.20.7.0') {throw 'Wrong app version'}
+          if (([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path SinglightStudio.exe))).Version.ToString() -ne '2.20.8.0') {throw 'Wrong app version'}
           Pop-Location
       - name: Verify every export mode, pitch, session switching and saved backing on Windows
         shell: powershell
@@ -55,9 +82,3 @@ jobs:
           & .\Integration.exe
           if ($LASTEXITCODE) {throw 'Playback, lyrics or export test failed'}
           Pop-Location
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: Singlight-Studio-2.20.7-Windows-x64-Test
-          path: output/
-          if-no-files-found: error
-          retention-days: 30

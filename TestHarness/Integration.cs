@@ -36,7 +36,38 @@ namespace VoiceRoom {
         }
         if(!pending.Pending||pending.Draft[0].Text!="Silver lantern")throw new Exception("Draft changed on cancel");
         Console.WriteLine("PASS visible lyric failure, review and cancel without changing saved draft");
+        string pendingFile=pending.PathFor("Song.singlight");
+        string originalProject=File.ReadAllText(pendingFile);
+        var recent=Existing(new[]{pendingFile},false,pending.Folder).Single();
+        bool blocked=false;
+        try{MoveProject(pendingFile,false,recent.Modified);}catch(IOException){blocked=true;}
+        if(!blocked||!File.Exists(pendingFile))throw new Exception("Moved the active project");
         maker.Open(other.PathFor("Song.singlight"));
+        string keepFile=Path.Combine(pending.Folder,"keep.txt");
+        File.WriteAllText(keepFile,"preserve me");
+        NoteProject(pending);
+        var recentItems=Get<StackPanel>("RecentItems");
+        Func<bool> hasDelete=()=>recentItems.Children.OfType<DockPanel>().SelectMany(x=>x.Children.OfType<Button>())
+            .Any(x=>Object.Equals(x.Content,"Delete project")&&Convert.ToString(x.ToolTip).Contains(pendingFile));
+        for(int i=0;i<80&&!hasDelete();i++)await Task.Delay(25);
+        if(!hasDelete())throw new Exception("Missing project delete button");
+        TrashProject(recent);
+        string trash=deletedProjects.Peek();
+        if(File.Exists(pendingFile)||!File.Exists(trash)||Preferences.Data.RecentVideos.Contains(pendingFile)||
+            SongKey.Projects(pending.Folder).Any()||File.ReadAllText(keepFile)!="preserve me"||
+            !File.Exists(pending.PathFor("Instrumental.mp3")))throw new Exception("Wrong deletion scope");
+        File.WriteAllText(pendingFile,"new file");
+        blocked=false;
+        try{MoveProject(trash,true,DateTime.MinValue);}catch(IOException){blocked=true;}
+        if(!blocked||File.ReadAllText(pendingFile)!="new file"||File.ReadAllText(trash)!=originalProject)throw new Exception("Restore conflict overwrote a file");
+        File.Move(pendingFile,pendingFile+".other");
+        Func<Button> getUndo=()=>recentItems.Children.OfType<Button>().FirstOrDefault(x=>Object.Equals(x.Content,"Undo delete"));
+        for(int i=0;i<80&&getUndo()==null;i++)await Task.Delay(25);
+        if(getUndo()==null)throw new Exception("Missing undo");
+        getUndo().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(File.ReadAllText(pendingFile)!=originalProject||File.Exists(trash)||!Preferences.Data.RecentVideos.Contains(pendingFile))
+            throw new Exception("Project restore");
+        Console.WriteLine("PASS Delete project button, protect active and unrelated files, rescan, conflict and Undo delete");
         if(!Object.Equals(watch.Content,"Preview song"))throw new Exception("Preview did not reset");
         if(preview.Visibility!=Visibility.Collapsed)throw new Exception("Unexpected preview option");
         Console.WriteLine("PASS reopen pending project, retry button and preview option");
@@ -310,6 +341,15 @@ namespace Singlight {
         if(!ok)throw new InvalidDataException("Hurricane: "+step);
     }
     internal static void TestHurricane(string folder){
+        var tagged=Directory.CreateDirectory(Path.Combine(folder,"Tagged")).FullName;
+        File.Copy(Path.Combine(folder,"input.mp3"),Path.Combine(tagged,"media.mp3"),true);
+        File.WriteAllText(Path.Combine(tagged,"video.json"),Studio.Json().Serialize(new YouTube.Metadata{
+            id="abcdefghijk",title="Eden Golan - Hurricane | Israel | Official Music Video | Eurovision 2024",duration=179.0}));
+        var link=TrackLink.Parse("https://youtu.be/abcdefghijk");
+        var mp3=YouTube.ConvertVideo(new Studio{Work=tagged},link,Path.Combine(tagged,"out"));
+        var tags=SongName.Read(mp3);
+        var imported=new Project{Artist=tags.Artist,Title=tags.Title,Duration=179};
+        Console.WriteLine("Hurricane import round trip artist={0}, title={1}, matches={2}",tags.Artist,tags.Title,IsHurricane(imported));
         var probe=new Project{Artist="עדן גולן",Title="הוריקן",Duration=178};
         TestStorm(IsHurricane(probe),"Hebrew title");
         probe.Title="Eden Golan - Hurricane | Israel | Official Music Video | Eurovision 2024";
