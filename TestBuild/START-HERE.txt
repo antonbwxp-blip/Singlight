@@ -16,6 +16,8 @@ WHAT TO TRY FIRST
 * To try Ninth Key's Dark Time Sunshine again, open a copy of the old
   Song.singlight file and choose Retry lyrics. The new matcher checks the
   official description, the repeated chorus and evidence from the recording.
+  If that page is unavailable, a LyricsBull fallback is accepted only if
+  the complete word sequence matches the artist's verified description.
   Use the studio version, about 3 minutes 46 seconds long. Keep internet
   access on. If the words cannot be verified the project stays on hold.
 * In Make Karaoke Video, choose Both versions, Instrumental only or

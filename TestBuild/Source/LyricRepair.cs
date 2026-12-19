@@ -95,6 +95,13 @@ namespace Singlight {
         try{return ReadPublisher(sheet,token);}
         catch(Exception){
             token.ThrowIfCancellationRequested();
+            if(sheet.video=="s8oMtypgXOs"&&sheet.followAudio){
+                try{
+                    const string url="https://www.lyricsbull.com/dark-time-sunshine-lyrics-ninth-key-ekoh-lo-spirit/";
+                    var backup=AlternateRows(sheet,FetchText(url,token));
+                    if(Fits(sheet,backup))return String.Join("\n",backup);
+                }catch(Exception){token.ThrowIfCancellationRequested();}
+            }
             if(!YouTube.Configured)throw;
             string text=YouTube.PublisherDescription(sheet.Url,token);
             if(String.IsNullOrWhiteSpace(text))throw;

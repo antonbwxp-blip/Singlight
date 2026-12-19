@@ -64,12 +64,23 @@ namespace VoiceRoom {
             string publisher=null;
             using(var cancel=new CancellationTokenSource(12500)){
                 try{publisher=Singlight.Lyrics.Publisher(profile,cancel.Token);}
-                catch(Exception ex){Console.WriteLine("Publisher unavailable from runner ({0}), using offline fixtures",ex.GetType().Name);}
+                catch(Exception ex){Console.WriteLine("Publisher unavailable from runner ({0}), using offline fixtures",ex.GetType().Name);
+                    try{
+                        var url="https://www.lyricsbull.com/dark-time-sunshine-lyrics-ninth-key-ekoh-lo-spirit/";
+                        using(var wc=new System.Net.WebClient()){
+                            wc.Headers["User-Agent"]="SinglightStudio/2.20 (https://antonbwxp-blip.github.io/Singlight/)";
+                            wc.Encoding=System.Text.Encoding.UTF8;
+                            string page=wc.DownloadString(url);
+                            var r=System.Text.RegularExpressions.Regex.Match(page,@"(?i)\[Verse 1");
+                            Console.WriteLine("Secondary source bytes {0}, section at {1}, verified rows {2}",page.Length,r.Success?r.Index:-1,Singlight.Lyrics.AlternateRows(profile,page).Length);
+                        }
+                    }catch(Exception e){Console.WriteLine("Secondary unavailable ({0})",e.GetType().Name);}
+                }
             }
             if(publisher!=null){
                 var rows=Singlight.Lyrics.CleanSheet(publisher);
                 Ensure(rows.Length==76&&Singlight.Lyrics.Digest(rows)==profile.digest,"Incomplete publisher text");
-                Console.WriteLine("PASS live artist metadata and verified 76 lines");
+                Console.WriteLine("PASS live lookup matched artist fingerprint for 76 lines");
             }
             var songs=new Project[3];
             for(int mode=0;mode<=2;mode++){

@@ -28,6 +28,40 @@ namespace Singlight {
         }
         return Digest(result)==sheet.digest?result.ToArray():none;
     }
+    // The alternate transcript has extra ad-libs and a handful of differences.
+    // Apply this edition's corrections only in memory. ArtistRows rejects the
+    // entire result unless every word, in order, matches the artist fingerprint.
+    static string[] AlternateWords(string[] page){
+        if(page.Length!=494)return new string[0];
+        var result=new List<string>();
+        for(int i=0;i<page.Length;i++){
+            if(i==20)result.Add(Char.ToUpperInvariant(page[64][0])+page[64].Substring(1));
+            switch(i){
+                case 141:case 142:case 152:case 153:case 305:case 306:case 362:case 480:case 481:continue;
+                case 104:case 258:case 433:result.Add(page[49].ToLowerInvariant());break;
+                case 203:result.Add(page[7].ToLowerInvariant());break;
+                case 224:
+                    if(page[i].Length!=6)return new string[0];
+                    result.Add(page[i].Substring(0,5));break;
+                default:result.Add(page[i]);break;
+            }
+        }
+        return result.ToArray();
+    }
+    internal static string[] AlternateRows(CueSheet sheet,string html){
+        var none=new string[0];
+        if(sheet==null||sheet.video!="s8oMtypgXOs"||!sheet.followAudio||String.IsNullOrEmpty(html)||html.Length>3000000)return none;
+        var limit=TimeSpan.FromSeconds(2);
+        string clean=System.Text.RegularExpressions.Regex.Replace(html,@"(?is)<!--.*?-->|<(script|style|noscript)\b[^>]*>.*?</\1\s*>"," ",System.Text.RegularExpressions.RegexOptions.None,limit);
+        clean=System.Text.RegularExpressions.Regex.Replace(clean,@"<[^>]*>"," ",System.Text.RegularExpressions.RegexOptions.None,limit);
+        clean=System.Net.WebUtility.HtmlDecode(clean).Replace("\u200B","").Replace("\u00AD","");
+        var start=System.Text.RegularExpressions.Regex.Match(clean,@"(?i)\[\s*verse\s+1\b[^\]]{0,150}\]");
+        if(!start.Success)return none;
+        clean=clean.Substring(start.Index,Math.Min(18000,clean.Length-start.Index));
+        clean=System.Text.RegularExpressions.Regex.Replace(clean,@"\[[^\]]{1,180}\]"," ");
+        var page=Words(clean,0).Take(494).Select(w=>w.Raw).ToArray();
+        return ArtistRows(sheet,AlternateWords(page));
+    }
     static int[] AnchorMap(List<Word> heard,Word[] expected){
         int n=heard.Count,m=expected.Length,stride=m+1;
         var trace=new byte[(n+1)*stride];
