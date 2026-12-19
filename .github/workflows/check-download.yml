@@ -13,27 +13,22 @@ jobs:
         shell: python
         run: |
           import re, urllib.request as u, urllib.parse as p, json, html, hashlib
-          from html.parser import HTMLParser
-          class Inspect(HTMLParser):
-            def __init__(self):
-              super().__init__(); self.stack=[];self.seen=set()
-            def handle_starttag(self,t,a):
-              if t not in ('br','img','hr','input','meta','link','source'):self.stack.append((t,dict(a).get('class','')[:70],dict(a).get('id','')[:30]))
-            def handle_endtag(self,t):
-              for i in range(len(self.stack)-1,-1,-1):
-                if self.stack[i][0]==t:del self.stack[i:];break
-            def handle_data(self,d):
-              if len(re.findall('[א-ת]',d))>=8 and not any(s[0] in ('script','style') for s in self.stack):
-                k=str(self.stack[-3:]); 
-                if k not in self.seen and len(self.seen)<22: print('CONTAINER',k,len(d)); self.seen.add(k)
-          for slug in ['https://www.nagnu.co.il/אומנים/עדן_בן_זקן_וששון_איפרם_שאולוב/מחול','https://www.youtube.com/watch?v=zWT1gBrngfY','https://lrclib.net/api/search?track_name=מחול']:
-            try:
-              response=u.urlopen(u.Request(p.quote(slug,safe=':/?=&'),headers={'User-Agent':'SinglightStudio/2.20 (https://antonbwxp-blip.github.io/Singlight/)'}),timeout=10)
-              s=response.read(3000000).decode('utf-8','replace')
-              print('HECHECK',p.urlparse(slug).hostname,response.status,len(s),s.count('<br'),len(re.findall('[א-ת]',s)))
-              if 'nagnu' in slug: Inspect().feed(s)
-              if 'lrclib' in slug: print('HECAT',[(r.get('duration'),len(r.get('plainLyrics') or ''),len(r.get('syncedLyrics') or '')) for r in json.loads(s)][:16])
-              if 'youtube' in slug:
-                m=re.search(r'"shortDescription"\s*:\s*("(?:[^"\\]|\\.)*")',s)
-                print('HEYT',len(json.loads(m[1])) if m else 0)
-            except Exception as e: print('HEPROVIDER',type(e).__name__,getattr(e,'code',0))
+          def read(url):
+              return u.urlopen(u.Request(p.quote(url,safe=':/?=&'),headers={'User-Agent':'SinglightStudio/2.20 (https://antonbwxp-blip.github.io/Singlight/)'}),timeout=12).read(3000000).decode('utf-8','replace')
+          import difflib
+          for artist in ['ששון_איפרם_שאולוב','עדן_בן_זקן']:
+              try:
+                  a=read('https://www.nagnu.co.il/אומנים/'+artist)
+                  print('HELINK',[(p.unquote(l),l[:21]) for l in re.findall('href="([^"]+)"',a) if p.unquote(l).endswith('/מחול')][:2])
+              except Exception as e: print('FAIL',type(e).__name__)
+          n=read('https://www.nagnu.co.il/אומנים/עדן_בן_זקן_וששון_איפרם_שאולוב/מחול')
+          h,b=next((a,b) for a,b in re.findall(r'(<section[^>]*>)(.*?)</section>',n,re.S) if len(re.findall('[א-ת]',b))>450 and 'whitespace' in a)
+          def tokens(s):return re.findall('[א-ת]+',s)
+          print('HEPAGE',h,len(b.splitlines()),len(tokens(b)),hashlib.sha256(''.join(tokens(b)).encode()).hexdigest())
+          for item in json.loads(read('https://lrclib.net/api/search?track_name=מחול')):
+              if item['duration']!=196:continue
+              raw=item['plainLyrics'];lines=[s for s in raw.splitlines() if s.strip()]
+              t=tokens(raw); times=re.findall(r'^\[([0-9:.]+)\]',item['syncedLyrics'],re.M)
+              print('HELR',item['artistName'],item['trackName'],item['id'],len(t),len(lines),len(times),difflib.SequenceMatcher(None,t,tokens(b),autojunk=False).ratio())
+              print('HETIMES',','.join(times))
+              print('HEDIFFER',[(k,j-i,l-m,i,m) for k,i,j,m,l in difflib.SequenceMatcher(None,t,tokens(b),autojunk=False).get_opcodes() if k!='equal'])
