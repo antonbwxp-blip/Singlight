@@ -158,7 +158,7 @@
          <Grid.ColumnDefinitions><ColumnDefinition Width="57"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
          <Grid.RowDefinitions><RowDefinition Height="40"/><RowDefinition Height="40"/></Grid.RowDefinitions>
          <TextBlock Text="Original" FontSize="12" Foreground="#BABAD0" VerticalAlignment="Center"/>
-         <ComboBox Grid.Column="1" x:Name="BackingOriginal" FontSize="13" Height="34" AutomationProperties.Name="Original backing key" ToolTip="Correct the estimated key here. This only changes the key labels for this session."/>
+         <TextBlock Grid.Column="1" x:Name="BackingOriginal" FontSize="14" VerticalAlignment="Center" Foreground="#D3C8FF" AutomationProperties.Name="Original backing key" ToolTip="Original key from the project or audio estimate"/>
          <TextBlock Grid.Row="1" Text="Sing in" Foreground="#80DEB6" FontSize="12" VerticalAlignment="Center"/>
          <ComboBox Grid.Row="1" Grid.Column="1" x:Name="BackingKey" FontSize="13" Height="34" AutomationProperties.Name="Singing key" ToolTip="Transpose the music and melody guide. The number is the change in semitones. Your recorded voice stays as sung."/>
         </Grid>

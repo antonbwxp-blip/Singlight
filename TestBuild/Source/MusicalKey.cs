@@ -111,10 +111,16 @@ namespace VoiceRoom {
  }
  internal sealed class KeyChoice {
     readonly ComboBox origin,target;
+    readonly TextBlock originalLabel;
+    int savedKey=-1;
+    internal KeyChoice(TextBlock label,ComboBox to){
+        originalLabel=label;target=to;
+        Reset(-1,-1,0);
+    }
     bool updating;
     internal bool Updating{get{return updating;}}
     internal int Detected=-1;
-    internal int Manual{get{return MusicalKey.Valid(origin.SelectedIndex-1);}}
+    internal int Manual{get{return origin==null?savedKey:MusicalKey.Valid(origin.SelectedIndex-1);}}
     internal int Original{get{return Manual<0?Detected:Manual;}}
     internal Action Changed;
     internal KeyChoice(ComboBox from,ComboBox to){
@@ -135,6 +141,12 @@ namespace VoiceRoom {
     }
     internal void Reset(int guess,int manual,int offset,bool pending=false){
         Detected=MusicalKey.Valid(guess);
+        if(originalLabel!=null){
+            savedKey=MusicalKey.Valid(manual);
+            originalLabel.Text=Original<0?"Unknown":MusicalKey.Name(Original);
+            SetTargets(offset);
+            return;
+        }
         string auto=pending?"Checking…":Detected<0?"Set key":"Auto · "+MusicalKey.Name(Detected);
         updating=true;
         try{

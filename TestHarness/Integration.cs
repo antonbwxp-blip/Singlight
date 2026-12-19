@@ -132,10 +132,8 @@ namespace VoiceRoom {
             Recording||stage==null||!stage.Visible||sessionKey!=3)throw new Exception("Automatic Record transfer");
         if(Pick("BackingKey").Text!="C minor  (+3)")throw new Exception("Wrong label after rendering: "+Pick("BackingKey").Text);
         var music=back;
-        Pick("BackingOriginal").SelectedIndex=1;
-        if(Pick("BackingKey").Text!="E♭ major  (+3)"||back!=music||sessionKey!=3||Locked)throw new Exception("Correct source key changed the audio");
-        Pick("BackingOriginal").SelectedIndex=22;
-        Console.WriteLine("PASS singing key labels and original key override");
+        if(Label("BackingOriginal").Text!="A minor")throw new Exception("Original key display");
+        Console.WriteLine("PASS fixed original and adjustable singing key");
         Pick("BackingMode").SelectedIndex=1;
         for(int j=0;j<600&&Locked;j++)await Task.Delay(50);
         if(Locked||!cachedProject||back==music||Pick("BackingMode").SelectedIndex!=1||sessionKey!=3)throw new Exception("Vocal version switch");

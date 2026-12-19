@@ -135,7 +135,7 @@ namespace VoiceRoom {
     }
     void RefreshSessions(bool idle){
         Get<StackPanel>("KeyPanel").Visibility=HasTrack?Visibility.Visible:Visibility.Collapsed;
-        Pick("BackingOriginal").IsEnabled=Pick("BackingKey").IsEnabled=Btn("SuggestKey").IsEnabled=idle&&HasTrack;
+        Pick("BackingKey").IsEnabled=Btn("SuggestKey").IsEnabled=idle&&HasTrack;
         Btn("OpenRecent").IsEnabled=Get<StackPanel>("RecentItems").IsEnabled=idle;
         if(HasTrack&&suggestedFor!=CurrentProfile())UpdateKeyHint();
     }
@@ -145,7 +145,7 @@ namespace VoiceRoom {
         group.IsExpanded=!Preferences.Data.HideRecents;
         group.Expanded+=delegate{Preferences.Data.HideRecents=false;Preferences.Save();};
         group.Collapsed+=delegate{Preferences.Data.HideRecents=true;Preferences.Save();};
-        recordKeys=new KeyChoice(Pick("BackingOriginal"),Pick("BackingKey"));
+        recordKeys=new KeyChoice(Label("BackingOriginal"),Pick("BackingKey"));
         recordKeys.Changed=UpdateKeyHint;
         Pick("BackingKey").SelectionChanged+=async delegate{
             if(recordKeys.Updating||settingKey||Locked||!HasTrack||backingPath==null||Pick("BackingKey").SelectedIndex<0)return;

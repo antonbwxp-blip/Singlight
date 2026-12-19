@@ -38,7 +38,7 @@ song two semitones. Select (0) for the original. The two choices at
 -6 and +6 have the same key name but are an octave apart.
 
 The MP4 uses the selected key. The original MP3 and lyric previews stay
-in the original key. In Record, changing Sing in shifts the backing and
+in the original key. In Record, Original is read-only. Sing in shifts the backing and
 guide for this session. It never moves the pitch of your recorded voice.
 A profile and a melody guide enable a suggested singing key. A song
 that modulates can only show one main key. Confirm it by ear.
