@@ -166,12 +166,12 @@ namespace Singlight {
         r.Sources.Add(provider);
         foreach(int i in heard)r.Supported.Add(i);
     }
-    static string CompareRecordings(Project p,Project catalog,string label,string israel,string video,string genius,string plain){
+    static string CompareRecordings(Project p,Project catalog,string label,string israel,string video,string genius,string plain,string extra=null,bool expanded=false){
         if(p.Lines==null||p.Lines.Count<2)return null;
         bool he=HebrewTitle(p);
         var input=new[]{new{Name="LRCLIB",Text=catalog.Reference},new{Name="Nagnu",Text=he?label:null},
             new{Name="Shironet",Text=he?israel:null},new{Name="Genius",Text=genius},
-            new{Name="Video description",Text=video},new{Name="Lyrics.ovh",Text=plain}};
+            new{Name="Video description",Text=video},new{Name="Lyrics.ovh",Text=plain},new{Name="Lirik",Text=extra}};
         var candidates=new List<Reading>();
         foreach(var src in input){
             Reading r;
@@ -187,7 +187,12 @@ namespace Singlight {
             r.Score+=.035*r.Sources.Count+.015*Math.Min(3,r.Repeats)+
                 Math.Min(.18,2.0*r.Supported.Count/r.Tokens.Length)-.025*r.Disputed.Count/r.Rows.Length;
         }
+        // A single sheet can win only after the deeper pass and independent
+        // confirmation across the full vocal, including both ends.
         var best=candidates.Where(r=>r.Sources.Count>0||
+                (expanded&&candidates.Count==1&&r.Matches>=Math.Max(20,.76*Math.Max(r.Heard.Count,r.Tokens.Length))&&
+                 r.Lines.Count(l=>l.Check=="Aligned"||l.Check=="Synced")>=r.Rows.Length*.70&&
+                 r.OnRecording.Take(6).Any(t=>t>=0)&&r.OnRecording.Reverse().Take(6).Any(t=>t>=0))||
                 (r.Clock&&r.Matches>=r.Tokens.Length*.64&&r.Lines.Count(l=>l.Check=="Synced")>=r.Rows.Length*.60))
             .OrderByDescending(r=>r.Score).ThenByDescending(r=>r.Matches).FirstOrDefault();
         if(best==null)return null;

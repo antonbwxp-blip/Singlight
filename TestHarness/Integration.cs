@@ -997,6 +997,47 @@ using System.Threading;
         var reverse=CloneDraft(p);
         SelectSource(reverse,new Project(),null,all,missing,null);
         check(FullText(reverse,all)&&reverse.LyricSource!=null,"source order");
+        var recentSong=CloneDraft(p);recentSong.Artist="Rain City Drive";recentSong.Title="Till Midnight (Lyric Video)";
+        if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
+            using(var limit=new CancellationTokenSource(9000)){
+                try{
+                    var live=DeeperPage(recentSong,false,limit.Token,(u,t)=>{
+                        var html=FetchText(u,t);
+                        Console.WriteLine("LIVE lirik response bytes "+html.Length+
+                          " heading="+System.Text.RegularExpressions.Regex.IsMatch(html,@"(?is)<h1\b[^>]*>.*?lirik\s+lagu")+
+                          " sections="+html.Contains("[verse"));
+                        return html;
+                    });
+                    Console.WriteLine("LIVE public sheet rows "+(live==null?0:live.Split('\n').Length)+" words "+Words(live??"",0).Count());
+                }catch(Exception ex){Console.WriteLine("LIVE public provider unavailable "+ex.GetType().Name+" "+ex.Message);}
+            }
+        }
+        string address=null;
+        string sheetPage="<article><h1>Lirik Lagu Rain&nbsp;City Drive - Till Midnight</h1><p>[verse 1]<br>"+
+            String.Join("<br/>",rows)+"</p></article><footer>ignore</footer>";
+        string found=DeeperPage(recentSong,false,CancellationToken.None,(url,ct)=>{address=url;return sheetPage;});
+        check(address=="https://lirik.web.id/r/rain-city-drive/lirik-lagu-rain-city-drive-till-midnight/"&&found==all,"deep discovery");
+        check(DeeperPage(recentSong,false,CancellationToken.None,(url,ct)=>sheetPage.Replace("Till Midnight","Another"))==null,"wrong title");
+        check(CompareRecordings(recentSong,new Project(),null,null,null,null,null,found,true)!=null&&
+              FullText(recentSong,all),"one source backed by the entire recording");
+        var weak=CloneDraft(p);
+        check(CompareRecordings(weak,new Project(),null,null,null,null,null,String.Join("\n",rows.Take(12)),true)==null,"single fragment");
+        var draft=CloneDraft(p);
+        draft.Lines[6].Text="north6 green6 stony river6";
+        string sample=String.Join("\n",rows.Take(14)).Replace("stone6","stone");
+        Hold(draft,"test");
+        check(OfferTranscript(draft)&&RefineDraft(draft,CancellationToken.None,sample)==1&&
+            draft.TimingPreview[6].Text.Contains("stone ")&&draft.Draft[6].Text.Contains("stony")&&
+            draft.TimingPreview[6].Marks[1]==.24&&draft.Pending,"recover isolated word from partial source");
+        var conflict=CloneDraft(p);conflict.Lines[6].Text="north6 green6 stony river6";
+        Hold(conflict,"test");
+        check(OfferTranscript(conflict)&&RefineDraft(conflict,CancellationToken.None,sample,sample.Replace("stone ","story "))==0,"contradictory evidence");
+        var chorus=CloneDraft(p);
+        foreach(int k in new[]{3,8,12})chorus.Lines[k].Text="bring the "+(k==8?"wrong":"light")+" back home";
+        Hold(chorus,"test");
+        check(OfferTranscript(chorus)&&RefineDraft(chorus,CancellationToken.None)==1&&
+            chorus.TimingPreview[8].Text=="bring the light back home","offline context");
+        Console.WriteLine("PASS deep lyric discovery, verified single sheet, partial correction, disagreement and repeated vocal context");
         var unverified=CloneDraft(p);
         SelectSource(unverified,new Project(),null,all,null,null);
         check(unverified.LyricSource==null,"one text response counted twice");
