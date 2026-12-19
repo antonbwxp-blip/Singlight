@@ -136,7 +136,27 @@
     <Border x:Name="ChannelSidebar" Style="{StaticResource panel}" Width="292" Margin="0,0,16,0" Padding="15,13,9,12">
      <ScrollViewer x:Name="ChannelScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel x:Name="SessionControls" Margin="0,0,7,0">
-       <TextBlock Text="Session" FontWeight="Bold" FontSize="20" Margin="0,4,0,18"/>
+       <TextBlock Text="Session" FontWeight="Bold" FontSize="20" Margin="0,4,0,8"/>
+       <Expander x:Name="RecentGroup" Header="Recent projects" IsExpanded="True" Foreground="#D3C8FF" FontWeight="SemiBold" Margin="0,3,0,12">
+        <StackPanel Margin="0,8,0,0">
+         <ScrollViewer x:Name="RecentScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="154">
+          <StackPanel x:Name="RecentItems"/>
+         </ScrollViewer>
+         <Grid Margin="0,6,0,0">
+          <Button x:Name="OpenRecent" Height="28" Padding="10,0" Background="#292B39" Foreground="#80DEB6" HorizontalAlignment="Left" FontSize="12">Open project</Button>
+          <Button x:Name="ForgetRecent" Height="28" Padding="8,0" HorizontalAlignment="Right" Background="Transparent" Foreground="#BCBCCD" ToolTip="Forget this list. No project files are removed." FontSize="12">Clear list</Button>
+         </Grid>
+        </StackPanel>
+       </Expander>
+       <StackPanel x:Name="KeyPanel" Visibility="Collapsed" Margin="0,2,0,14">
+        <Grid>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="102"/></Grid.ColumnDefinitions>
+         <TextBlock FontWeight="SemiBold" Text="Singing key" FontSize="15"/>
+         <ComboBox Grid.Column="1" x:Name="BackingKey" Height="34" AutomationProperties.Name="Backing key" ToolTip="Semitones from the original. This changes the backing and pitch guide. Your take stays in its recorded key."/>
+        </Grid>
+        <TextBlock x:Name="KeyHint" TextWrapping="Wrap" Foreground="#BABAD0" Margin="0,6" FontSize="12"/>
+        <Button x:Name="SuggestKey" Height="32" Padding="9,0" Foreground="#80DEB6" Background="#253735" ToolTip="Preview the recommended key before you record">Try suggested key</Button>
+       </StackPanel>
               <Grid>
         <Grid.RowDefinitions><RowDefinition Height="24"/><RowDefinition Height="40"/><RowDefinition Height="24"/><RowDefinition Height="42"/></Grid.RowDefinitions>
                <TextBlock Text="Input" FontWeight="SemiBold" FontSize="15"/>
@@ -156,7 +176,7 @@
               <Grid Grid.Column="2">
         <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="45"/><RowDefinition Height="42"/><RowDefinition Height="42"/></Grid.RowDefinitions>
         <TextBlock Text="Mix" FontSize="15" FontWeight="SemiBold"/>
-                <CheckBox x:Name="ReplaceSinger" HorizontalAlignment="Right" Foreground="#8EEAC6" VerticalAlignment="Center" VerticalContentAlignment="Center" ToolTip="Hear the original in headphones. After recording, separate the song locally and mix only its instrumental with your mic. Turn off for karaoke tracks.">Replace singer</CheckBox>
+                <CheckBox x:Name="ReplaceSinger" HorizontalAlignment="Right" Foreground="#8EEAC6" VerticalAlignment="Center" VerticalContentAlignment="Center" ToolTip="Hear the original in headphones. Mix your mic with the saved instrumental. Only a track without a matching backing needs separation.">Replace singer</CheckBox>
         <TextBlock Grid.Row="1" Text="Your vocal"/>
         <Slider Grid.Row="1" Margin="96,0,50,0" x:Name="VoiceGain" Minimum="0" Maximum="160" Value="100" ToolTip="Your recorded vocal in the mix"/>
         <TextBlock Grid.Row="1" HorizontalAlignment="Right" x:Name="VoiceGainText" Foreground="#CFC5FF" Text="100%"/>

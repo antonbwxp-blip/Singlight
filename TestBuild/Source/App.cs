@@ -162,7 +162,7 @@ namespace VoiceRoom {
         };
         wave.SizeChanged+=delegate{if(Have&&!Recording&&Samples(selected)!=null){Draw(Samples(selected),Channels(selected));ShowPosition();}};
         settle.Tick+=delegate{FinishEdit();};
-        InitInsights();InitRack();
+        InitInsights();InitRack();InitSessions();
         tick.Tick+=delegate{Tick();};tick.Start();
         Refresh();
     }
@@ -178,7 +178,7 @@ namespace VoiceRoom {
     }
     void Refresh(){
         bool idle=!Locked;
-        UpdateInsights();RefreshTools(idle);if(ready)ShowCoach();
+        UpdateInsights();RefreshTools(idle);if(ready){ShowCoach();RefreshSessions(idle);}
         Btn("Melody").IsEnabled=idle;
         Btn("IdentifySong").IsEnabled=idle&&Have;
         Btn("IdentifySong").Content=identifying!=null?"Stop identifying":recognition!=null?"Review matches":"Identify song";
@@ -433,6 +433,7 @@ namespace VoiceRoom {
     }
     async Task SendToRecorder(Singlight.Project chosen,bool automatic=false){
         if(chosen==null)return;
+        NoteProject(chosen);
         // A render can finish while the singer is using the other tab.
         // Do not replace an unsaved mix, interrupt playback or start the mic.
         if(automatic&&(Locked||NeedsSave||ToolsOpen||play!=null||(stage!=null&&stage.Previewing)||!Win.IsEnabled)){
@@ -440,8 +441,9 @@ namespace VoiceRoom {
             return;
         }
         if(Locked)return;
+        if(!automatic&&!MayReplace())return;
         pages.SelectedIndex=1;
-        await LoadTrack(chosen.PathFor("Karaoke.mp4"),chosen);
+        await LoadTrack(chosen.PathFor("Karaoke.mp4"),chosen,true);
     }
     async void Track(){
         if(HasTrack){
@@ -451,29 +453,24 @@ namespace VoiceRoom {
             Say("Backing removed. Files you saved are unchanged.");Refresh();return;
         }
         string path=Browse("Choose a karaoke backing track");if(path==null)return;
-        Singlight.Project project=null;
-        try{
-            string sidecar=Path.Combine(Path.GetDirectoryName(path),"Song.singlight");
-            if(File.Exists(sidecar)){
-                var candidate=Singlight.Project.Open(sidecar);
-                if(candidate.Dual&&(candidate.PathFor("WithVocals.mp4")==path||candidate.PathFor("Karaoke.mp4")==path))project=candidate;
-            }
-        }catch{}
-        await LoadTrack(path,project);
+        await LoadTrack(path,null,false,null,true);
     }
-    async Task LoadTrack(string path,Singlight.Project project=null){
+    async Task LoadTrack(string path,Singlight.Project project=null,bool switchProject=false,int? wantedKey=null,bool discover=false){
         if(identifying!=null)ForgetRecognition();
         Working("Loading track");Say("Opening "+Path.GetFileName(path));
         Frames initial=null;
         try{
+            if(discover)project=await Task.Run(()=>SongKey.FindProject(path));
             bool checkVideo=VideoStage.Candidate(path);
+            int renderedKey=project!=null&&checkVideo?SongKey.Clamp(project.Transpose):0;
+            int currentKey=SongKey.Clamp(wantedKey??renderedKey);
             if(checkVideo)initial=new Frames(path,0);
-            var data=await Task.Run(()=>Audio.Decode(path,true,checkVideo));
+            var data=await Task.Run(()=>Audio.Decode(path,true,checkVideo,0,0,currentKey-renderedKey,checkVideo&&project!=null));
             var names=project!=null?new Singlight.SongName{Artist=project.Artist,Title=project.Title}:await Task.Run(()=>Singlight.SongName.Read(path));
             ClearVideo();
             if(selected==2)Choose(result!=null?1:0);
             if(result!=null)result.Mix=null;
-            saved[2]=false;NameFields(names);guide=project==null?null:project.Guide();
+            saved[2]=false;NameFields(names);guide=project==null||!checkVideo?null:SongKey.Guide(project.Guide(),currentKey);
             
             if(initial!=null){
                 await Task.WhenAny(initial.Opened,Task.Delay(5000));
@@ -482,9 +479,10 @@ namespace VoiceRoom {
                     initial=null;
                 }
             }
-            ClearBackingCache();
-            if(project!=null)Get<CheckBox>("ReplaceSinger").IsChecked=false;
-            back=data;backName=Path.GetFileName(path);SetPair(project,path);
+            if(switchProject&&Have)ClearPriorTake();
+            KeepBacking(project,path,data,currentKey,checkVideo,switchProject);
+            back=data;backName=Path.GetFileName(path);SetPair(checkVideo?project:null,path);
+            if(project!=null)NoteProject(project);
             if(Have){dirty=true;Say("Choose Apply now to mix this track with your take, or record a new take.");}
             else Say(pair!=null?"Switch between Instrumental and With vocals above the video.":stage!=null?"Use headphones to keep the backing track out of your mic.":"Press Record to start the backing track and microphone together.");
             if(checkVideo&&stage==null)Say("Audio loaded. No playable video was found in this file.");
@@ -563,7 +561,7 @@ namespace VoiceRoom {
         if(HasTrack&&ReplaceSinger){
             dirty=true;
             if(stripped==null){
-                try{stripped=await RemoveSinger();}
+                try{stripped=await LoadInstrumental();}
                 catch(OperationCanceledException){RecoverTake();Say("Separation stopped. The microphone take is safe. Choose Apply now to retry.");return;}
                 catch(Exception){RecoverTake();throw;}
             }
