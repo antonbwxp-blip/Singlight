@@ -34,14 +34,8 @@ namespace VoiceRoom {
         }
     }
  }
- internal sealed class PhraseNote {
-    public int Start,End;
-    public string Tip;
-    public bool Concern;
-    public double Priority;
- }
  internal sealed class Performance {
-    public readonly List<PhraseNote> Phrases=new List<PhraseNote>();
+    public string Summary="Sing a little longer for useful feedback.";
     public int Key,Voiced;
     public double Center,LowNote,HighNote;
     public bool Guided;
@@ -105,51 +99,49 @@ namespace VoiceRoom {
         song.Voiced=voiced.Count;song.Center=Quantile(voiced,.5);song.LowNote=Quantile(voiced,.10);song.HighNote=Quantile(voiced,.90);
         song.Guided=guide!=null&&guide.Count(b=>b>0)>=20;
         song.Key=KeyOf(song.Guided?guide.Select(b=>Note(b)):voiced.AsEnumerable());
-        int previous=-100;
-        for(int i=0;i<n;){
-            if(pitch[i]==0){i++;continue;}
-            int first=i,last=i,count=0;
-            for(;i<n&&i-last<=13&&i-first<600;i++)if(pitch[i]>0){last=i;count++;}
-            if(count<12)continue;
-            var errors=new List<double>();var volume=new List<double>();
-            int matches=0;
-            for(int j=first;j<=last;j++){
-                if(pitch[j]==0)continue;
-                volume.Add(20*Math.Log10(rms[j]));
-                if(j<first+2||j>last-2)continue;
-                double mean=0,lo=999,hi=0;
-                for(int k=j-2;k<=j+2;k++){lo=Math.Min(lo,pitch[k]);hi=Math.Max(hi,pitch[k]);mean+=pitch[k]*.2;}
-                if(hi-lo>.84)continue;
-                double target=Math.Round(mean);
-                if(song.Guided){
-                    int t=j+offset/960;
-                    if(t<0||t>=guide.Length||guide[t]==0)continue;
-                    target=Note(guide[t]);target+=Math.Round((mean-target)/12)*12;
-                    if(Math.Abs(mean-target)>3)continue;
-                    matches++;
+        if(song.Voiced<100)return song;
+        var errors=new List<double>();
+        var levelsDb=new List<double>();
+        var starts=new List<double>();
+        int last=-100,longest=0,run=0;
+        for(int j=0;j<n;j++){
+            if(pitch[j]==0)continue;
+            if(j-last>13){
+                run=0;
+                if(song.Guided&&j>3){
+                    int at=j+offset/960,entry=Entry(guide,at);
+                    if(entry>=0)starts.Add(20*(at-entry));
                 }
-                errors.Add(100*(mean-target));
             }
-            double cents=Quantile(errors,.50),variation=Quantile(volume,.90)-Quantile(volume,.10);
-            int at=first+offset/960,entry=Entry(guide,at);
-            int ms=entry<0?0:20*(at-entry);
-            bool timing=song.Guided&&entry>=0&&first>3&&first-previous>=13;
-            double seconds=(last-first+1)/50.0;
-            bool tight=first-previous<19&&seconds>4;
-            var tips=new List<string>();
-            if(errors.Count>=8&&Math.Abs(cents)>(song.Guided?36:29)){
-                tips.Add((song.Guided?"Pitch":"Note centers")+" about "+Math.Round(Math.Abs(cents))+" cents "+(cents>0?"sharp":"flat")+(song.Guided?" vs guide.":" vs nearest notes."));
+            last=j;longest=Math.Max(longest,++run);
+            levelsDb.Add(20*Math.Log10(rms[j]));
+            if(j<2||j>=n-2)continue;
+            double mean=0,lo=999,hi=0;
+            for(int k=j-2;k<=j+2;k++){lo=Math.Min(lo,pitch[k]);hi=Math.Max(hi,pitch[k]);mean+=pitch[k]*.2;}
+            if(hi-lo>.84)continue;
+            double target=Math.Round(mean);
+            if(song.Guided){
+                int t=j+offset/960;
+                if(t<0||t>=guide.Length||guide[t]==0)continue;
+                target=Note(guide[t]);target+=Math.Round((mean-target)/12)*12;
+                if(Math.Abs(mean-target)>3)continue;
             }
-            if(timing&&Math.Abs(ms)>=120)tips.Add("Entry about "+Math.Abs(ms)+" ms "+(ms>0?"late.":"early."));
-            if(seconds>=7.5||tight)tips.Add("Try a breath "+(tight?"before the entry.":"mid-phrase."));
-            if(variation>14)tips.Add("Level swings by "+Math.Round(variation)+" dB. Check mic distance.");
-            double drift=errors.Count<8?0:(double)errors.Count(e=>Math.Abs(e)>(song.Guided?55:38))/errors.Count;
-            if(errors.Count>=16&&drift>.40&&Math.Abs(cents)<25)tips.Add("Pitch varies across held notes. Listen for intentional slides or vibrato.");
-            var note=new PhraseNote{Start=first*960,End=(last+1)*960,Concern=tips.Count>0};
-            note.Priority=DirectorModel.Score(errors.Count<8?0:Math.Abs(cents)/50,timing?Math.Abs(ms)/220.0:0,seconds/9,tight?1:0,variation/18,drift,song.Guided?1:0);
-            note.Tip=tips.Count>0?String.Join(" ",tips):song.Guided&&matches<8?"Little guide overlap. Listen back.":errors.Count<8?"Too few steady notes to judge pitch.":"Fairly even pitch and level.";
-            song.Phrases.Add(note);previous=last;
+            errors.Add(100*(mean-target));
         }
+        var tips=new List<string>();
+        double cents=Quantile(errors,.5),delay=Quantile(starts,.5);
+        bool enough=errors.Count>=Math.Max(40,song.Voiced/6);
+        if(enough&&song.Guided&&Math.Abs(cents)>35)
+            tips.Add(cents>0?"Pitch tends high. Match a guide note softly before singing.":"Pitch tends low. Hum along with the guide before singing.");
+        else if(enough&&errors.Count(x=>Math.Abs(x)>(song.Guided?55:38))>errors.Count*.45)
+            tips.Add("Try holding a steady pitch before adding vibrato.");
+        if(starts.Count>=5&&Math.Abs(delay)>=120)
+            tips.Add("Entries sound "+(delay>0?"late":"early")+" against the guide. Check recording sync first.");
+        if(Quantile(levelsDb,.9)-Quantile(levelsDb,.1)>16)
+            tips.Add("Volume varies widely. Keep your mic distance steady.");
+        if(longest>=450)tips.Add("Plan a quick breath before long stretches of singing.");
+        if(tips.Count==0)tips.Add(enough?"No major pitch or volume issues stood out.":"Hold notes a little longer for clearer pitch feedback.");
+        song.Summary=String.Join("\n\n",tips.Take(3));
         return song;
     }
  }

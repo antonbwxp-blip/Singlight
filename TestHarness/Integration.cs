@@ -99,7 +99,18 @@ namespace VoiceRoom {
         try{DeleteConfirmed(selectedProject,allFiles);}catch(IOException){blocked=true;}
         if(!blocked||File.ReadAllText(added)!="keep this")throw new Exception("Unchecked files after confirmation");
         File.Move(added,Path.Combine(pending.Folder,"kept.mp3"));
-        DeleteConfirmed(selectedProject,allFiles);
+        var nested=Directory.CreateDirectory(Path.Combine(complete.Folder,"extras","takes"));
+        File.WriteAllText(Path.Combine(nested.FullName,"custom.wav"),"take");
+        Directory.CreateDirectory(Path.Combine(complete.Folder,"empty"));
+        var fullTree=InspectProject(selectedProject);
+        if(!fullTree.Whole||fullTree.Files.Length!=9||fullTree.Dirs.Length!=3)throw new Exception("Missing nested files");
+        DeleteConfirmed(selectedProject,fullTree);
+        var grip=Get<System.Windows.Controls.Primitives.Thumb>("RecentHeightGrip");
+        Preferences.Data.RecentHeight=80;ApplyRecentSize();
+        grip.RaiseEvent(new System.Windows.Controls.Primitives.DragDeltaEventArgs(0,40){RoutedEvent=System.Windows.Controls.Primitives.Thumb.DragDeltaEvent});
+        if(Get<ScrollViewer>("RecentScroll").Height!=120)throw new Exception("Recent resize");
+        Preferences.Data.RecentHeight=0;ApplyRecentSize();
+        Console.WriteLine("PASS recent resize and nested folder cleanup");
         if(Directory.Exists(complete.Folder)||!File.Exists("check.mp3")||!File.Exists(keepFile))
             throw new Exception("Whole project delete");
         Console.WriteLine("PASS permanent project deletion, both videos, shared files, active session, changed folder and locked-file rollback");

@@ -68,7 +68,7 @@ namespace VoiceRoom {
         cfg.Fx.Wet=0;
         var dry=Master.Render(raw,music,cfg,i=>{});
         Check(dry.Vocal.SequenceEqual(raw),"dry path");
-        Check(dry.Study.Phrases.Count>0&&!dry.Study.Guided,"phrase analysis");
+        Check(!String.IsNullOrWhiteSpace(dry.Study.Summary)&&dry.Study.Summary.Split((char)10).Length<=5&&!dry.Study.Guided,"take overview");
         cfg.Study=dry.Study;
         cfg.Fx.Wet=100;
         var wet=Master.Render(raw,music,cfg,i=>{});

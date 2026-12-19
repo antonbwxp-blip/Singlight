@@ -54,6 +54,7 @@ namespace VoiceRoom {
  }
  internal sealed class Preferences {
     public string Destination,AudioFolder;
+    public int RecentHeight,SessionWidth=292;
     public int AudioFormat=1,TimelineHeight=200,ExportMode,CompletionStyle;
     public string[] RecentVideos=new string[0];
     public bool HideRecents,RecentsInitialized,MuteCompletion,EnhancedRemoval;
@@ -160,6 +161,7 @@ namespace VoiceRoom {
         group.Margin=new Thickness(0,6,0,3);Get<StackPanel>("RackRows").Children.Add(pane);return group;
     }
     void LayoutSession(){
+        ApplyRecentSize();
         var left=Get<ScrollViewer>("ChannelScroll");var slim=Get<Expander>("SmallSession");
         var sidebar=Get<Border>("ChannelSidebar");var controls=Get<StackPanel>("SessionControls");
         bool narrow=Win.ActualWidth<1260;

@@ -140,6 +140,7 @@ namespace VoiceRoom {
         if(HasTrack&&suggestedFor!=CurrentProfile())UpdateKeyHint();
     }
     void InitSessions(){
+        WireGrip(true);WireGrip(false);
         var group=Get<Expander>("RecentGroup");
         group.IsExpanded=!Preferences.Data.HideRecents;
         group.Expanded+=delegate{Preferences.Data.HideRecents=false;Preferences.Save();};
@@ -178,9 +179,42 @@ namespace VoiceRoom {
     }
     // The descriptor is untrusted. Build a bounded allowlist of direct children
     // from the same filename rules as the exporter. Never use stored input paths.
+    void ApplyRecentSize(){
+        var d=Preferences.Data;
+        var list=Get<ScrollViewer>("RecentScroll");
+        list.MaxHeight=d.RecentHeight==0?154:Math.Max(154,Math.Min(600,Win.ActualHeight-350));
+        list.Height=d.RecentHeight==0?Double.NaN:Math.Min(list.MaxHeight,Math.Max(50,d.RecentHeight));
+        Get<Border>("ChannelSidebar").Width=Math.Max(292,Math.Min(d.SessionWidth,Math.Min(560,Win.ActualWidth-940)));
+        Get<System.Windows.Controls.Primitives.Thumb>("SessionWidthGrip").Visibility=Win.ActualWidth<1260?Visibility.Collapsed:Visibility.Visible;
+    }
+    void WireGrip(bool side){
+        var grip=Get<System.Windows.Controls.Primitives.Thumb>(side?"SessionWidthGrip":"RecentHeightGrip");
+        Action<double> resize=delta=>{
+            var list=Get<ScrollViewer>("RecentScroll");
+            var d=Preferences.Data;
+            if(side)d.SessionWidth=(int)Math.Round(Get<Border>("ChannelSidebar").Width+delta);
+            else d.RecentHeight=Math.Max(50,(int)Math.Round((Double.IsNaN(list.Height)?list.ActualHeight:list.Height)+delta));
+            ApplyRecentSize();
+            if(side)d.SessionWidth=(int)Get<Border>("ChannelSidebar").Width;
+            else d.RecentHeight=(int)list.Height;
+        };
+        grip.DragDelta+=(o,e)=>resize(side?e.HorizontalChange:e.VerticalChange);
+        grip.DragCompleted+=delegate{Preferences.Save();};
+        grip.PreviewMouseLeftButtonDown+=(o,e)=>{
+            if(e.ClickCount!=2)return;
+            if(side)Preferences.Data.SessionWidth=292;else Preferences.Data.RecentHeight=0;
+            ApplyRecentSize();Preferences.Save();e.Handled=true;
+        };
+        grip.KeyDown+=(o,e)=>{
+            if(e.Key==(side?System.Windows.Input.Key.Right:System.Windows.Input.Key.Down))resize(16);
+            else if(e.Key==(side?System.Windows.Input.Key.Left:System.Windows.Input.Key.Up))resize(-16);
+            else return;
+            Preferences.Save();e.Handled=true;
+        };
+    }
     sealed class DeleteSet {
         internal string Folder;
-        internal string[] Files,Versions;
+        internal string[] Files,Versions,Dirs=new string[0];
         internal bool Whole;
     }
     static void PlainFolder(string folder){
@@ -219,6 +253,20 @@ namespace VoiceRoom {
             return info.Length+"-"+info.LastWriteTimeUtc.Ticks;
         }).ToArray();
     }
+    void CollectTree(string root,string dir,List<string> files,List<string> dirs){
+        PlainFolder(dir);CheckSession(dir);
+        foreach(var path in Directory.GetFileSystemEntries(dir)){
+            string relative=path.Substring(root.Length+1);
+            if(Directory.Exists(path)){
+                CollectTree(root,path,files,dirs);dirs.Add(relative);
+            }else{
+                PlainFile(path);
+                if(dir!=root&&Regex.IsMatch(path,@"(?i)\.singlight(?:\..*\.deleted)?$"))
+                    throw new IOException("A subfolder contains another project. Move it first.\n"+path);
+                files.Add(relative);
+            }
+        }
+    }
     DeleteSet InspectProject(ListedProject item){
         string file=Path.GetFullPath(item.FileName),folder=Path.GetDirectoryName(file);
         CheckSession(folder);PlainFolder(folder);PlainFile(file);
@@ -241,12 +289,20 @@ namespace VoiceRoom {
             if(SongKey.SameFile(file,other)||!Regex.IsMatch(other,@"(?i)\.singlight(?:\.\d{8}-\d{6}-\d{7}\.deleted)?$"))continue;
             PlainFile(other);
             if(new FileInfo(other).Length>32000000)throw new IOException("Check the other projects in this folder first.");
+            generated=false;
             files.ExceptWith(ProjectAssets(Project.Open(other,true)));
+        }
+        if(generated){
+            var tree=new List<string>();var dirs=new List<string>();
+            CollectTree(folder,folder,tree,dirs);
+            string[] entries=tree.OrderBy(x=>x,StringComparer.Ordinal).ToArray();
+            if(!entries.Contains(Path.GetFileName(file),StringComparer.OrdinalIgnoreCase))throw new IOException("Project missing.");
+            return new DeleteSet{Folder=folder,Files=entries,Dirs=dirs.OrderByDescending(x=>x.Length).ThenBy(x=>x,StringComparer.Ordinal).ToArray(),Versions=FileVersions(folder,entries),Whole=true};
         }
         files.Add(file);
         string[] names=all.Where(files.Contains).Select(Path.GetFileName).OrderBy(x=>x,StringComparer.Ordinal).ToArray();
         if(!names.Contains(Path.GetFileName(file),StringComparer.OrdinalIgnoreCase))throw new IOException("Project missing.");
-        return new DeleteSet{Folder=folder,Files=names,Versions=FileVersions(folder,names),Whole=generated&&all.Length==names.Length};
+        return new DeleteSet{Folder=folder,Files=names,Versions=FileVersions(folder,names),Whole=false};
     }
     // Stage all confirmed files on this volume before deleting anything. In
     // particular, a locked MP4 must not cause a partly deleted project.
@@ -260,26 +316,28 @@ namespace VoiceRoom {
         try{
             PlainFolder(stage);
             foreach(string name in set.Files){
-                if(Path.GetFileName(name)!=name)throw new IOException("Unexpected filename.");
+                PlainFolder(Path.GetDirectoryName(Path.Combine(home,name)));
                 string source=Path.Combine(home,name);PlainFile(source);
                 if((File.GetAttributes(source)&FileAttributes.ReadOnly)!=0)throw new IOException("Read-only file: "+name);
-                File.Move(source,Path.Combine(stage,name));staged.Add(name);
+                File.Move(source,Path.Combine(stage,staged.Count.ToString()));staged.Add(name);
             }
-            if(!FileVersions(stage,set.Files).SequenceEqual(set.Versions)||Directory.GetFileSystemEntries(stage).Length!=set.Files.Length)
+            if(!FileVersions(stage,Enumerable.Range(0,staged.Count).Select(i=>i.ToString()).ToArray()).SequenceEqual(set.Versions)||Directory.GetFileSystemEntries(stage).Length!=set.Files.Length)
                 throw new IOException("The project changed. Check its files and try again.");
             // Use only the enumerated files. No recursive delete, even for a
             // dedicated project folder. Keep the project descriptor until last.
-            foreach(string name in set.Files.OrderBy(n=>n.EndsWith(".singlight",StringComparison.OrdinalIgnoreCase))){
+            foreach(int index in Enumerable.Range(0,staged.Count).OrderBy(i=>staged[i].EndsWith(".singlight",StringComparison.OrdinalIgnoreCase))){
                 PlainFolder(stage);
-                string file=Path.Combine(stage,name);PlainFile(file);
+                string file=Path.Combine(stage,index.ToString());PlainFile(file);
                 File.Delete(file);deleted++;
             }
         }catch(Exception ex){
             bool incomplete=false;
-            foreach(string name in staged){
+            for(int i=0;i<staged.Count;i++){
+                string name=staged[i];
                 try{
                     PlainFolder(home);PlainFolder(stage);
-                    string file=Path.Combine(stage,name);
+                    PlainFolder(Path.GetDirectoryName(Path.Combine(home,name)));
+                    string file=Path.Combine(stage,i.ToString());
                     if(File.Exists(file)){PlainFile(file);File.Move(file,Path.Combine(home,name));}
                 }catch(Exception){incomplete=true;}
             }
@@ -290,13 +348,17 @@ namespace VoiceRoom {
             try{PlainFolder(stage);Directory.Delete(stage,false);}catch(IOException){}catch(UnauthorizedAccessException){}
         }
         if(set.Whole){
-            try{PlainFolder(home);Directory.Delete(home,false);}catch(IOException){}catch(UnauthorizedAccessException){}
+            foreach(string sub in set.Dirs){
+                string path=Path.Combine(home,sub);PlainFolder(path);Directory.Delete(path,false);
+            }
+            PlainFolder(home);Directory.Delete(home,false);
         }
     }
     void DeleteProject(ListedProject item){
         try{
             var set=InspectProject(item);
-            if(MessageBox.Show(Win,"Permanently delete this project and "+(set.Files.Length-1)+" associated files?\n\n"+set.Folder+"\n\n"+
+            if(MessageBox.Show(Win,set.Whole?"Permanently delete this entire folder and everything inside it?\n\n"+set.Folder+"\n\nAll "+set.Files.Length+" files and "+set.Dirs.Length+" subfolders will be deleted, including recordings and any files you added. This skips the Recycle Bin and cannot be undone.":
+                "Permanently delete this project and "+(set.Files.Length-1)+" associated files?\n\n"+set.Folder+"\n\n"+
                 String.Join("\n",set.Files)+"\n\nThis cannot be undone. These files will skip the Recycle Bin. Other files will stay in place.",
                 "Permanently delete project",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             DeleteConfirmed(item,set);
@@ -304,7 +366,7 @@ namespace VoiceRoom {
     }
     void DeleteConfirmed(ListedProject item,DeleteSet confirmed){
         var set=InspectProject(item);
-        if(set.Whole!=confirmed.Whole||!set.Files.SequenceEqual(confirmed.Files)||!set.Versions.SequenceEqual(confirmed.Versions))
+        if(!SongKey.SameFile(set.Folder,confirmed.Folder)||!set.Dirs.SequenceEqual(confirmed.Dirs)||set.Whole!=confirmed.Whole||!set.Files.SequenceEqual(confirmed.Files)||!set.Versions.SequenceEqual(confirmed.Versions))
             throw new IOException("Project files changed. Review the refreshed list.");
         var d=Preferences.Data;
         string[] keep=(d.RecentVideos??new string[0]).Where(x=>!SongKey.SameFile(x,item.FileName)).ToArray();
@@ -375,11 +437,12 @@ namespace VoiceRoom {
         if(entries.Count==0)list.Children.Add(new TextBlock{Text="Your karaoke projects will appear here.",TextWrapping=TextWrapping.Wrap,FontSize=12,Foreground=lilac});
         foreach(var entry in entries){
             var item=entry;
-            var lines=new StackPanel{Width=110};
+            var lines=new StackPanel();
             lines.Children.Add(new TextBlock{Text=item.Caption,FontSize=13,TextTrimming=TextTrimming.CharacterEllipsis});
             lines.Children.Add(new TextBlock{Text=item.Artist,FontSize=12,Foreground=lilac,TextTrimming=TextTrimming.CharacterEllipsis});
             var b=new Button{Height=46,Content=lines,ToolTip=item.FileName,Margin=new Thickness(0,0,0,4),
                 Padding=new Thickness(6,0,6,0),Background=SongKey.SameFile(item.FileName,songProject==null?null:songProject.PathFor("Song.singlight"))?BrushFor("#28433E"):BrushFor("#262836")};
+            b.SizeChanged+=delegate{lines.Width=Math.Max(48,b.ActualWidth-18);};
             System.Windows.Automation.AutomationProperties.SetName(b,"Open "+item.Artist+" "+item.Caption);
             b.Click+=delegate{OpenSession(item.FileName);};
             var delete=new Button{Content="Delete project",ToolTip="Permanently delete project and files\n"+item.FileName,

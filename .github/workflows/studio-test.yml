@@ -47,7 +47,7 @@ jobs:
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             $archive = Join-Path $env:RUNNER_TEMP 'Studio.zip'
             [System.IO.Compression.ZipFile]::CreateFromDirectory($app.Path,$archive)
-            $loader = Join-Path $env:GITHUB_WORKSPACE 'Singlight-Studio-2.20.14-Start.exe'
+            $loader = Join-Path $env:GITHUB_WORKSPACE 'Singlight-Studio-2.20.15-Start.exe'
             $loaderSource = Join-Path $env:GITHUB_WORKSPACE 'TestHarness\StartStudio.cs'
             & "$fx\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /win32icon:Source\Room.ico /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/resource:$archive,Singlight.zip" "/out:$loader" "$loaderSource"
             if ($LASTEXITCODE) { throw 'Could not package the Windows launcher' }
@@ -71,9 +71,9 @@ jobs:
           if (Test-Path 'Check.log') { Get-Content 'Check.log' }
           if ($p.ExitCode -ne 0 -or !(Test-Path 'Check.log') -or !(Select-String -Quiet -SimpleMatch 'PASS' 'Check.log')) {throw 'Desktop or audio test failed'}
           Remove-Item -LiteralPath 'Check.log'
-          if (([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path SinglightStudio.exe))).Version.ToString() -ne '2.20.14.0') {throw 'Wrong app version'}
+          if (([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path SinglightStudio.exe))).Version.ToString() -ne '2.20.15.0') {throw 'Wrong app version'}
           Pop-Location
-          $slot = Join-Path $env:GITHUB_WORKSPACE 'SinglightStudio-2.20.14'
+          $slot = Join-Path $env:GITHUB_WORKSPACE 'SinglightStudio-2.20.15'
           foreach ($pass in 1,2) {
             $p=Start-Process -FilePath $loader -WindowStyle Hidden -ArgumentList '--verify-build' -PassThru -Wait
             if (Test-Path 'start-test-error.log') { Get-Content 'start-test-error.log' }
@@ -105,13 +105,13 @@ jobs:
           Pop-Location
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: Singlight-Studio-2.20.14-Windows-x64-Test
+          name: Singlight-Studio-2.20.15-Windows-x64-Test
           path: output/
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          path: Singlight-Studio-2.20.14-Start.exe
+          path: Singlight-Studio-2.20.15-Start.exe
           archive: false
           if-no-files-found: error
           retention-days: 30
