@@ -3,18 +3,20 @@ on:
   push:
     branches: ['testing/studio-2.20']
     paths: ['.github/workflows/check-download.yml']
-permissions: {}
+permissions:
+  actions: read
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
       - name: Check download without sign-in and compare to original ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          curl --proto '=https' --proto-redir '=https' -sSL --retry 2 --max-time 90 -D headers -o preview.zip -w '%{http_code} %{size_download}\n' 'https://nightly.link/antonbwxp-blip/Singlight/suites/136489241329/artifacts/17317253658'
-          grep -Ei '^(HTTP/|content-type:|content-disposition:)' headers
+          gh api repos/antonbwxp-blip/Singlight/actions/artifacts/17317253658/zip > preview.zip
           echo '98c16c3da40d52e9a7d0b1cdf9b3941f429ccc62f3acacd4a61bce020e8b0e89  preview.zip' | sha256sum -c -
           unzip -tq preview.zip
           unzip -Z1 preview.zip > files.txt
@@ -23,3 +25,6 @@ jobs:
           done
           unzip -p preview.zip SinglightStudio/START-HERE.txt | sed -n '1p' | grep -F '2.20.15 TEST'
           unzip -p preview.zip SinglightStudio/Singlight-Test.cer | sha256sum
+
+          unzip -q preview.zip
+          find SinglightStudio -type f -exec sha256sum {} +
