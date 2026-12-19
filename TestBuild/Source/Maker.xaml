@@ -130,24 +130,31 @@
   </Border>
  </Viewbox>
  <Grid x:Name="WebPane" Grid.Row="1" Visibility="Collapsed" Margin="0,8,0,6">
-  <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-  <StackPanel Orientation="Horizontal">
-   <Button x:Name="Home" Height="32">Site home</Button>
-   <Button x:Name="Copy" Margin="8,0" Height="32">Copy link</Button>
-   <TextBlock x:Name="Domain" Margin="10,0" Foreground="#80DEB6" FontWeight="SemiBold"/>
-  </StackPanel>
-  <Button HorizontalAlignment="Right" x:Name="Outside" Height="32">Use default browser</Button>
-  <Grid Grid.Row="1" Background="#191C28">
-   <TextBlock x:Name="BrowserMessage" Text="Opening the converter…" TextAlignment="Center" TextWrapping="Wrap" Margin="45,0" Foreground="#BDC1D5" FontSize="16"/>
-      <StackPanel x:Name="DirectPane" Visibility="Collapsed" MaxWidth="570" HorizontalAlignment="Center" VerticalAlignment="Center">
-    <TextBlock x:Name="DirectTitle" FontSize="22" FontWeight="SemiBold" TextAlignment="Center"/>
-    <TextBlock x:Name="DirectInfo" Margin="6,12,6,16" TextWrapping="Wrap" TextAlignment="Center" Foreground="#CDD0DF" FontSize="15"/>
-    <Button x:Name="EnableDirect" HorizontalAlignment="Center" Background="#80DEB6" Foreground="#122D26" Padding="22,0">Enable YouTube and import</Button>
-   </StackPanel>
-   <ContentControl x:Name="BrowserSlot" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch"/>
-  </Grid>
+  <Border Background="#191C28" CornerRadius="16" Padding="22,12">
+   <Grid>
+    <StackPanel x:Name="DirectPane" MaxWidth="520" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+     <TextBlock x:Name="DirectTitle" FontSize="22" Foreground="#F4F4FA" FontWeight="SemiBold" TextAlignment="Center"/>
+     <ProgressBar x:Name="ImportBar" Margin="32,20,32,12" Height="6" Background="#34394B" Foreground="#80DEB6" BorderThickness="0" AutomationProperties.Name="Preparing MP3"/>
+     <TextBlock x:Name="DirectInfo" TextWrapping="Wrap" TextAlignment="Center" Foreground="#BCC1D6" FontSize="14"/>
+     <Button x:Name="EnableDirect" Margin="0,16,0,0" HorizontalAlignment="Center" Background="#80DEB6" Foreground="#122D26" Padding="22,0">Enable YouTube and import</Button>
+     <Button x:Name="HelpImport" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,16,0,0" Height="32">Show import details</Button>
+    </StackPanel>
+    <Grid x:Name="ImportDetails" Visibility="Hidden">
+     <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <StackPanel Orientation="Horizontal">
+      <Button x:Name="HideImport" Height="32">Back</Button>
+      <Button x:Name="Home" Margin="8,0,0,0" Height="32">Site home</Button>
+      <Button x:Name="Copy" Margin="8,0" Height="32">Copy link</Button>
+      <TextBlock x:Name="Domain" Margin="10,0" Foreground="#80DEB6" FontWeight="SemiBold"/>
+     </StackPanel>
+     <Button HorizontalAlignment="Right" x:Name="Outside" Height="32">Use default browser</Button>
+     <TextBlock Grid.Row="1" x:Name="BrowserMessage" Text="Preparing audio…" TextAlignment="Center" TextWrapping="Wrap" Margin="45,0" Foreground="#BDC1D5" FontSize="16"/>
+     <ContentControl Grid.Row="1" x:Name="BrowserSlot" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch"/>
+    </Grid>
+   </Grid>
+  </Border>
  </Grid>
- <Grid Grid.Row="2">
+ <Grid Grid.Row="2" x:Name="MakerFooter">
   <Grid.RowDefinitions><RowDefinition Height="37"/><RowDefinition Height="12"/><RowDefinition Height="29"/><RowDefinition Height="53"/></Grid.RowDefinitions>
   <DockPanel>
    <Button DockPanel.Dock="Right" x:Name="Change" Height="31" FontSize="13" Margin="10,0,0,0">Change folder</Button>

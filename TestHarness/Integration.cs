@@ -11,6 +11,21 @@ using Engine=Singlight.Studio;
 namespace VoiceRoom {
  internal partial class Studio {
     internal async Task ExerciseSession(Project p,Project other){
+        File.Copy(Path.Combine(Environment.CurrentDirectory,"Fixtures","input.mp3"),"check.mp3",true);
+        pages.SelectedIndex=0;
+        var quality=(ComboBox)maker.View.FindName("Quality");
+        quality.SelectedIndex=1;
+        if(!Preferences.Load().EnhancedRemoval)throw new Exception("Enhanced not saved");
+        maker.Open(other.PathFor("Song.singlight"));
+        if(quality.SelectedIndex!=0||!Preferences.Load().EnhancedRemoval)throw new Exception("Project replaced preference");
+        maker.Open(Path.GetFullPath("check.mp3"));
+        if(quality.SelectedIndex!=1)throw new Exception("Enhanced not restored");
+        maker.TestLinks();
+        if(quality.SelectedIndex!=1)throw new Exception("Import lost quality");
+        quality.SelectedIndex=0;
+        if(Preferences.Load().EnhancedRemoval)throw new Exception("Standard not saved");
+        Console.WriteLine("PASS hidden import, loading bar, cancel, MP3 handoff, saved Enhanced and Standard");
+        await TestBrowser();
         await SendToRecorder(p,true);
         if(!OnRecord||!HasTrack||!cachedProject||stripped!=back||Pick("BackingMode").SelectedIndex!=0||
             Recording||stage==null||!stage.Visible||sessionKey!=3)throw new Exception("Automatic Record transfer");

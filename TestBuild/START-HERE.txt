@@ -1,4 +1,4 @@
-SINGLIGHT STUDIO 2.20.2 TEST   |   WINDOWS x64
+SINGLIGHT STUDIO 2.20.3 TEST   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
 Extract the entire ZIP into a new folder. Open SinglightStudio and double-click
@@ -28,6 +28,11 @@ A profile and a melody guide enable a suggested singing key. A song
 that modulates can only show one main key. Confirm it by ear.
 
 WHAT TO TRY FIRST
+
+The import bar stays on screen until your MP3 is ready. Cancel takes you
+back to your previous song. If Spotify import stalls, Show import details
+lets you finish a step manually. Standard or Enhanced (slower) is saved
+on this PC. Opening a project does not change your default.
 
 * Completion sound plays once after a successful render. Uncheck it in
   Make Karaoke Video for silent conversions. This preference is remembered.

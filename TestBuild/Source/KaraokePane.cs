@@ -84,6 +84,13 @@ namespace VoiceRoom {
         chime.IsChecked=!Preferences.Data.MuteCompletion;
         chime.Click+=delegate{Preferences.Data.MuteCompletion=!Yes("Chime");Preferences.Save();};
         Options("Quality","Standard|Enhanced (slower)");
+        Choice("Quality").SelectedIndex=Preferences.Data.EnhancedRemoval?1:0;
+        Choice("Quality").SelectionChanged+=delegate{
+            var quality=Choice("Quality").SelectedIndex;
+            if(Song!=null||quality<0)return;
+            Preferences.Data.EnhancedRemoval=quality==1;
+            if(!Preferences.Save())Say("Could not save vocal removal preferences for next time.");
+        };
         Options("VideoMode","Both versions|Instrumental only|With vocals only");
         Choice("VideoMode").SelectedIndex=Math.Max(0,Math.Min(2,Preferences.Data.ExportMode));
         Choice("VideoMode").SelectionChanged+=delegate{
@@ -119,6 +126,8 @@ namespace VoiceRoom {
         Bind("Paste",()=>Paste(TrackLink.Parse(Clipboard.GetText())));
         Bind("Fetch",()=>{if(active!=null)Finish(null);else Begin(TrackLink.Parse(address.Text),true);});
         Bind("EnableDirect",Direct);
+        Bind("HelpImport",()=>ImportDetails(true));
+        Bind("HideImport",()=>ImportDetails(false));
         Bind("Home",()=>converter.Home());
         Bind("Copy",()=>{Clipboard.SetText(active.Source);LinkNote("Link copied. Paste it in the converter if needed.");});
         Bind("Outside",External);
@@ -137,6 +146,7 @@ namespace VoiceRoom {
         owner.Activated+=delegate{Activate();};
         motion.Tick+=delegate{MoveGlow();};timer.Tick+=delegate{
             if(playing&&Player.Status("mode")!="playing")Stop();
+            if(active!=null&&active.Site!="YouTube"&&waiting.Elapsed.TotalSeconds>=12)Show("HelpImport",true);
             if(outside!=null&&++ticks%3==0&&View.IsVisible&&owner.IsActive)CheckExternal();
             Detect();
         };
@@ -187,11 +197,25 @@ namespace VoiceRoom {
     }
     // Only an explicit import may set up the verified helpers for the first time.
     internal static bool ImportNow(bool manual,bool configured){return manual||configured;}
+    readonly Stopwatch waiting=new Stopwatch();
+    bool detailsShown;
+    void ImportDetails(bool show){
+        detailsShown=show;
+        Get<Grid>("ImportDetails").Visibility=show?Visibility.Visible:Visibility.Hidden;
+        Show("DirectPane",!show);
+        if(active!=null)LinkNote(show?Label("BrowserMessage").Text:"Cancel to keep your previous song.");
+    }
+    void Loading(bool running){
+        var bar=Get<ProgressBar>("ImportBar");
+        bar.IsIndeterminate=running;
+        bar.Visibility=running?Visibility.Visible:Visibility.Collapsed;
+    }
     void Begin(TrackLink t,bool manual){
         if(syncing||Busy||active!=null||disposed||!history.Accept(t,manual))return;
         Stop();active=t;address.Text=t.Source;
         State();
-        Show("DirectPane",t.Site=="YouTube");
+        waiting.Restart();Show("HelpImport",false);Show("EnableDirect",false);
+        ImportDetails(false);Loading(false);
         if(t.Site=="YouTube"){
             foreach(string name in new[]{"Home","Outside","BrowserMessage","BrowserSlot"})Show(name,false);
             Label("Domain").Text="YouTube";
@@ -222,17 +246,18 @@ namespace VoiceRoom {
         if(disposed||direct!=null||active==null||active.Site!="YouTube")return;
         var link=active;var cts=new CancellationTokenSource();direct=cts;
         cts.CancelAfter(TimeSpan.FromMinutes(15));
-        Show("EnableDirect",false);
-        Label("DirectTitle").Text="Importing YouTube audio";
-        Label("DirectInfo").Text="Preparing the download...";
+        Show("EnableDirect",false);Loading(true);
+        Label("DirectTitle").Text="Preparing your MP3";
+        Label("DirectInfo").Text="YouTube · Getting audio…";
         try{
             var file=await Task.Run(()=>Singlight.YouTube.Run(link,cts.Token,message=>owner.Dispatcher.BeginInvoke((Action)(()=>{
-                if(!disposed&&direct==cts)Label("DirectInfo").Text=message;
+                if(!disposed&&direct==cts&&message.IndexOf("converting",StringComparison.OrdinalIgnoreCase)>=0)
+                    Label("DirectInfo").Text="YouTube · Converting to MP3…";
             }))));
             if(!disposed&&direct==cts){direct=null;Finish(file);if(path==file)videoSheet=link.LyricsText;}
         }catch(Exception e){
             if(disposed||direct!=cts)return;
-            direct=null;Label("DirectTitle").Text="YouTube import paused";
+            direct=null;Loading(false);Label("DirectTitle").Text="YouTube import paused";
             Label("DirectInfo").Text=cts.IsCancellationRequested?"The download timed out. Retry or choose a local MP3.":e.Message;
             Show("EnableDirect",true);Btn("EnableDirect").Content="Retry import";
             LinkNote("Retry this video or choose Cancel to go back. Your previous song is unchanged.");
@@ -242,19 +267,27 @@ namespace VoiceRoom {
         foreach(string name in new[]{"Home","Outside","BrowserMessage","BrowserSlot"})Show(name,true);
         Label("Domain").Text=new Uri(t.Launch).Host;
         Label("BrowserMessage").Text="Opening "+t.Site+"...";
-        LinkNote("Opening "+t.Site+". Cancel to return to your settings.");
+        Label("DirectTitle").Text="Preparing your MP3";
+        Label("DirectInfo").Text="Spotify · Getting audio…";
+        Loading(true);LinkNote("Cancel to keep your previous song.");
 #if PREVIEW
         if(simulated)return;
 #endif
         try{
-            converter=new Singlight.Converter(t,Get<ContentControl>("BrowserSlot"),LinkNote,
-                text=>{Label("BrowserMessage").Text=text;LinkNote(text);},
-                Finish,host=>Label("Domain").Text=host);
+            Action<string> update=message=>{
+                if(disposed||active!=t)return;
+                Label("BrowserMessage").Text=message;
+                if(detailsShown)LinkNote(message);
+                if(System.Text.RegularExpressions.Regex.IsMatch(message??"",@"(?i)manual|click|captcha|try again|failed|blocked|could not|requires|timed out"))
+                    Show("HelpImport",true);
+            };
+            var current=converter=new Singlight.Converter(t,Get<ContentControl>("BrowserSlot"),update,
+                update,file=>{if(!disposed&&active==t)Finish(file);},host=>{if(active==t)Label("Domain").Text=host;});
 #if PREVIEW
             converter.LocalFixture=fixture;
 #endif
-            await converter.Open();
-        }catch(Exception ex){Finish(null);Say(ex.Message);}
+            await current.Open();
+        }catch(Exception ex){if(!disposed&&active==t){Finish(null);Say(ex.Message);}}
     }
     void Launch(string file){Process.Start(new ProcessStartInfo(file){UseShellExecute=true});}
     void External(){
@@ -279,7 +312,8 @@ namespace VoiceRoom {
         if(valid)Finish(file);else LinkNote("That file failed the MP3 check. Choose another MP3.");
     }
     void Finish(string file){
-        StopDirect();
+        waiting.Reset();Loading(false);ImportDetails(false);
+        StopDirect();active=null;
         if(converter!=null)converter.Dispose();
         converter=null;active=null;outside=null;externalFile=null;
         Btn("Outside").Content="Use default browser";
@@ -338,7 +372,7 @@ namespace VoiceRoom {
     }
     void State(){
         bool has=Song!=null,web=active!=null,idle=!web&&!Busy;
-        Show("SyncPanel",syncing);Show("Options",!web&&!syncing);Show("Sync",has&&Song.Lines.Count>0);Show("WebPane",web);
+        Show("SyncPanel",syncing);Show("Options",!web&&!syncing);Show("Sync",has&&Song.Lines.Count>0);Show("WebPane",web);Show("MakerFooter",!web);
         openProject.IsEnabled=address.IsEnabled=Btn("Paste").IsEnabled=idle&&!syncing;
         Get<Viewbox>("Options").IsEnabled=!Busy;
         Btn("Change").IsEnabled=idle&&!has;
@@ -397,7 +431,6 @@ namespace VoiceRoom {
             if(!info.Exists||(!project&&!info.Extension.Equals(".mp3",StringComparison.OrdinalIgnoreCase)))throw new IOException("Choose an MP3 file or Song.singlight.");
             var song=project?Project.Open(full):null;
             Singlight.Lyrics.ReviewLegacy(song);
-            bool resetMode=Song!=null&&song==null;
             Stop();videoSheet=null;Song=song;lrc=null;reviewPending=false;stale=false;
             sequence=GetClipboardSequenceNumber();
             if(project){
@@ -412,7 +445,7 @@ namespace VoiceRoom {
             }else{
                 Choice("VideoMode").SelectedIndex=Math.Max(0,Math.Min(2,Preferences.Data.ExportMode));
                 Choice("VideoKey").SelectedIndex=6;
-                if(resetMode)Choice("Quality").SelectedIndex=0;
+                Choice("Quality").SelectedIndex=Preferences.Data.EnhancedRemoval?1:0;
                 path=full;Cover(null);
                 Label("SongTitle").Text=Path.GetFileNameWithoutExtension(path);
                 Label("Details").Text="MP3   ·   "+(info.Length/1048576.0).ToString("0.0")+" MB";
@@ -584,12 +617,15 @@ namespace VoiceRoom {
         if(active!=null)throw new Exception("Unstable clipboard accepted");
         ReadOnce(12,()=>"https://youtu.be/ghijklmnopq",()=>12);
         if(active==null||active.Site!="YouTube"||!Get<StackPanel>("DirectPane").IsVisible||Get<ContentControl>("BrowserSlot").IsVisible)throw new Exception("Direct import routing");
-        CheckUI.Shot(owner,"youtube.png");Finish(null);
+        Finish(null);
         address.Text="";ReadOnce(121,()=>"https://music.youtube.com/watch?v=ghijklmnopq",()=>121);
         if(active!=null)throw new Exception("Duplicate YouTube link");
         ReadOnce(13,()=>"spotify:track:4uLU6hMCjMI75M1A2tKUQE",()=>13);
         if(active==null||Label("Domain").Text!="spotisaver.net"||!Get<Grid>("WebPane").IsVisible||address.Text!=active.Source||Btn("Paste").IsEnabled)throw new Exception("Spotify import failed");
-        CheckUI.Shot(owner,"downloading.png");Finish(null);
+        if(Get<ContentControl>("BrowserSlot").IsVisible||!Get<ProgressBar>("ImportBar").IsIndeterminate||!Get<StackPanel>("DirectPane").IsVisible)throw new Exception("Import UI");
+        ImportDetails(true);if(!Get<ContentControl>("BrowserSlot").IsVisible)throw new Exception("Import fallback");
+        ImportDetails(false);Finish(null);
+        if(Get<ProgressBar>("ImportBar").IsIndeterminate)throw new Exception("Cancelled import animation");
         ReadOnce(14,()=>"https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQE?si=abc",()=>14);
         if(active!=null)throw new Exception("Duplicate launched");
         ReadOnce(15,()=>"spotify:track:4uLU6hMCjMI75M1A2tKUQD",()=>15);
