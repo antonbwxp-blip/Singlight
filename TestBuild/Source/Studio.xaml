@@ -150,7 +150,7 @@
        </Expander>
        <StackPanel x:Name="KeyPanel" Visibility="Collapsed" Margin="0,2,0,14">
         <Grid>
-         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="102"/></Grid.ColumnDefinitions>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="116"/></Grid.ColumnDefinitions>
          <TextBlock FontWeight="SemiBold" Text="Singing key" FontSize="15"/>
          <ComboBox Grid.Column="1" x:Name="BackingKey" Height="34" AutomationProperties.Name="Backing key" ToolTip="Semitones from the original. This changes the backing and pitch guide. Your take stays in its recorded key."/>
         </Grid>

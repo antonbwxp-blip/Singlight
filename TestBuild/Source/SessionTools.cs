@@ -36,7 +36,7 @@ namespace VoiceRoom {
         for(int j=-2;j<=2;j++)for(int k=-6;k<=6;k++){
             double diff=12*j+k;
             double cost=2*Math.Pow(Math.Max(0,low-a-diff),2)+2.7*Math.Pow(Math.Max(0,b+diff-high),2)+
-                        .55*Math.Pow(mid+diff-p.Center,2)+.12*k*k+.06*Math.Abs(j);
+                        .55*Math.Pow(mid+diff-p.Center,2)+.04*k*k+.06*Math.Abs(j);
             if(cost<best){choice=k;best=cost;}
         }
         return choice;
