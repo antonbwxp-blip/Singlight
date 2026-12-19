@@ -13,6 +13,21 @@ namespace VoiceRoom {
     internal async Task ExerciseSession(Project p,Project other){
         File.Copy(Path.Combine(Environment.CurrentDirectory,"Fixtures","input.mp3"),"check.mp3",true);
         pages.SelectedIndex=0;
+        var sounds=(ComboBox)maker.View.FindName("Chime");
+        var listen=(Button)maker.View.FindName("HearTone");
+        var original=maker.CompletedSound;
+        int calls=0;
+        maker.CompletedSound=()=>calls++;
+        if(sounds.SelectedIndex!=0||!listen.IsEnabled)throw new Exception("Default piano");
+        for(int style=0;style<3;style++){
+            sounds.SelectedIndex=style;
+            listen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(calls!=style+1||Preferences.Load().CompletionStyle!=style)throw new Exception("Sound preview");
+        }
+        sounds.SelectedIndex=3;
+        if(listen.IsEnabled||!Preferences.Load().MuteCompletion)throw new Exception("Silent mode");
+        sounds.SelectedIndex=0;maker.CompletedSound=original;
+        Console.WriteLine("PASS ready sound previews, remembered choice and silent mode");
         var quality=(ComboBox)maker.View.FindName("Quality");
         quality.SelectedIndex=1;
         if(!Preferences.Load().EnhancedRemoval)throw new Exception("Enhanced not saved");

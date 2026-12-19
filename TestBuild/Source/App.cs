@@ -17,7 +17,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("2.20.13.0")]
+[assembly:AssemblyVersion("2.20.14.0")]
 namespace VoiceRoom {
  internal partial class Studio {
     public Window Win;
@@ -1006,8 +1006,8 @@ namespace VoiceRoom {
  }
  internal static class FinishTone {
     static System.Media.SoundPlayer player;
-    internal static byte[] Wave(){
-        const int rate=44100,count=rate*4/5;
+    internal static byte[] Wave(int style){
+        const int rate=44100,count=rate*6/5;
         using(var stream=new MemoryStream())using(var writer=new BinaryWriter(stream)){
             writer.Write(0x46464952);writer.Write(36+count*2);writer.Write(0x45564157);
             writer.Write(0x20746d66);writer.Write(16);writer.Write((short)1);writer.Write((short)1);
@@ -1015,20 +1015,32 @@ namespace VoiceRoom {
             writer.Write(0x61746164);writer.Write(count*2);
             for(int n=0;n<count;n++){
                 double t=n/(double)rate;
-                double x=Bell(t,523.251)+.85*Bell(t-.132,783.991)+.28*Bell(t-.132,987.767);
-                writer.Write((short)(4900*x*Math.Min(1,(count-1-n)/3600.0)));
+                double x;
+                if(style==1)x=Note(t,392,1)+.89*Note(t-.135,523.251,1)+.77*Note(t-.27,659.255,1);
+                else if(style==2)x=.65*Note(t,293.665,2)+.58*Note(t-.045,440,2)+.58*Note(t-.105,554.365,2)+.5*Note(t-.18,659.255,2);
+                else x=.82*Note(t,261.626,0)+.69*Note(t-.066,329.628,0)+.72*Note(t-.137,392,0)+.52*Note(t-.222,523.251,0);
+                double tail=Math.Min(1,(count-1-n)/(rate*.22));
+                writer.Write((short)(4200*x*tail*tail*(3-2*tail)));
             }
             return stream.ToArray();
         }
     }
-    static double Bell(double t,double f){
+    static double Note(double t,double hz,int style){
         if(t<=0)return 0;
-        double phase=2*Math.PI*f*t;
-        return (1-Math.Exp(-215*t))*Math.Exp(-6*t)*(Math.Sin(phase)+.11*Math.Sin(2*phase)*Math.Exp(-9*t));
+        double phase=2*Math.PI*hz*t;
+        double attack=style==1?.009:style==2?.085:.022;
+        double env=.5-.5*Math.Cos(Math.PI*Math.Min(1,t/attack));
+        if(style==1)return env*Math.Exp(-6.7*t)*(Math.Sin(phase)+.12*Math.Sin(3.98*phase)*Math.Exp(-22*t));
+        if(style==2)return env*Math.Exp(-2.7*t)*(.6*Math.Sin(phase)+.4*Math.Sin(phase*1.003));
+        return env*Math.Exp(-3.25*t)*(.75*Math.Sin(phase)+.25*Math.Sin(phase*1.002)
+            +.21*Math.Sin(2.001*phase)*Math.Exp(-3*t)+.07*Math.Sin(3.004*phase)*Math.Exp(-8*t));
     }
     internal static void Play(){
+        if(Preferences.Data.MuteCompletion)return;
         try{
-            if(player==null){player=new System.Media.SoundPlayer(new MemoryStream(Wave(),false));player.Load();}
+            Stop();
+            player=new System.Media.SoundPlayer(new MemoryStream(Wave(Preferences.Data.CompletionStyle),false));
+            player.Load();
             player.Play();
         }catch(Exception){Stop();}
     }
@@ -1040,7 +1052,7 @@ namespace VoiceRoom {
  internal static class Program {
     [STAThread] public static void Main(string[] args){
         if(args.Length==1&&args[0]=="--verify-build"){
-            try{StartupCheck.Run();File.WriteAllText("Check.log","PASS Singlight Studio 2.20.13 build checks");}
+            try{StartupCheck.Run();File.WriteAllText("Check.log","PASS Singlight Studio 2.20.14 build checks");}
             catch(Exception ex){File.WriteAllText("Check.log",ex.ToString());Environment.ExitCode=1;}
             return;
         }

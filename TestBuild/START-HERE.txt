@@ -1,4 +1,4 @@
-SINGLIGHT STUDIO 2.20.13 TEST   |   WINDOWS x64
+SINGLIGHT STUDIO 2.20.14 TEST   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
 If you downloaded the Start EXE, open it to unpack and launch the app.
@@ -125,8 +125,9 @@ back to your previous song. If Spotify import stalls, Show import details
 lets you finish a step manually. Standard or Enhanced (slower) is saved
 on this PC. Opening a project does not change your default.
 
-* Completion sound plays once after a successful render. Uncheck it in
-  Make Karaoke Video for silent conversions. This preference is remembered.
+* Choose Warm piano, Soft marimba, Sunrise or Off under Ready sound in
+  Make Karaoke Video. Press the play button beside it to listen. Singlight
+  remembers your choice and plays it once after a successful export.
 
 * To try Ninth Key's Dark Time Sunshine again, open a copy of the old
   Song.singlight file and choose Retry lyrics. The new matcher checks the

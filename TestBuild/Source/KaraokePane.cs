@@ -265,9 +265,20 @@ namespace VoiceRoom {
         destination=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"Singlight");
         if(Directory.Exists(Preferences.Data.Destination))destination=Preferences.Data.Destination;
         Options("Language","English|Detect language|Hebrew|Spanish|French|German|Italian|Portuguese|Russian|Arabic|Japanese|Korean|Chinese|Hindi|Ukrainian|Dutch|Polish|Turkish");
-        var chime=Get<CheckBox>("Chime");
-        chime.IsChecked=!Preferences.Data.MuteCompletion;
-        chime.Click+=delegate{Preferences.Data.MuteCompletion=!Yes("Chime");Preferences.Save();};
+        Options("Chime","Warm piano|Soft marimba|Sunrise|Off");
+        var chime=Choice("Chime");
+        chime.SelectedIndex=Preferences.Data.MuteCompletion?3:Math.Max(0,Math.Min(2,Preferences.Data.CompletionStyle));
+        Btn("HearTone").IsEnabled=chime.SelectedIndex!=3;
+        chime.SelectionChanged+=delegate{
+            int value=chime.SelectedIndex;
+            if(value<0)return;
+            FinishTone.Stop();
+            Preferences.Data.MuteCompletion=value==3;
+            if(value<3)Preferences.Data.CompletionStyle=value;
+            Btn("HearTone").IsEnabled=value!=3;
+            Preferences.Save();
+        };
+        Bind("HearTone",()=>{if(!Busy&&!syncing&&!playing&&CompletedSound!=null)CompletedSound();});
         Options("Quality","Standard|Enhanced (slower)");
         Choice("Quality").SelectedIndex=Preferences.Data.EnhancedRemoval?1:0;
         Choice("Quality").SelectionChanged+=delegate{
@@ -850,7 +861,7 @@ namespace VoiceRoom {
         if(review||offerPreview){if(View.IsVisible&&owner.IsActive)PreviewSong();else reviewPending=true;return;}
         // Only a completed render reaches this point. State() has checked the
         // actual output paths (including numbered copies) and recorder limit.
-        if(Yes("Chime")&&CompletedSound!=null)CompletedSound();
+        if(!Preferences.Data.MuteCompletion&&CompletedSound!=null)CompletedSound();
         if(CanSend&&Song==job.Song)await send(Song,true);
     }
     public void Dispose(){

@@ -90,8 +90,12 @@
      <CheckBox Grid.Row="5" x:Name="Web" IsChecked="True" ToolTip="Compare artist and title with lyric catalogs. Audio stays on this computer.">Check lyrics online</CheckBox>
      <CheckBox Grid.Row="6" x:Name="Duet" IsChecked="True">Detect duet voices and color their lines</CheckBox>
      <Grid Grid.Row="7">
-      <CheckBox x:Name="Review" HorizontalAlignment="Left">Preview song before rendering</CheckBox>
-      <CheckBox x:Name="Chime" HorizontalAlignment="Right" IsChecked="True" ToolTip="Play a soft sound once when the video is ready">Completion sound</CheckBox>
+      <CheckBox x:Name="Review" HorizontalAlignment="Left">Preview before rendering</CheckBox>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+       <TextBlock Text="Ready sound" FontSize="13" VerticalAlignment="Center" Margin="0,0,9,0"/>
+       <ComboBox x:Name="Chime" Width="144" Height="34" FontSize="13" Padding="8,0" ToolTip="Once all videos are ready" AutomationProperties.Name="Completion sound"/>
+       <Button x:Name="HearTone" Width="38" Height="34" Margin="6,0,0,0" FontSize="13" Padding="0" ToolTip="Preview the completion sound" AutomationProperties.Name="Preview completion sound">▶</Button>
+      </StackPanel>
      </Grid>
      <TextBlock Grid.Row="5" Grid.RowSpan="2" x:Name="Summary" TextWrapping="Wrap" Visibility="Collapsed" Foreground="#CDD0E6"/>
     </Grid>

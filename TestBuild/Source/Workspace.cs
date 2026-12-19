@@ -54,7 +54,7 @@ namespace VoiceRoom {
  }
  internal sealed class Preferences {
     public string Destination,AudioFolder;
-    public int AudioFormat=1,TimelineHeight=200,ExportMode;
+    public int AudioFormat=1,TimelineHeight=200,ExportMode,CompletionStyle;
     public string[] RecentVideos=new string[0];
     public bool HideRecents,RecentsInitialized,MuteCompletion,EnhancedRemoval;
     public Snapshot Last;

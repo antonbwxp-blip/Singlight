@@ -12,9 +12,14 @@ namespace VoiceRoom {
     static void Check(bool pass,string name){if(!pass)throw new InvalidDataException("Check failed: "+name);}
     internal static void Run(){
         var asm=Assembly.GetExecutingAssembly();
-        var tone=FinishTone.Wave();
-        Check(tone.Length==70604&&BitConverter.ToInt16(tone,44)==0&&BitConverter.ToInt16(tone,tone.Length-2)==0&&tone.Skip(44).Any(v=>v!=0),"completion sound");
-        using(var player=new System.Media.SoundPlayer(new MemoryStream(tone)))player.Load();
+        byte[] previousTone=null;
+        for(int style=0;style<3;style++){
+            var tone=FinishTone.Wave(style);
+            Check(tone.Length==105884&&BitConverter.ToInt16(tone,44)==0&&BitConverter.ToInt16(tone,tone.Length-2)==0&&
+                tone.Skip(44).Any(v=>v!=0)&&(previousTone==null||!tone.SequenceEqual(previousTone)),"completion sound");
+            using(var player=new System.Media.SoundPlayer(new MemoryStream(tone)))player.Load();
+            previousTone=tone;
+        }
         Singlight.Lyrics.VerifyArtist();
         Check(KaraokePane.ImportNow(true,false)&&KaraokePane.ImportNow(false,true)&&!KaraokePane.ImportNow(false,false),"authorized imports");
         var recent=SongKey.Remember(new[]{"C","B","A"},"b");
