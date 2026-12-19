@@ -1,0 +1,59 @@
+name: Publish Singlight
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Successful Windows run number from the URL (blank for newest successful build)
+        required: false
+        type: string
+      notes:
+        description: What's new in this release
+        required: true
+        type: string
+      publish:
+        description: Publish as latest and update website
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish.yml', '.github/publish.py']
+concurrency:
+  group: singlight-publish
+  cancel-in-progress: false
+permissions: {}
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: check
+        run: python3 .github/publish.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_ID: ${{ inputs.run }}
+          NOTES: ${{ inputs.notes }}
+  release:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      actions: read
+      pages: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 .github/publish.py --publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_ID: ${{ needs.check.outputs.run }}
+          NOTES: ${{ inputs.notes }}

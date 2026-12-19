@@ -1,0 +1,111 @@
+"""Promote a tested Windows artifact without running code from the build."""
+import  hashlib, html, json, os, re, subprocess, sys, zipfile
+from pathlib import Path
+
+repo = os.environ['GITHUB_REPOSITORY']
+root = 'repos/' + repo + '/'
+publish = sys.argv[1:] == ['--publish']
+branch = 'testing/studio-2.20'
+notes = os.getenv('NOTES', '').strip()
+def check(ok, message):
+    if not ok:
+        raise SystemExit(message)
+
+def gh(*args):
+    return subprocess.check_output(['gh', *args]).decode()
+
+def api(path):
+    return json.loads(gh('api', root + path))
+
+def digest(file):
+    with open(file, 'rb') as stream:
+        return 'sha256:' + hashlib.file_digest(stream, 'sha256').hexdigest()
+
+rid = os.getenv('BUILD_ID')
+if not os.getenv('BUILD_ID'):
+    rid = str(next(x['id'] for x in api('actions/runs?status=success&branch=testing%2Fstudio-2.20&per_page=100')['workflow_runs'] if x['path']=='.github/workflows/studio-test.yml'))
+check(rid.isdecimal(), 'Use the numeric Actions run ID')
+run = api('actions/runs/' + rid)
+check(run['path']=='.github/workflows/studio-test.yml' and run['event']=='push' and
+      run['head_repository']['full_name']==repo and run['head_branch']==branch and
+      run['conclusion']=='success', 'Expected a successful Singlight Windows build')
+sha = run['head_sha']
+assets = api('actions/runs/'+rid+'/artifacts')['artifacts']
+pattern = r'Singlight-Studio-(\d+\.\d+\.\d+)-Windows-x64-Test'
+asset, = [a for a in assets if re.fullmatch(pattern,a['name']) and not a['expired']]
+version = re.fullmatch(pattern,asset['name'])[1]
+tag = 'v'+version
+prefix = 'Singlight-Studio-'+version
+binary = Path(prefix+'-Windows-x64.zip')
+source = Path(prefix+'-Source.zip')
+with binary.open('wb') as out:
+    subprocess.run(['gh','api',root+'actions/artifacts/'+str(asset['id'])+'/zip'],stdout=out,check=True)
+check(digest(binary)==asset['digest'], 'Artifact digest mismatch')
+with zipfile.ZipFile(binary) as z, zipfile.ZipFile(source,'w',zipfile.ZIP_DEFLATED,compresslevel=6) as src:
+    check(z.testzip() is None, 'Invalid ZIP')
+    names = z.namelist()
+    check(len(set(n.lower() for n in names))==len(names), 'Duplicate path')
+    for n in names:
+        check(re.fullmatch(r'SinglightStudio/[a-zA-Z0-9._/ -]+',n) and '..' not in n, 'Unexpected file path')
+        if n.startswith(('SinglightStudio/Source/','SinglightStudio/licenses/')) or n in ('SinglightStudio/LICENSE.txt','SinglightStudio/START-HERE.txt'):
+            src.writestr(zipfile.ZipInfo(n,(2020,1,1,0,0,0)),z.read(n),compress_type=zipfile.ZIP_DEFLATED)
+    for item in ('SinglightStudio.exe','engine/Separate.exe','engine/lyrics.bin','engine/ffmpeg.exe','engine/instrumental.onnx','Source/Studio.rsp','Source/Build.ps1','Singlight-Test.cer'):
+        check(z.getinfo('SinglightStudio/'+item).file_size>0,item)
+    guide = z.read('SinglightStudio/START-HERE.txt').decode('utf-8-sig')
+    check(version+' TEST' in guide.splitlines()[0] and 'AssemblyVersion("'+version+'.0")' in z.read('SinglightStudio/Source/App.cs').decode('utf-8-sig'), 'Version mismatch')
+
+page = Path('index.html').read_text()
+old = re.search(r'"softwareVersion":"(\d+\.\d+\.\d+)"',page)[1]
+check(tuple(map(int,version.split('.'))) >= tuple(map(int,old.split('.'))), 'Refusing a downgrade')
+page = page.replace(old,version)
+page = re.sub(r'Windows x64 · [\d.]+ MiB',f'Windows x64 · {binary.stat().st_size/1048576:.1f} MiB',page)
+if notes:
+    start = page.index('<section class="section" id="whats-new">')
+    end = page.index('</section>',start)
+    page = page[:start]+f'<section class="section" id="whats-new"><div class="kicker">New in {version}</div><h2>What’s new</h2><p class="lead">{html.escape(notes)}</p>'+page[end:]
+guide = guide.replace(version+' TEST',version,1)
+guide = guide.replace('\n\n','\n\nSelf-signed Windows build. Windows may show an unknown publisher warning. The ZIP retains TEST labels.\n\n',1)
+guide = re.sub(r'If you downloaded the Start EXE.*?For the ZIP, extract','Extract',guide,flags=re.S)
+for file in (binary,source):
+    check(f'/releases/download/{tag}/{file}' in page,'Missing download link')
+    print(file,digest(file))
+check('unknown publisher' in page and 'Self-signed' in page, 'Missing signing notice')
+with open(os.environ['GITHUB_OUTPUT'],'a') as output:
+    print('run='+rid,file=output)
+if not publish:
+    print('Dry run passed for',tag,sha)
+    sys.exit(0)
+check(notes and len(notes)<=1200 and os.environ['GITHUB_EVENT_NAME']=='workflow_dispatch', 'Enter a short release note')
+check(api('branches/main')['commit']['sha']==os.environ['GITHUB_SHA'], 'Site changed. Rerun from main.')
+existing = next((r for r in api('releases?per_page=100') if r['tag_name']==tag),None)
+if not existing:
+    check(tuple(map(int,version.split('.'))) > tuple(map(int,api('releases/latest')['tag_name'].lstrip('v').split('.'))), 'Refusing to replace a newer release')
+    body = f'{notes}\n\nDownload **{binary}**, choose **Extract All**, then open SinglightStudio.exe. Keep the engine and DLLs together.\n\n**Signing notice** · Self-signed build with TEST labels. Windows may show an unknown publisher warning. No certificate installation is required.\n\nDelete project permanently removes the dedicated project folder and all its contents.\n\nWindows SHA-256\n\n'+asset['digest'][7:]
+    gh('release','create',tag,'--target',sha,'--draft','--title','Singlight Studio '+version,'--notes',body)
+    existing = next(r for r in api('releases?per_page=100') if r['tag_name']==tag)
+if existing['draft']:
+    check(tuple(map(int,version.split('.'))) > tuple(map(int,api('releases/latest')['tag_name'].lstrip('v').split('.'))), 'Newer release already exists')
+    check(existing['target_commitish']==sha,'Different draft target')
+    for file in (binary,source):
+        if not any(a['name']==file.name for a in existing['assets']):
+            gh('release','upload',tag,str(file))
+    uploaded = api('releases/'+str(existing['id']))['assets']
+    check({a['name']:a['digest'] for a in uploaded}=={f.name:digest(f) for f in (binary,source)},'Draft assets mismatch')
+    gh('release','edit',tag,'--draft=false','--latest')
+latest = api('releases/latest')
+check(latest['tag_name']==tag and api('commits/'+tag)['sha']==sha, 'Latest release mismatch')
+for f in (binary,source):
+    item, = [a for a in latest['assets'] if a['name']==f.name]
+    check(item['digest']==digest(f),'Release checksum mismatch')
+    subprocess.run(['curl','-fsSL','--retry','4','--retry-all-errors','-o','public.zip',item['browser_download_url']],check=True)
+    check(digest('public.zip')==digest(f),'Public download mismatch')
+base = os.environ['GITHUB_SHA']
+tree = api('git/commits/'+base)['tree']['sha']
+def post(path,data):
+    return json.loads(subprocess.check_output(['gh','api',root+path,'--input','-'],input=json.dumps(data).encode()))
+entries = [dict(path=name,mode='100644',type='blob',content=body) for name,body in [('index.html',page),('studio-guide.txt',guide)]]
+new = post('git/trees',dict(base_tree=tree,tree=entries))['sha']
+if new!=tree:
+    commit = post('git/commits',dict(message='Publish Singlight '+version,parents=[base],tree=new))['sha']
+    gh('api','-X','PATCH',root+'git/refs/heads/main','-f','sha='+commit,'-F','force=false')
+gh('api','-X','POST',root+'pages/builds')
