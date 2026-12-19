@@ -28,10 +28,12 @@ jobs:
           if ($LASTEXITCODE) { throw 'Compiler failed' }
           Pop-Location
           Push-Location $app
+          if (Test-Path "Singlight-2.19.cer") {Remove-Item -LiteralPath "Singlight-2.19.cer"}
           $p=Start-Process -FilePath .\SinglightStudio.exe -ArgumentList '--verify-build' -PassThru -Wait
           if (Test-Path 'Check.log') { Get-Content 'Check.log' }
           if ($p.ExitCode -ne 0 -or !(Test-Path 'Check.log') -or !(Select-String -Quiet -SimpleMatch 'PASS' 'Check.log')) {throw 'Desktop or audio test failed'}
           Remove-Item -LiteralPath 'Check.log'
+          if (([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path SinglightStudio.exe))).Version.ToString() -ne '2.20.0.0') {throw 'Wrong app version'}
           Pop-Location
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

@@ -44,6 +44,16 @@ namespace VoiceRoom {
             music[j*2]=music[j*2+1]=(float)(.09*Math.Sin(j*2*Math.PI*150/rate));
         }
         var unchanged=(float[])raw.Clone();
+        var damaged=(float[])raw.Clone();
+        Array.Clear(damaged,rate,108);
+        Check(VoiceRepair.RepairDropouts(damaged,1)==1&&Math.Abs(damaged[rate+47]-raw[rate+47])<.024,"periodic dropout repair");
+        var silence=new float[2*rate];
+        Check(VoiceRepair.RepairDropouts(silence,1)==0&&silence.All(v=>v==0),"leave silence alone");
+        var alignment=new float[2*rate];
+        Array.Copy(raw,0,alignment,30*480,60*480);
+        var timing=new byte[100];for(int i=19;i<=42;i++)timing[i]=100;
+        VoiceRepair.AlignPhrases(alignment,timing,0,1);
+        Check(Array.FindIndex(alignment,v=>Math.Abs(v)>.01)>33*480,"phrase entry correction");
         var cfg=new Settings{Trim=false,Tune=0,Reduction=0};
         cfg.Fx.Wet=0;
         var dry=Master.Render(raw,music,cfg,i=>{});
@@ -59,6 +69,11 @@ namespace VoiceRoom {
             double x=j/2<raw.Length?raw[j/2]:0;
             Check(Math.Abs(half.Vocal[j]-(wet.Vocal[j]+x)*.5)<.00001,"global blend");
         }
+        var rebuild=cfg.Copy();rebuild.Fx.Wet=100;rebuild.Fx.Rebuild=78;
+        var fixedTake=Master.Render(raw,music,rebuild,i=>{});
+        Check(raw.SequenceEqual(unchanged)&&fixedTake.Vocal.All(v=>!float.IsNaN(v)&&!float.IsInfinity(v))&&!fixedTake.Vocal.SequenceEqual(wet.Vocal),"reconstruction and source");
+        rebuild.Bypass=true;
+        Check(Master.Render(raw,music,rebuild,i=>{}).Vocal.SequenceEqual(raw),"bypass reconstruction");
         var feed=new LiveFeed(raw,music,wet,true,rate);
         var buffer=new byte[1920];
         var page=feed.Process(rate,cfg,wet);

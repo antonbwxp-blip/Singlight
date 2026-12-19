@@ -139,6 +139,7 @@ namespace VoiceRoom {
         var rows=Get<StackPanel>("RackRows");
         ControlRow(rows,"Dry / Wet","Wet",0,100,"%","All vocal effects together. 0% is your dry voice. 100% is the full effect chain. Backing level stays independent.");
         ControlRow(rows,"AI Voice Fixer","Fix",0,100,"%","Neural cleanup, pitch and dynamics. With a melody guide, checks consistent timing drift when manual timing is zero.");
+        ControlRow(rows,"AI Reconstruct","Rebuild",0,100,"%","AI Vocal Reconstruction. Repair brief dropouts, even out held notes and align phrase entries to the song guide. Start near 25%. Use Original to compare.");
         ControlRow(rows,"Vocal Blend","Blend",0,100,"%","Adapts vocal level, low frequencies and ambience to the backing music in the mix.");
         InitCoach(rows);
         var smart=Group("Microphone & EQ",false);

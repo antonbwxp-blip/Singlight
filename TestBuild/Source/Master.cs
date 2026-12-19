@@ -1,0 +1,276 @@
+using System;
+using System.IO;
+
+namespace VoiceRoom {
+ internal class Settings {
+    public bool Trim=true,TrimMusic;
+    public int CutIn=-1,CutOut=-1;
+    public bool Bypass;
+    public int Tune=60;
+    public Performance Study;
+    public SingerProfile Personal;
+    public byte[] SongGuide;
+    public byte[] Guide;
+    public int GuideOffset;
+    public Effects Fx=Effects.Preset(0);
+    public Settings Copy(){var s=(Settings)MemberwiseClone();s.Fx=Fx.Copy();return s;}
+    public int Voice=100;
+    public int Reduction=68,Music=65,Delay=0;
+ }
+ internal class Result {
+    public int From,To,MixFrom,Shift,VocalChannels=1,DetectedFrom,DetectedTo;
+    public double Peak;
+    public bool Quiet;
+    public byte[] ReferenceGuide;
+    public TakeAnalysis Analysis;
+    public Performance Study;
+    public double MatchDry=1,MatchWet=1;
+    public double InputGain=1,OutputGain=1,MusicGain=1;
+    public int GuideNudge;
+    public TakeAnalysis Profile;
+    public VoiceMask.Profile NoiseProfile=new VoiceMask.Profile();
+    public float[] Vocal,Mix;
+ }
+ internal static class Master {
+    const int R=Audio.Rate,B=480;
+    static double Limit(double a,double min,double max){return Math.Min(max,Math.Max(min,a));}
+    static double[] Levels(float[] v,int step){
+        var rms=new double[(v.Length+step-1)/step];for(int j=0;j<rms.Length;j++){
+            double sum=0;int end=Math.Min(v.Length,(j+1)*step);
+            for(int i=j*step;i<end;i++)sum+=v[i]*v[i];
+            rms[j]=Math.Sqrt(sum/step);
+        }
+        return rms;
+    }
+    internal static double RefLevel(float[] v){
+        var levels=Levels(v,2400);Array.Sort(levels);int above=Array.BinarySearch(levels,levels[levels.Length-1]*.035);
+        if(above<0)above=~above;
+        return Math.Max(.00001,levels[Math.Min(levels.Length-1,above+(int)((levels.Length-above)*.76))]);
+    }
+    // A run of energy is required at either boundary. A stray impulse is insufficient.
+    static int FindEdge(double[] a,double gate,bool reverse){
+        int n=a.Length;
+        for(int i=0;i<n;i++){
+            if(a[reverse?n-1-i:i]<gate)continue;
+            int on=0;for(int j=i;j<Math.Min(n,i+14);j++)if(a[reverse?n-1-j:j]>=gate)on++;
+            if(on>=8){
+                int start=i;
+                for(int j=i-1;j>=Math.Max(0,i-28);j--){
+                    if(a[reverse?n-1-j:j]<gate*.52)break;start=j;
+                }
+                // Protect breaths, soft attacks and the last syllable. Still stop at
+                // an isolated loud click instead of pulling it into the vocal.
+                int pad=reverse?50:30;
+                for(int j=start-1;j>=Math.Max(0,start-pad);j--){
+                    if(a[reverse?n-1-j:j]>gate*1.5)return j+1;
+                }
+                return Math.Max(0,start-pad);
+            }
+        }
+        return -1;
+    }
+    internal static Result Bounds(float[] v,bool trim){
+        var r=new Result{To=v.Length};
+        var a=Levels(v,B);var ranked=(double[])a.Clone();Array.Sort(ranked);
+        foreach(float s in v)r.Peak=Math.Max(r.Peak,Math.Abs(s));
+        double top=ranked[Math.Max(0,Math.Min(a.Length-1,(int)(a.Length*.985)))];
+        double background=ranked[a.Length/8];
+        double gate=Math.Max(.00065,Math.Max(top*.028,Math.Min(background*2.4,top*.63)));
+        if(top<.001&&ranked[a.Length-1]>.001)gate=Math.Max(.00065,ranked[a.Length-1]*.02);
+        int left=FindEdge(a,gate,false),right=FindEdge(a,gate,true);
+        r.Quiet=left<0||right<0||r.Peak<.002;
+        if(!r.Quiet&&trim&&v.Length-(left+right)*B>R*.10){
+            r.From=left*B;r.To=v.Length-right*B;
+        }
+        return r;
+    }
+    static void Fade(float[] x,int channels){
+        int n=x.Length/channels,l=Math.Min(n/2,720),r=Math.Min(n/2,1920);
+        for(int i=0;i<l;i++)for(int k=0;k<channels;k++)x[i*channels+k]*=(float)(.5-.5*Math.Cos(Math.PI*i/l));
+        for(int i=0;i<r;i++)for(int k=0;k<channels;k++)x[(n-i-1)*channels+k]*=(float)(.5-.5*Math.Cos(Math.PI*i/r));
+    }
+    // Look ahead in 5 ms blocks and keep a smooth release. Linked channels preserve the stereo image.
+    static void Finish(float[] x,int ch,double gain){
+        int step=240*ch;double[] peaks=new double[(x.Length+step-1)/step+1];
+        for(int b=0;b<peaks.Length-1;b++){
+            double p=0;for(int i=b*step;i<Math.Min(x.Length,(b+1)*step);i++)p=Math.Max(p,Math.Abs(x[i]));peaks[b]=p;
+        }
+        double g=Math.Min(gain,.875/(peaks[0]+1e-9));
+        for(int j=0;j<peaks.Length-1;j++){
+            double desired=Math.Min(gain,.875/(Math.Max(peaks[j],peaks[j+1])+1e-9));
+            double to=desired<g?desired:g+.048*(desired-g);
+            for(int i=0;i<step&&j*step+i<x.Length;i++)x[j*step+i]*=(float)(g+(to-g)*(i/ ch+1)/(step/ch));
+            g=to;
+        }
+        Fade(x,ch);
+    }
+    // The guide has one pitch sample per 20 ms, including the video count-in.
+    // Estimate consistent lead/lag only, never stretch an individual syllable.
+    internal static int GuideShift(float[] input,byte[] guide,int delay){
+        if(guide==null||input.Length<3*R)return 0;
+        var energy=Levels(input,960);
+        double gate=Math.Max(.001,RefLevel(input)*.22);
+        int best=0;double peak=0,baseline=0;
+        for(int shift=-8;shift<=8;shift++){
+            double common=0,v=0,g=0;int starts=0;
+            for(int k=2;k<energy.Length;k++){
+                int t=k+shift+delay/960;
+                if(t<2||t>=guide.Length)continue;
+                bool sung=energy[k]>gate,reference=guide[t]!=0;
+                if(sung)v++;if(reference)g++;
+                if(sung&&reference)common++;
+                if(reference&&guide[t-1]==0&&guide[t-2]==0)starts++;
+            }
+            if(starts<4||Math.Min(g,v)<60)continue;
+            double score=2*common/(v+g);
+            if(shift==0)baseline=score;
+            if(score>peak){peak=score;best=shift;}
+        }
+        return peak>.55&&peak-baseline>.035?best*960:0;
+    }
+    static void BlendDry(float[] wet,float[] dry,double ratio){
+        for(int i=0;i<wet.Length;i++)wet[i]=(float)(dry[i]+ratio*(wet[i]-dry[i]));
+    }
+    public static Result Render(float[] raw,float[] backing,Settings settings,Action<int> progress,Result reference=null,int clock=0){
+        bool preview=reference!=null;
+        double wet=settings.Bypass?0:Limit(settings.Fx.Wet*.01,0,1);
+        bool dryOnly=wet==0;
+        if(raw.Length<R/6)throw new Exception("This take is too short. Record for at least a second.");
+        var fx=settings.Fx.Copy();var analysis=new TakeAnalysis();
+        var filtered=dryOnly?raw:(float[])raw.Clone();
+        double rebuild=dryOnly?0:Limit(fx.Rebuild*.01,0,1);
+        if(rebuild>0){
+            fx.Declip=Math.Max(fx.Declip,(int)(100*rebuild));
+            fx.AutoEq=Math.Max(fx.AutoEq,(int)(78*rebuild));
+            fx.SmartEq=Math.Max(fx.SmartEq,(int)(65*rebuild));
+            fx.Adapt=Math.Max(fx.Adapt,(int)(85*rebuild));
+            VoiceRepair.RepairDropouts(filtered,rebuild);
+        }
+        if(!dryOnly)Smart.Repair(filtered,fx.Declip,analysis);double lp=0,lp2=0;
+        if(!dryOnly)for(int i=0;i<raw.Length;i++){
+            lp+=.0072*(filtered[i]-lp);double s=filtered[i]-lp;lp2+=.0072*(s-lp2);filtered[i]=(float)(s-lp2);
+        }
+        var r=Bounds(filtered,true);r.Peak=0;
+        r.DetectedFrom=r.From;r.DetectedTo=r.To;
+        if(!settings.Trim){r.From=0;r.To=raw.Length;}
+        else if(settings.CutIn>=0&&settings.CutOut>settings.CutIn&&settings.CutOut<=raw.Length){
+            r.From=settings.CutIn;r.To=settings.CutOut;
+        }
+        foreach(var s in raw)r.Peak=Math.Max(r.Peak,Math.Abs(s));
+        progress(8);
+        r.Analysis=dryOnly?null:analysis;r.Profile=analysis;
+        int reduction=preview?Smart.ApplyProfile(reference.Profile,fx,settings.Reduction,analysis):
+            r.Quiet?settings.Reduction:Smart.Inspect(filtered,r.From,r.To,fx,settings.Reduction,analysis);
+        if(!dryOnly&&settings.Personal!=null)settings.Personal.Apply(fx,analysis);
+        double rescue=dryOnly?0:Math.Max(fx.Fix*.01,.82*rebuild);
+        if(!preview&&backing!=null&&settings.Guide!=null)r.GuideNudge=GuideShift(filtered,settings.Guide,settings.GuideOffset);
+        int nudge=settings.Delay==0?(int)(wet*rescue*r.GuideNudge):0;
+        double strength=Math.Max(reduction*.01,.58*rescue);
+        double wetNoise=Math.Max(settings.Reduction==0?0:fx.NoiseWet*.01,rescue);
+        float[] cleaned=!dryOnly&&strength>0&&wetNoise>0?new VoiceMask().Clean(filtered,strength,progress,preview&&reference.NoiseProfile.Low!=null?reference.NoiseProfile:r.NoiseProfile):filtered;
+        if(cleaned!=filtered&&wetNoise<1)BlendDry(cleaned,filtered,wetNoise);
+        r.ReferenceGuide=settings.SongGuide??settings.Guide;
+        r.Study=preview?reference.Study:settings.Study??Performance.Listen(cleaned,settings.SongGuide??settings.Guide,settings.GuideOffset);
+        var part=new float[r.To-r.From];Array.Copy(cleaned,r.From,part,0,part.Length);
+        progress(76);
+        if(dryOnly){r.Vocal=part;if(!preview)r.InputGain=Limit(.13/RefLevel(part),.06,15);}
+        else{
+            double pitchWet=Math.Max(settings.Tune==0?0:fx.TuneWet*.01,rescue);
+            if(preview?!reference.Quiet:!r.Quiet)Smart.Equalize(part,fx,analysis);
+            pitchWet=Math.Max(pitchWet,rebuild);
+            if(rebuild>0&&settings.Guide!=null&&settings.Delay==0)
+                VoiceRepair.AlignPhrases(part,settings.Guide,r.From+settings.GuideOffset+nudge,rebuild);
+            if(pitchWet>0){
+                var before=pitchWet<1?(float[])part.Clone():null;
+                Pitch.Correct(part,Math.Max(settings.Tune*.01,Math.Max(rebuild,.96*rescue)),settings.Guide,r.From+settings.Delay*48+settings.GuideOffset+nudge,rebuild);
+                if(before!=null)BlendDry(part,before,pitchWet);
+            }
+            if(rescue>0){
+                // Level uneven phrases, control bright consonants, and balance low mids.
+                var before=(float[])part.Clone();
+                var correct=new Effects{Level=64,Comp=36,Ess=48,Body=-1,Clarity=1};
+                VocalProcessor.Tone(part,correct,1);
+                BlendDry(part,before,rescue);
+            }
+            r.InputGain=preview?reference.InputGain:Limit(.13/RefLevel(part),.06,15);
+            VocalProcessor.Tone(part,fx,r.InputGain);Fade(part,1);
+            progress(81);
+            r.Vocal=VocalProcessor.Space(part,fx,out r.VocalChannels,clock,preview);
+            if(fx.Harmony>0&&r.Study!=null)Pitch.Harmonize(part,r.Vocal,fx.HarmonyMode,r.Study.Key,fx.Harmony);
+            r.OutputGain=preview?reference.OutputGain:Limit(.149/RefLevel(r.Vocal),.12,4);
+            Finish(r.Vocal,r.VocalChannels,r.OutputGain);
+            if(wet<1){
+                // Parallel bus. The dry take is mono and time-aligned, with
+                // silence under any wet reverb tail. Never blend the backing.
+                for(int i=0;i<r.Vocal.Length;i++){
+                    int t=r.From+i/r.VocalChannels;
+                    double original=t<r.To?raw[t]:0;
+                    r.Vocal[i]=(float)(original*(1-wet)+wet*r.Vocal[i]);
+                }
+            }
+        }
+        // Preview matching can only turn the louder signal down.
+        // Compare the same trimmed passage and link stereo channels.
+        if(!preview&&!dryOnly&&!r.Quiet){
+            double dry=0,wetPower=0;
+            for(int i=r.From;i<r.To;i++){
+                dry+=raw[i]*raw[i];
+                for(int c=0;c<r.VocalChannels;c++){
+                    double sample=r.Vocal[(i-r.From)*r.VocalChannels+c];wetPower+=sample*sample/r.VocalChannels;
+                }
+            }
+            if(dry>1e-6&&wetPower>1e-6){
+                r.MatchDry=Math.Min(1,Math.Sqrt(wetPower/dry));r.MatchWet=Math.Min(1,Math.Sqrt(dry/wetPower));
+            }
+        }
+        progress(89);
+        if(backing!=null){
+            int shift=(int)(settings.Delay*(R/1000.0))+nudge;
+            int at=r.From+shift;
+            int musicFrames=Math.Min(backing.Length/2,raw.Length);
+            int voiceFrames=r.Vocal.Length/r.VocalChannels;
+            int frames=Math.Max(musicFrames,voiceFrames+at);
+            int begin=0,end=musicFrames;
+            if(settings.Trim){
+                // Preserve instrumental intros, breaks and outros. Drop empty track padding.
+                while(begin<end&&Math.Max(Math.Abs(backing[begin*2]),Math.Abs(backing[begin*2+1]))<.00055)begin++;
+                while(end>begin&&Math.Max(Math.Abs(backing[end*2-2]),Math.Abs(backing[end*2-1]))<.00055)end--;
+                begin=Math.Max(0,Math.Min(at,begin-4800));frames=Math.Max(at+voiceFrames,Math.Min(musicFrames,end+7200));
+            }
+            if(settings.Trim&&settings.TrimMusic&&settings.CutIn>=0){
+                begin=Math.Max(0,at);frames=Math.Max(begin+1,r.To+shift);
+            }
+            r.MixFrom=begin;r.Shift=shift;
+            frames=Math.Max(frames,begin+1);r.Mix=new float[(frames-begin)*2];
+            r.MusicGain=preview?reference.MusicGain:Limit(.14/RefLevel(backing),.14,4);
+            double mg=r.MusicGain*settings.Music/80.0;
+            double blend=wet*fx.Blend*.01,voicePower=0,musicPower=0,adapt=1;
+            double[] bass=new double[2],roomL=new double[1397],roomR=new double[1699];
+            for(int j=begin;j<frames;j++){
+                // Stereo-linked envelopes keep the vocal image centered. Corrections
+                // are bounded and slow so that phrase dynamics remain intact.
+                if(blend>0&&j%240==0){
+                    double target=Limit(Math.Sqrt((musicPower+.0018)/(voicePower+.002)),.57,1.23);
+                    adapt+=.04*(target-adapt);
+                }
+                for(int ch=0;ch<2;ch++){
+                    double voice=j>=at&&j-at<voiceFrames?r.Vocal[(j-at)*r.VocalChannels+(r.VocalChannels==1?0:ch)]:0;
+                    double music=j<musicFrames?mg*backing[2*j+ch]:0;
+                    if(blend>0){
+                        voicePower+=.000075*(voice*voice-voicePower);
+                        musicPower+=.000053*(music*music-musicPower);
+                        bass[ch]+=.033*(voice-bass[ch]);
+                        double[] room=ch==0?roomL:roomR;int k=j%room.Length;
+                        double reflection=room[k];room[k]=(voice-bass[ch])+.24*reflection;
+                        double amount=Math.Min(1,musicPower*62);
+                        voice+=blend*((adapt-1)*voice-.145*amount*bass[ch]+.085*reflection);
+                    }
+                    r.Mix[(j-begin)*2+ch]=(float)(voice*settings.Voice*.01+music);
+                }
+            }
+            Finish(r.Mix,2,.91);
+        }
+        progress(96);return r;
+    }
+ }
+}

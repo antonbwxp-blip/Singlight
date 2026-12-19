@@ -28,7 +28,7 @@ namespace VoiceRoom {
     // A key change is optional. Never automatically tune the user's dry take.
     internal static int? Recommend(SingerProfile p,byte[] raw){
         if(raw==null||p==null||!p.Usable()||p.Center<30||p.Center>90)return null;
-        var sorted=raw.Where(b=>b>0).Select(b=>28+.25*b).OrderBy(x=>x).ToArray();
+        var sorted=raw.Where(note=>note>0).Select(note=>28+.25*note).OrderBy(x=>x).ToArray();
         if(sorted.Length<100)return null;
         double low=p.LowNote>0?p.LowNote:p.Center-5,high=p.HighNote>0?p.HighNote:p.Center+5;
         double a=sorted[sorted.Length/10],b=sorted[sorted.Length*9/10],mid=sorted[sorted.Length/2];
@@ -120,7 +120,7 @@ namespace VoiceRoom {
     void ClearPriorTake(){
         CancelUpdate();StopPlaying();source=null;result=null;selected=0;position=seconds=0;dirty=unsaved=false;
         saved=new bool[3];cutIn=cutOut=-1;trimMusic=learned=false;
-        wave.Children.Clear();points.Clear();cursor=null;
+        wave.Children.Clear();points.Clear();cursor=null;Label("Length").Text=Time(0);ShowPosition();
     }
     void UpdateKeyHint(){
         suggestedFor=CurrentProfile();suggestion=SongKey.Recommend(suggestedFor,originalGuide);
