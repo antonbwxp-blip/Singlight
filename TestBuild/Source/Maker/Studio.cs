@@ -431,7 +431,7 @@ namespace Singlight {
                 " -filter_complex_threads 2 -filter_complex \"[4:v]format=rgba,rotate=0.37*t:fillcolor=none[rim];"+
                 "[0:v][2:v]overlay=x='-592+285*sin(t*0.46)':y='-197+350*cos(t*0.49)':eval=frame[left];"+
                 "[left][3:v]overlay=x='1050+276*cos(t*0.43)':y='-177+348*sin(t*0.48)':eval=frame[lit];"+
-                "[lit][rim]overlay=700:27,scale=-2:"+height+",setsar=1,ass=words.ass,format=yuv420p[video]\" -map \"[video]\" -map 1:a -af "+transpose+"asetpts=N/SR/TB,adelay=3000:all=1,volume="+(p.KeepVocals?"1":"0.95")+" -c:a aac -b:a 256k -c:v libx264 -threads 5 -preset veryfast -tune stillimage -crf 18 -t "+F(total)+" -movflags +faststart movie.mp4";
+                "[lit][rim]overlay=700:27,scale=-2:"+height+",setsar=1,ass=words.ass,format=yuv420p[video]\" -map \"[video]\" -map 1:a -af "+transpose+"asetpts=N/SR/TB,adelay=3000:all=1,volume="+(p.KeepVocals?"1":"0.95")+" -c:a aac -b:a 256k -c:v libx264 -threads 5 -preset veryfast -tune stillimage -x264-params aq-mode=3 -crf 18 -t "+F(total)+" -movflags +faststart movie.mp4";
     FF(args,s=>{long n;if(s.StartsWith("out_time_us=")&&long.TryParse(s.Substring(12),out n)){int pc=(int)Math.Max(0,Math.Min(100,n/10000.0/total));Report(initial+(99-initial)*pc/100,"Rendering video   ·   "+pc+"%");}});
     if(new FileInfo(W("movie.mp4")).Length<2000)throw new Exception("No video frames were written.");
     Cancel.ThrowIfCancellationRequested();Report(99,"Saving video");

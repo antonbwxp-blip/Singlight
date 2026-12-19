@@ -551,10 +551,32 @@ namespace VoiceRoom {
     }
     static RadialGradientBrush Light(Color color,Point center,double rx,double ry,byte alpha){
         var b=new RadialGradientBrush{Center=center,GradientOrigin=center,RadiusX=rx,RadiusY=ry};
-        color.A=alpha;b.GradientStops.Add(new GradientStop(color,0));
-        color.A=(byte)(alpha*.58);b.GradientStops.Add(new GradientStop(color,.52));
-        color.A=(byte)(alpha*.11);b.GradientStops.Add(new GradientStop(color,.8));
-        color.A=0;b.GradientStops.Add(new GradientStop(color,1));return b;
+        for(int k=0;k<=32;k++){
+            double t=k/32.0;
+            color.A=(byte)Math.Round(alpha*(1-t*t)*(1-t*t)/(1+.76*t*t));
+            b.GradientStops.Add(new GradientStop(color,t));
+        }
+        return b;
+    }
+    static System.Windows.Media.Effects.BlurEffect SoftGlow(double radius){
+        var blur=new System.Windows.Media.Effects.BlurEffect{Radius=radius,
+            KernelType=System.Windows.Media.Effects.KernelType.Gaussian,
+            RenderingBias=System.Windows.Media.Effects.RenderingBias.Performance};
+        blur.Freeze();return blur;
+    }
+    static ImageBrush GlowDither(){
+        const int n=128;
+        var pixels=new byte[n*n*4];
+        var random=new Random(909);
+        for(int i=0;i<pixels.Length;i+=4){
+            int a=random.Next(5);
+            pixels[i]=pixels[i+1]=pixels[i+2]=(byte)(a>=2?255:0);
+            pixels[i+3]=(byte)(a<2?8: a==2?0:a-2);
+        }
+        var tile=BitmapSource.Create(n,n,96,96,PixelFormats.Bgra32,null,pixels,n*4);
+        tile.Freeze();
+        var brush=new ImageBrush(tile){TileMode=TileMode.Tile,ViewportUnits=BrushMappingMode.Absolute,Viewport=new Rect(0,0,n,n)};
+        brush.Freeze();return brush;
     }
     readonly DispatcherTimer motion=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(33)};
     readonly Stopwatch lightTime=new Stopwatch();
@@ -584,6 +606,15 @@ namespace VoiceRoom {
         var color=Color.FromRgb(accent.R,accent.G,accent.B);
         ((System.Windows.Shapes.Rectangle)owner.FindName("ThemeLight")).Fill=wash=Light(color,new Point(.14,.34),.78,.97,85);
         ((System.Windows.Shapes.Rectangle)field.Children[1]).Fill=violet=Light(Color.FromRgb(135,89,250),new Point(.82,.6),.81,.98,95);
+        if(field.Children.Count==2){
+            // Blur only the two moving lights. The tiled dither, art, orbit
+            // stroke, buttons and lyrics are all outside these effects.
+            var blur=SoftGlow(22);
+            ((UIElement)field.Children[0]).Effect=blur;
+            ((UIElement)field.Children[1]).Effect=blur;
+            field.Children.Add(new System.Windows.Shapes.Rectangle{Fill=GlowDither(),IsHitTestVisible=false});
+            halo.Effect=SoftGlow(16);
+        }
         halo.Fill=Light(color,new Point(.5,.5),.5,.5,166);
         halo.RenderTransformOrigin=new Point(.5,.5);halo.RenderTransform=pulse;
         ring.Stroke=new SolidColorBrush(color);ring.RenderTransform=spin;
@@ -881,6 +912,9 @@ namespace VoiceRoom {
         Start();
         if(!Busy)throw new Exception("Conversion did not start");
         await Task.Delay(230);double angle=spin.Angle;var spot=wash.Center;
+        var glowField=(Grid)owner.FindName("MakerLight");
+        if(glowField.Children.Count!=3||glowField.Children[0].Effect==null||Get<FrameworkElement>("DiscLight").Effect==null)
+            throw new Exception("Missing soft light layers");
         CheckUI.Shot(owner,"glow-start.png");
         await Task.Delay(1150);
         if(angle==spin.Angle||spot==wash.Center||!motion.IsEnabled)throw new Exception("Static maker glow");
