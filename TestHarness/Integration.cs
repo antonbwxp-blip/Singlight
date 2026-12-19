@@ -121,6 +121,13 @@ namespace VoiceRoom {
                 if(kind=="silence")Ensure(decoded.All(x=>x==0),"Silence raised");
                 else if(kind=="short")Ensure(decoded.Max(x=>Math.Abs(x))<.12,"Short clip overboost");
                 else{
+                    if(kind!="transients"){
+                        double cross=0,a=0,b=0;
+                        for(int n=0;n<samples.Length;n++){
+                            cross+=samples[n]*decoded[n];a+=samples[n]*samples[n];b+=decoded[n]*decoded[n];
+                        }
+                        Ensure(cross/Math.Sqrt(a*b)>.995,"Waveform drift "+kind+ext);
+                    }
                     Ensure(Math.Abs(read.Integrated+14)<=.4,"Integrated target "+kind+ext+" "+read.Summary);
                     // Cross-check the encoded file with a different FFmpeg filter.
                     var log=gen.Run("ffmpeg.exe","-nostdin -nostats -hide_banner -i "+Engine.Q(target)+
