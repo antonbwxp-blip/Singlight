@@ -1,4 +1,4 @@
-SINGLIGHT STUDIO 2.20.6 TEST   |   WINDOWS x64
+SINGLIGHT STUDIO 2.20.7 TEST   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
 Extract the entire ZIP into a new folder. Open SinglightStudio and double-click
@@ -26,6 +26,18 @@ in the original key. In Record, changing Sing in shifts the backing and
 guide for this session. It never moves the pitch of your recorded voice.
 A profile and a melody guide enable a suggested singing key. A song
 that modulates can only show one main key. Confirm it by ear.
+
+HURRICANE AND UNFINISHED VIDEOS
+
+For Eden Golan's Hurricane, use the full studio recording. Singlight
+checks the English and Hebrew words against the published lyrics and
+looks for matching vocal timing in both verses and choruses. Check
+Preview song before rendering to hear the timing, including the outro.
+Open an unfinished Song.singlight project and choose Retry lyrics once.
+If no match is possible, choose Review draft to play and correct the
+unverified words. Cancel keeps your original draft. Accept and save lyrics
+applies your edits. Choose Render Video when ready. If there are no
+detected words, use Edit lyrics to add text or import a timed LRC.
 
 RECORDING LOUDNESS
 

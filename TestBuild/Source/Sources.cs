@@ -109,6 +109,7 @@ namespace Singlight {
     // Never stitch local words into a reference. Require two providers to
     // agree on the full word sequence unless an artist sheet is available.
     internal static string SelectSource(Project p,Project catalog,string label,string plain,string genius,string video,Action timingMismatch=null){
+        if(IsHurricane(p))return CheckHurricane(p,new[]{label,video,catalog.Reference,genius,plain},timingMismatch);
         if(IsEverlastingAcoustic(p))return CheckAcoustic(p,label,catalog.Reference,genius,plain,video,timingMismatch);
         var sheet=Profile(p);
         if(sheet!=null&&sheet.followAudio){
@@ -192,8 +193,8 @@ namespace Singlight {
         p.LyricSource=null;
         if(String.IsNullOrWhiteSpace(p.Title))return "Enter the song title to check lyrics.";
         var sheet=Profile(p);
-        bool acoustic=IsEverlastingAcoustic(p);
-        if((acoustic||sheet!=null&&sheet.followAudio)&&!String.IsNullOrWhiteSpace(video)){
+        bool acoustic=IsEverlastingAcoustic(p),hurricane=IsHurricane(p);
+        if((acoustic||hurricane||sheet!=null&&sheet.followAudio)&&!String.IsNullOrWhiteSpace(video)){
             string local=replies.Match(p,video);
             if(p.LyricSource!=null||replies.TimingMismatch)return local;
         }
@@ -204,8 +205,8 @@ namespace Singlight {
             // Each worker owns its result. A late catalog response can never
             // write to a later attempt or to the active project's timeline.
             var catalog=CloneDraft(p);
-            var label=TryRead(()=>acoustic?GetAcousticReference(ct):sheet==null?null:Publisher(sheet,ct));
-            var search=TryRead(()=>Lookup(catalog,ct,FetchLyrics));
+            var label=TryRead(()=>hurricane?GetHurricaneReference(ct):acoustic?GetAcousticReference(ct):sheet==null?null:Publisher(sheet,ct));
+            var search=TryRead(()=>hurricane?HurricaneCatalog(catalog,ct):Lookup(catalog,ct,FetchLyrics));
             var plain=TryRead(()=>Plain(p,ct));
             var genius=TryRead(()=>Genius(p,ct,FetchText));
             var remaining=new List<Task<string>>{label,search,plain,genius};

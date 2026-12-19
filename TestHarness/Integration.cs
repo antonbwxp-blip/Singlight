@@ -26,7 +26,18 @@ namespace VoiceRoom {
         var go=(Button)maker.View.FindName("Go");
         if(preview.Visibility!=Visibility.Visible||!preview.IsEnabled||!go.IsEnabled||
             !Object.Equals(go.Content,"Retry lyrics"))throw new Exception("No review before retry");
+        var watch=(Button)maker.View.FindName("Watch");
+        if(!watch.IsEnabled||!Object.Equals(watch.Content,"Review draft")||
+            !((TextBlock)maker.View.FindName("LyricTitle")).Text.Contains("No video created"))throw new Exception("Missing draft recovery");
+        using(var review=new Singlight.Editor(pending,true)){
+            var grid=review.Controls.OfType<System.Windows.Forms.DataGridView>().Single();
+            if(grid.Rows.Count!=1||!Object.Equals(grid.Rows[0].Cells[4].Value,"Review"))throw new Exception("Draft rows unavailable");
+            grid.Rows[0].Cells[2].Value="Temporary correction";
+        }
+        if(!pending.Pending||pending.Draft[0].Text!="Silver lantern")throw new Exception("Draft changed on cancel");
+        Console.WriteLine("PASS visible lyric failure, review and cancel without changing saved draft");
         maker.Open(other.PathFor("Song.singlight"));
+        if(!Object.Equals(watch.Content,"Preview song"))throw new Exception("Preview did not reset");
         if(preview.Visibility!=Visibility.Collapsed)throw new Exception("Unexpected preview option");
         Console.WriteLine("PASS reopen pending project, retry button and preview option");
         if(quality.SelectedIndex!=0||!Preferences.Load().EnhancedRemoval)throw new Exception("Project replaced preference");
@@ -182,8 +193,8 @@ namespace VoiceRoom {
             var gen=new Engine{Work=temp};
             gen.FF("-f lavfi -i sine=frequency=220:sample_rate=44100:duration=4 -ac 2 -c:a libmp3lame -b:a 192k -metadata artist=Demo -metadata title=Fixture input.mp3");
             var sample=gen.W("input.mp3");var lrc=gen.W("notes.lrc");
-            File.WriteAllText(lrc,"[00:00.40]Silver light\n[00:02.00]Turn to me");
-            Singlight.Lyrics.TestHurricaneProviders();
+            File.WriteAllText(lrc,"[00:00.40]Silver light\n[00:02.00]אור כחול");
+            Singlight.Lyrics.TestHurricane(gen.Work);
             CheckRecordingLevels(gen);
             CheckNamedKeys();
             Ensure(MusicalKey.FromFile(sample)==-1,"Single tone incorrectly assigned a key");
@@ -247,7 +258,7 @@ namespace VoiceRoom {
                 var q=Project.Open(p.PathFor("Song.singlight"));songs[mode]=q;
                 Ensure(q.OriginalKey==21&&q.Transpose==p.Transpose&&q.Dual==(mode==0)&&q.KeepVocals==(mode==2),"Export settings");
                 Ensure(Directory.GetFiles(q.Folder,"*.mp4").Length==(mode==0?2:1),"MP4 count");
-                Ensure(File.Exists(q.PathFor("Karaoke.mp4"))&&q.Lines.Count==2,"Primary video and lines");
+                Ensure(File.Exists(q.PathFor("Karaoke.mp4"))&&q.Lines.Count==2&&q.Lines[1].Text=="אור כחול","Primary video and bilingual lines");
                 if(mode!=1){
                     var full=q.PathFor(mode==0?"WithVocals.mp4":"Karaoke.mp4");
                     Ensure(full.Contains("With Vocals"),"Video name");
@@ -285,27 +296,63 @@ namespace VoiceRoom {
 }
 namespace Singlight {
  public static partial class Lyrics {
-
-    internal static void TestHurricaneProviders(){
-        using(var stop=new CancellationTokenSource(33000)){
-            foreach(string id in new[]{"QV_NQ5F_iXY","u60Ge6klIts"}){
-                try{
-                    string page=FetchText("https://www.youtube.com/watch?v="+id,stop.Token,10000);
-                    var lines=HurricaneDescription(page);
-                    Console.WriteLine("Hurricane artist {0}, page size {1}, description {2}, verified lines {3}",id,page.Length,page.Contains("shortDescription"),lines==null?0:lines.Length);
-                }catch(Exception e){Console.WriteLine("Hurricane artist "+e.Message);}
-            }
-            try{
-                var found=FetchLyrics("https://lrclib.net/api/search?artist_name=Eden%20Golan&track_name=Hurricane",stop.Token);
-                Console.WriteLine("Hurricane records "+found.Length);
-                foreach(var record in found.Where(r=>Same(r.artistName,"Eden Golan")&&Same(r.trackName,"Hurricane")).Take(8)){
-                    Console.WriteLine("Hurricane record {0}, duration {1}, verified {2}",record.id,record.duration,HurricaneRows(record.plainLyrics)!=null);
-                    if(String.IsNullOrWhiteSpace(record.syncedLyrics))continue;
-                    var lines=Studio.ImportText(record.syncedLyrics,200);
-                    Console.WriteLine("Hurricane timing {0}, digest {1}, starts {2}, counts {3}, Hebrew {4}",lines.Count,TokenDigest(Words(String.Join(" ",lines.Select(l=>l.Text)),0)),String.Join(",",lines.Select(l=>l.A)),String.Join(",",lines.Select(l=>Words(l.Text,0).Count())),String.Join(",",lines.Where(l=>System.Text.RegularExpressions.Regex.IsMatch(l.Text,@"[\u05d0-\u05ea]")).Select(l=>l.A)));
-                }
-            }catch(Exception ex){Console.WriteLine("Hurricane catalog "+ex.Message);}
+    static Project HurricaneFixture(string[] rows,double shift){
+        var p=new Project{Artist="Eden Golan",Title="Hurricane",Duration=179+shift,Theme="Aurora"};
+        // Simulate noisy English recognition without the last Hebrew verse.
+        for(int row=0;row<33;row++){
+            var tokens=rows[row].Split(' ');
+            for(int n=2;n<tokens.Length;n+=4)tokens[n]="misheard";
+            p.Lines.Add(new Line(HurricaneStarts[row]+shift,HurricaneEnd(row)+shift,String.Join(" ",tokens)));
         }
+        return p;
+    }
+    static void TestStorm(bool ok,string step){
+        if(!ok)throw new InvalidDataException("Hurricane: "+step);
+    }
+    internal static void TestHurricane(string folder){
+        var probe=new Project{Artist="עדן גולן",Title="הוריקן",Duration=178};
+        TestStorm(IsHurricane(probe),"Hebrew title");
+        probe.Title="Eden Golan - Hurricane | Israel | Official Music Video | Eurovision 2024";
+        probe.Artist="Eurovision Song Contest";
+        TestStorm(IsHurricane(probe),"official video metadata");
+        probe.Artist="Other";probe.Title="Hurricane";
+        TestStorm(!IsHurricane(probe),"different artist");
+        probe.Artist="Eden Golan";probe.Title="Hurricane (Live)";
+        TestStorm(!IsHurricane(probe),"live recording");
+        string body=null;
+        using(var stop=new CancellationTokenSource(26000)){
+            try{body=HurricaneCatalog(new Project(),stop.Token);}catch(Exception e){Console.WriteLine("Hurricane catalog "+e.GetType().Name);}
+            if(body!=null)Console.WriteLine("PASS Hurricane live catalog spelling and full lyric verification");
+            if(body==null)body=GetHurricaneReference(stop.Token);
+        }
+        var rows=HurricaneRows(body);
+        TestStorm(rows!=null&&rows.Length==37,"no verified lyric source");
+        TestStorm(HurricaneRows(String.Join("\n",rows.Take(36)))==null,"accepted truncated ending");
+        var wrong=HurricaneFixture(rows,0);
+        foreach(var l in wrong.Lines)l.Text="a totally unrelated piece of music";
+        TestStorm(!AlignHurricane(wrong,rows)&&wrong.LyricSource==null,"wrong song");
+        var partial=HurricaneFixture(rows,0);
+        partial.Lines.RemoveRange(19,3);
+        TestStorm(!AlignHurricane(partial,rows),"missing verse");
+        var shifted=HurricaneFixture(rows,4.4);
+        Resolve(shifted,CancellationToken.None,body);
+        TestStorm(!shifted.Pending&&Math.Abs(shifted.Lines.Last().A-175.46)<.02,"lead-in");
+        var p=HurricaneFixture(rows,0);
+        p.Folder=Directory.CreateDirectory(Path.Combine(folder,"Storm")).FullName;
+        File.Copy(Path.Combine(folder,"input.mp3"),p.PathFor("Instrumental.mp3"),true);
+        Hold(p,"Earlier unsuccessful attempt");p.Save();
+        p=Project.Open(p.PathFor("Song.singlight"));
+        TestStorm(p.Pending&&p.Draft.Count==33,"reload draft");
+        using(var stop=new CancellationTokenSource(58000))Resolve(p,stop.Token,null);
+        TestStorm(!p.Pending&&p.Draft==null&&p.LyricSource!=null&&p.Lines.Count==38,"recover saved project");
+        Studio.Check(p);
+        TestStorm(p.Lines.All(l=>Timing.Valid(l,l.Text.Split(' ').Length)),"marks");
+        TestStorm(p.Lines.Skip(34).All(l=>System.Text.RegularExpressions.Regex.IsMatch(l.Text,@"[\u05d0-\u05ea]")),"Hebrew lines");
+        p.Save();
+        Video.Design(p,p.Folder);
+        var captions=File.ReadAllText(p.PathFor("words.ass"));
+        TestStorm(captions.Contains(p.Lines.Last().Text)&&captions.Contains(@"\clip")&&captions.Contains(@"\kf"),"bilingual video design");
+        Console.WriteLine("PASS Hurricane recovery, noisy English timing, Hebrew outro, lead-in, wrong-song rejection, 38 caption lines");
     }
     static void RequireEdition(bool ok,string reason){
         if(!ok)throw new InvalidDataException("Acoustic edition: "+reason);

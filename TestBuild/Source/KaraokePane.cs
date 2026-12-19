@@ -104,7 +104,8 @@ namespace VoiceRoom {
         Bind("Choose",()=>Open(Choose("MP3 audio|*.mp3")));
         Bind("Preview",()=>Play(path));
         Bind("Lrc",()=>{lrc=lrc==null?Choose("Timed lyrics|*.lrc"):null;State();});
-        Bind("Watch",PreviewSong);Bind("Change",ChangeFolder);Bind("Edit",Edit);
+        Bind("Watch",()=>{if(Song!=null&&Song.Pending)Edit(true);else PreviewSong();});
+        Bind("Change",ChangeFolder);Bind("Edit",()=>Edit(false));
         Bind("Listen",()=>Play(Song.PathFor("Instrumental.mp3")));
         Bind("OpenFolder",()=>Launch(Song.Folder));Bind("Go",Start);
         Btn("Send").Click+=async delegate{if(CanSend){Stop();await send(Song,false);}};
@@ -388,19 +389,26 @@ namespace VoiceRoom {
         Show("Review",!has||Song.Pending);
         Show("Summary",has);
         foreach(var item in new[]{"Edit","Watch","Listen","OpenFolder"}){Show(item,has&&!web&&!syncing);Btn(item).IsEnabled=idle;}
-        Btn("Watch").IsEnabled=idle&&has&&!Song.Pending;bool movie=has&&!Song.Pending&&File.Exists(Song.PathFor("Karaoke.mp4"))&&(!Song.Dual||File.Exists(Song.PathFor("WithVocals.mp4")))&&!stale;
+        bool held=has&&Song.Pending,canReview=held&&Song.Draft.Exists(Singlight.Editor.Reviewable);
+        Btn("Watch").Content=canReview?"Review draft":"Preview song";
+        Btn("Watch").IsEnabled=idle&&has&&(!held||canReview);
+        bool movie=has&&!Song.Pending&&File.Exists(Song.PathFor("Karaoke.mp4"))&&(!Song.Dual||File.Exists(Song.PathFor("WithVocals.mp4")))&&!stale;
         Btn("Go").Background=(Brush)new BrushConverter().ConvertFromString(movie?"#292B39":"#80DEB6");
         Btn("Go").Foreground=(Brush)new BrushConverter().ConvertFromString(movie?"#F4F4FA":"#122D26");
         Show("Send",movie&&!web&&!syncing);Btn("Send").IsEnabled=idle&&movie&&Song.Duration<=1197;
         Label("Destination").ToolTip=Label("Destination").Text=web?Path.Combine(Singlight.Downloads.Folder(),"Singlight"):has?Song.Folder:destination;
-        Label("LyricTitle").Text=has&&Song.Pending?"Lyrics unconfirmed":has?Song.Lines.Count+" timed lines":lrc==null?"Automatic lyrics":Path.GetFileName(lrc);
+        Label("LyricTitle").Foreground=(Brush)new BrushConverter().ConvertFromString(held&&!Busy?"#FFCD77":"#F4F4FA");
+        Label("LyricTitle").Text=held?(Busy?"Checking lyrics...":"No video created. Lyrics unconfirmed."):has?Song.Lines.Count+" timed lines":lrc==null?"Automatic lyrics":Path.GetFileName(lrc);
         Btn("Lrc").Content=lrc==null?"Use LRC":"Clear LRC";
         if(has){
             Choice("Quality").SelectedIndex=Song.VocalMode==1?1:0;
             if(!playing)Btn("Listen").Content=Song.KeepVocals?"Full mix":"Backing MP3";
             Label("SongTitle").Text=Song.Title;Label("Details").Text=Song.Artist+"   ·   "+Pipeline.Clock(Song.Duration);
             Label("Source").Text=Song.KeepVocals?"With vocals":path==Song.Original?"Original":"Instrumental";
-            Label("Summary").Text=Song.Report??"Edit lyrics to check timing and choose the singer for each line.";
+            Label("Summary").Text=held?
+                (Busy?"Checking the lyrics against your saved timing.":(Song.Report??"Lyrics could not be verified.")+"\n"+
+                    (canReview?"Review draft to correct the detected words, or import an LRC in Edit lyrics.":"Choose Edit lyrics to import a timed LRC or add the words manually.")):
+                Song.Report??"Edit lyrics to check timing and choose the singer for each line.";
         }
         Label("SongTitle").ToolTip=Label("SongTitle").Text;UpdateLink();
     }
@@ -465,12 +473,12 @@ namespace VoiceRoom {
         finally{dialog=false;SynchronizationContext.SetSynchronizationContext(ctx);}
         if(render)Start();
     }
-    void Edit(){
+    void Edit(bool draft){
         reviewPending=false;Stop();
         var ctx=SynchronizationContext.Current;
         dialog=true;
         try{
-            using(var d=new Singlight.Editor(Song)){
+            using(var d=new Singlight.Editor(Song,draft)){
                 if(d.ShowDialog(this)==Forms.DialogResult.OK){
                     stale=true;Progress(0,"Lyrics saved. Choose Render video to apply your changes.");State();
                 }
@@ -518,7 +526,7 @@ namespace VoiceRoom {
                 else if(retry){
                     job.Report(60,"Checking online lyrics again...");
                     Singlight.Lyrics.Resolve(job.Song,token,videoSheet,message=>job.Report(60,message));
-                    if(!job.Song.Pending)job.Song.Save();
+                    job.Song.Save();
                 }
                 if(job.Song.Pending)return;
                 job.Song.Transpose=SongKey.Clamp(key);
@@ -528,7 +536,9 @@ namespace VoiceRoom {
             });
             token.ThrowIfCancellationRequested();
             if(job.Song.Pending){
-                stale=true;Progress(0,job.Song.Report??"Retry lyrics or use Edit lyrics to import an LRC.");
+                stale=true;
+                Progress(0,(retry?"Retry finished. ":"")+"No video created. "+(job.Song.Draft.Exists(Singlight.Editor.Reviewable)?
+                    "Choose Review draft to check the words.":"Choose Edit lyrics to import an LRC."));
             }else{
                 success=true;stale=review;
                 Progress(100,job.Song.SavedNote!=""?job.Song.SavedNote:review?"Preview ready.":job.Song.Duration>1197?"Video ready. This song exceeds the recording length limit.":job.Song.Dual?"Both videos ready.":"Video ready.");
