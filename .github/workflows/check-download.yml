@@ -13,13 +13,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --proto '=https' --proto-redir '=https' -sSL --retry 2 --max-time 90 -D headers -o preview.zip -w '%{http_code} %{size_download}\n' 'https://nightly.link/antonbwxp-blip/Singlight/suites/136451377000/artifacts/17311508022'
+          curl --proto '=https' --proto-redir '=https' -sSL --retry 2 --max-time 90 -D headers -o preview.zip -w '%{http_code} %{size_download}\n' 'https://nightly.link/antonbwxp-blip/Singlight/suites/136475035547/artifacts/17315253190'
           grep -Ei '^(HTTP/|content-type:|content-disposition:)' headers
-          echo 'f4037c7d2d558468b62f55529e1645eee84bbdc7c972ec2f5c9b296e06096796  preview.zip' | sha256sum -c -
+          echo '87e880a5e15dbbdf28037bcaad73490101782ccb8f0f1d1cbebce1e3fa2401a1  preview.zip' | sha256sum -c -
           unzip -tq preview.zip
           unzip -Z1 preview.zip > files.txt
           for item in SinglightStudio.exe Microsoft.Web.WebView2.Core.dll Microsoft.Web.WebView2.WinForms.dll WebView2Loader.dll engine/Separate.exe engine/ffmpeg.exe engine/instrumental.onnx engine/lyrics.bin Source/Studio.rsp Source/App.cs Source/Acoustic.cs Source/Online.cs Source/Sources.cs Source/Maker/Studio.cs Source/RecordingLevel.cs Source/IsraelCatalog.cs Source/RecordingMatch.cs Source/RepetitionAudio.cs Source/ArtistNames.cs Source/Hebrew.cs Source/HebrewProvider.cs Source/Hurricane.cs Source/Maker/App.cs Singlight-Test.cer Source/SessionTools.cs; do
             grep -Fxi "SinglightStudio/$item" files.txt
           done
-          unzip -p preview.zip SinglightStudio/START-HERE.txt | sed -n '1p' | grep -F '2.20.12 TEST'
+          unzip -p preview.zip SinglightStudio/START-HERE.txt | sed -n '1p' | grep -F '2.20.13 TEST'
           unzip -p preview.zip SinglightStudio/Singlight-Test.cer | sha256sum
