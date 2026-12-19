@@ -17,7 +17,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("2.20.0.0")]
+[assembly:AssemblyVersion("2.20.1.0")]
 namespace VoiceRoom {
  internal partial class Studio {
     public Window Win;
@@ -90,6 +90,9 @@ namespace VoiceRoom {
         Pick("PitchMode").SelectionChanged+=delegate{Change();};
         pages=Get<TabControl>("Pages");
         maker=new KaraokePane(Win,SendToRecorder);
+        maker.CompletedSound=delegate{
+            if(!Locked&&play==null&&(stage==null||!stage.Previewing))FinishTone.Play();
+        };
         pages.SelectionChanged+=(o,e)=>{if(e.Source==pages)SwitchPage();};
         Win.PreviewKeyDown+=(o,e)=>{
             if(Keyboard.Modifiers!=ModifierKeys.Control||e.IsRepeat)return;
@@ -157,7 +160,7 @@ namespace VoiceRoom {
             if(maker.Busy){e.Cancel=true;maker.Cancel(true);return;}
             if(ToolsOpen)CloseTools();
             if(!MayReplace()){e.Cancel=true;return;}
-            CancelUpdate();StoreSettings();maker.Dispose();
+            FinishTone.Stop();CancelUpdate();StoreSettings();maker.Dispose();
             ForgetRecognition();StopPlaying();tick.Stop();ClearVideo();
         };
         wave.SizeChanged+=delegate{if(Have&&!Recording&&Samples(selected)!=null){Draw(Samples(selected),Channels(selected));ShowPosition();}};
@@ -516,7 +519,7 @@ namespace VoiceRoom {
         if(busy)return;
         if(!Recording){
             if(!MayReplace())return;
-            CancelUpdate();StopPlaying();
+            FinishTone.Stop();CancelUpdate();StopPlaying();
             try{
                 if(HasTrack){
                     Working("Preparing track");Say("Preparing headphone playback…");
@@ -984,10 +987,43 @@ namespace VoiceRoom {
     }
 #endif
  }
+ internal static class FinishTone {
+    static System.Media.SoundPlayer player;
+    internal static byte[] Wave(){
+        const int rate=44100,count=rate*4/5;
+        using(var stream=new MemoryStream())using(var writer=new BinaryWriter(stream)){
+            writer.Write(0x46464952);writer.Write(36+count*2);writer.Write(0x45564157);
+            writer.Write(0x20746d66);writer.Write(16);writer.Write((short)1);writer.Write((short)1);
+            writer.Write(rate);writer.Write(rate*2);writer.Write((short)2);writer.Write((short)16);
+            writer.Write(0x61746164);writer.Write(count*2);
+            for(int n=0;n<count;n++){
+                double t=n/(double)rate;
+                double x=Bell(t,523.251)+.85*Bell(t-.132,783.991)+.28*Bell(t-.132,987.767);
+                writer.Write((short)(4900*x*Math.Min(1,(count-1-n)/3600.0)));
+            }
+            return stream.ToArray();
+        }
+    }
+    static double Bell(double t,double f){
+        if(t<=0)return 0;
+        double phase=2*Math.PI*f*t;
+        return (1-Math.Exp(-215*t))*Math.Exp(-6*t)*(Math.Sin(phase)+.11*Math.Sin(2*phase)*Math.Exp(-9*t));
+    }
+    internal static void Play(){
+        try{
+            if(player==null){player=new System.Media.SoundPlayer(new MemoryStream(Wave(),false));player.Load();}
+            player.Play();
+        }catch(Exception){Stop();}
+    }
+    internal static void Stop(){
+        if(player==null)return;
+        try{player.Stop();player.Dispose();}catch(Exception){}player=null;
+    }
+ }
  internal static class Program {
     [STAThread] public static void Main(string[] args){
         if(args.Length==1&&args[0]=="--verify-build"){
-            try{StartupCheck.Run();File.WriteAllText("Check.log","PASS Singlight Studio 2.20 build checks");}
+            try{StartupCheck.Run();File.WriteAllText("Check.log","PASS Singlight Studio 2.20.1 build checks");}
             catch(Exception ex){File.WriteAllText("Check.log",ex.ToString());Environment.ExitCode=1;}
             return;
         }

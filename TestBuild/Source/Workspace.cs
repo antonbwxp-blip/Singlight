@@ -19,7 +19,7 @@ namespace VoiceRoom {
     public string Destination,AudioFolder;
     public int AudioFormat=1,TimelineHeight=200,ExportMode;
     public string[] RecentVideos=new string[0];
-    public bool HideRecents,RecentsInitialized;
+    public bool HideRecents,RecentsInitialized,MuteCompletion;
     public Snapshot Last;
     public SingerProfile Singer;
     public bool UseSinger;

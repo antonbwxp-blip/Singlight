@@ -21,6 +21,7 @@ using TrackLink=Singlight.TrackLink;
 namespace VoiceRoom {
  internal sealed partial class KaraokePane:IDisposable,Forms.IWin32Window {
     [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+    internal Action CompletedSound;
     readonly Window owner;
     readonly Func<Project,bool,Task> send;
     readonly string[] codes={"en","auto","he","es","fr","de","it","pt","ru","ar","ja","ko","zh","hi","uk","nl","pl","tr"};
@@ -67,6 +68,9 @@ namespace VoiceRoom {
         destination=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"Singlight");
         if(Directory.Exists(Preferences.Data.Destination))destination=Preferences.Data.Destination;
         Options("Language","English|Detect language|Hebrew|Spanish|French|German|Italian|Portuguese|Russian|Arabic|Japanese|Korean|Chinese|Hindi|Ukrainian|Dutch|Polish|Turkish");
+        var chime=Get<CheckBox>("Chime");
+        chime.IsChecked=!Preferences.Data.MuteCompletion;
+        chime.Click+=delegate{Preferences.Data.MuteCompletion=!Yes("Chime");Preferences.Save();};
         Options("Quality","Standard|Enhanced (slower)");
         Options("VideoMode","Both versions|Instrumental only|With vocals only");
         Choice("VideoMode").SelectedIndex=Math.Max(0,Math.Min(2,Preferences.Data.ExportMode));
@@ -499,6 +503,7 @@ namespace VoiceRoom {
         if(review){if(View.IsVisible&&owner.IsActive)PreviewSong();else reviewPending=true;return;}
         // Only a completed render reaches this point. State() has checked the
         // actual output paths (including numbered copies) and recorder limit.
+        if(Yes("Chime")&&CompletedSound!=null)CompletedSound();
         if(CanSend&&Song==job.Song)await send(Song,true);
     }
     public void Dispose(){

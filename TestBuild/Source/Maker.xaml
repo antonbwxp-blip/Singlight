@@ -84,7 +84,10 @@
      <Button Grid.Row="4" x:Name="Sync" HorizontalAlignment="Right" Height="34" Visibility="Collapsed" Foreground="#80DEB6">Sync lyrics</Button>
      <CheckBox Grid.Row="5" x:Name="Web" IsChecked="True">Use only lyrics matched online</CheckBox>
      <CheckBox Grid.Row="6" x:Name="Duet" IsChecked="True">Detect duet voices and color their lines</CheckBox>
-     <CheckBox Grid.Row="7" x:Name="Review">Preview song before rendering</CheckBox>
+     <Grid Grid.Row="7">
+      <CheckBox x:Name="Review" HorizontalAlignment="Left">Preview song before rendering</CheckBox>
+      <CheckBox x:Name="Chime" HorizontalAlignment="Right" IsChecked="True" ToolTip="Play a soft sound once when the video is ready">Completion sound</CheckBox>
+     </Grid>
      <TextBlock Grid.Row="5" Grid.RowSpan="3" x:Name="Summary" TextWrapping="Wrap" Visibility="Collapsed" Foreground="#CDD0E6"/>
     </Grid>
    </Border>
