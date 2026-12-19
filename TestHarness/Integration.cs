@@ -40,7 +40,7 @@ namespace VoiceRoom {
         string originalProject=File.ReadAllText(pendingFile);
         var recent=Existing(new[]{pendingFile},false,pending.Folder).Single();
         bool blocked=false;
-        try{MoveProject(pendingFile,false,recent.Modified);}catch(IOException){blocked=true;}
+        try{InspectProject(recent);}catch(IOException){blocked=true;}
         if(!blocked||!File.Exists(pendingFile))throw new Exception("Moved the active project");
         maker.Open(other.PathFor("Song.singlight"));
         string keepFile=Path.Combine(pending.Folder,"keep.txt");
@@ -51,23 +51,50 @@ namespace VoiceRoom {
             .Any(x=>Object.Equals(x.Content,"Delete project")&&Convert.ToString(x.ToolTip).Contains(pendingFile));
         for(int i=0;i<80&&!hasDelete();i++)await Task.Delay(25);
         if(!hasDelete())throw new Exception("Missing project delete button");
-        TrashProject(recent);
-        string trash=deletedProjects.Peek();
-        if(File.Exists(pendingFile)||!File.Exists(trash)||Preferences.Data.RecentVideos.Contains(pendingFile)||
-            SongKey.Projects(pending.Folder).Any()||File.ReadAllText(keepFile)!="preserve me"||
-            !File.Exists(pending.PathFor("Instrumental.mp3")))throw new Exception("Wrong deletion scope");
-        File.WriteAllText(pendingFile,"new file");
+        var selection=InspectProject(recent);
+        if(selection.Whole||selection.Files.Length!=2)throw new Exception("Mixed folder selection");
         blocked=false;
-        try{MoveProject(trash,true,DateTime.MinValue);}catch(IOException){blocked=true;}
-        if(!blocked||File.ReadAllText(pendingFile)!="new file"||File.ReadAllText(trash)!=originalProject)throw new Exception("Restore conflict overwrote a file");
-        File.Move(pendingFile,pendingFile+".other");
-        Func<Button> getUndo=()=>recentItems.Children.OfType<Button>().FirstOrDefault(x=>Object.Equals(x.Content,"Undo delete"));
-        for(int i=0;i<80&&getUndo()==null;i++)await Task.Delay(25);
-        if(getUndo()==null)throw new Exception("Missing undo");
-        getUndo().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if(File.ReadAllText(pendingFile)!=originalProject||File.Exists(trash)||!Preferences.Data.RecentVideos.Contains(pendingFile))
-            throw new Exception("Project restore");
-        Console.WriteLine("PASS Delete project button, protect active and unrelated files, rescan, conflict and Undo delete");
+        try{TrashProject(recent,selection,path=>false);}catch(IOException){blocked=true;}
+        if(!blocked||File.ReadAllText(pendingFile)!=originalProject||!File.Exists(pending.PathFor("Instrumental.mp3"))||
+            !Preferences.Data.RecentVideos.Contains(pendingFile))throw new Exception("Recycle rejection did not roll back");
+        string duplicate=Path.Combine(pending.Folder,"Song (2).singlight");
+        File.Copy(pendingFile,duplicate);
+        if(InspectProject(recent).Files.Length!=1)throw new Exception("Shared media selected");
+        File.Move(duplicate,duplicate+".kept");
+        string fakeBin=Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory,"TestBin")).FullName;
+        string mixed=Path.Combine(fakeBin,"Mixed");
+        TrashProject(recent,selection,path=>{Directory.Move(path,mixed);return true;});
+        if(File.Exists(pendingFile)||File.Exists(pending.PathFor("Instrumental.mp3"))||!File.Exists(Path.Combine(mixed,"Instrumental.mp3"))||
+            File.ReadAllText(Path.Combine(mixed,"Song.singlight"))!=originalProject||File.ReadAllText(keepFile)!="preserve me"||
+            !File.Exists("check.mp3")||!File.Exists(duplicate+".kept")||Preferences.Data.RecentVideos.Contains(pendingFile))
+            throw new Exception("Mixed folder delete");
+        var complete=new Project{Title="Complete",Artist="Maker",Duration=4,Dual=true,NamedVideo=true,AudioStem="Maker - Complete",
+            Folder=Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory,"Maker - Complete - Karaoke")).FullName};
+        complete.Lines.Add(new Singlight.Line(.3,2.2,"Blue lantern"));
+        foreach(string fileName in new[]{"Instrumental.mp3","Original.singlight.mp3","WithVocals.mp4","Karaoke.mp4","Cover.png","Wave.dat"})
+            File.WriteAllText(complete.PathFor(fileName),"test");
+        complete.Save();
+        string fullProject=complete.PathFor("Song.singlight");
+        var selectedProject=Existing(new[]{fullProject},false,complete.Folder).Single();
+        var allFiles=InspectProject(selectedProject);
+        if(!allFiles.Whole||allFiles.Files.Length!=8)throw new Exception("Missing project files");
+        string fullBin=Path.Combine(fakeBin,"Full");
+        string added=Path.Combine(complete.Folder,"my recording.mp3");
+        File.WriteAllText(added,"keep this");
+        blocked=false;
+        try{TrashProject(selectedProject,allFiles,path=>{throw new Exception("Recycled changed folder");});}catch(IOException){blocked=true;}
+        if(!blocked||File.ReadAllText(added)!="keep this")throw new Exception("Unchecked files after confirmation");
+        File.Move(added,Path.Combine(fakeBin,"kept.mp3"));
+        TrashProject(selectedProject,allFiles,path=>{Directory.Move(path,fullBin);return true;});
+        if(Directory.Exists(complete.Folder)||Directory.GetFiles(fullBin).Length!=8||!File.Exists("check.mp3"))
+            throw new Exception("Whole project delete");
+        string shellTest=Directory.CreateDirectory(Path.Combine(fakeBin,"Temporary recycle test")).FullName;
+        File.WriteAllText(Path.Combine(shellTest,"sample.txt"),"generated test file");
+        bool accepted=KaraokePane.RecycleItem(shellTest,IntPtr.Zero);
+        if(accepted==Directory.Exists(shellTest)||!File.Exists(keepFile)||!File.Exists("check.mp3"))
+            throw new IOException("Windows folder recycle result");
+        Console.WriteLine("Windows shell accepted project folder recycling: "+accepted);
+        Console.WriteLine("PASS Delete project files, both videos, shared files, active session, changed folder and rollback with test recycle delegate");
         if(!Object.Equals(watch.Content,"Preview song"))throw new Exception("Preview did not reset");
         if(preview.Visibility!=Visibility.Collapsed)throw new Exception("Unexpected preview option");
         Console.WriteLine("PASS reopen pending project, retry button and preview option");
@@ -570,8 +597,15 @@ namespace Singlight {
     internal static void TestAcousticSources(){
         // Live web check. Never log or save song text. The regression
         // tests above use deterministic synthetic data, independently of hosts.
-        string body;
-        using(var timeout=new CancellationTokenSource(17000))body=GetAcousticReference(timeout.Token);
+        string body=null;
+        for(int attempt=1;attempt<=3&&body==null;attempt++){
+            try{using(var timeout=new CancellationTokenSource(17000))body=GetAcousticReference(timeout.Token);}
+            catch(System.Net.WebException e){
+                Console.WriteLine("Acoustic source attempt {0} returned {1}",attempt,e.Status);
+                if(attempt==3)throw;
+            }
+            if(body==null)Thread.Sleep(900*attempt);
+        }
         if(body==null)throw new InvalidDataException("No verified acoustic source reachable");
         string[] lines=body.Split('\n');
         RequireEdition(lines.Length==58&&AcousticRows(body.Replace(lines[2],"different words"),false)==null,"reference digest");

@@ -1,7 +1,11 @@
 SINGLIGHT STUDIO 2.20.8 TEST   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
-Extract the entire ZIP into a new folder. Open SinglightStudio and double-click
+If you downloaded the Start EXE, open it to unpack and launch the app.
+It uses a versioned folder next to the download and leaves older versions
+and projects in place. Reopen the Start EXE or use SinglightStudio.exe there.
+
+For the ZIP, extract to a new folder. Open SinglightStudio and double-click
 SinglightStudio.exe. The recording tools are built in. No setup script or
 compilation is required.
 Keep older installations and existing project folders separate.
@@ -27,6 +31,21 @@ guide for this session. It never moves the pitch of your recorded voice.
 A profile and a melody guide enable a suggested singing key. A song
 that modulates can only show one main key. Confirm it by ear.
 
+PROJECT FILES AND DOWNLOADS
+
+Delete project in the Record list shows the files Windows will move to
+the Recycle Bin. It includes generated audio, videos, lyrics, artwork and
+the project. It skips media used by other projects and unrelated files.
+Switch away from an open project before deleting it. Restore the folder
+from the Recycle Bin to recover it. In a mixed folder the removed files
+are grouped together under the project name with a deleted suffix.
+
+Recycle duplicate MP3 after export is on for new in-app downloads.
+After all requested videos are saved, Singlight checks that the project
+has an identical, usable source copy before recycling the download.
+Local imports, failed exports, unfinished previews and instrumental-only
+exports keep their source files. Closing the app clears the pending cleanup.
+
 HURRICANE AND UNFINISHED VIDEOS
 
 For Eden Golan's Hurricane, use the full studio recording. Singlight
@@ -34,6 +53,8 @@ checks the English and Hebrew words against the published lyrics and
 looks for matching vocal timing in both verses and choruses. Check
 Preview song before rendering to hear the timing, including the outro.
 Open an unfinished Song.singlight project and choose Retry lyrics once.
+If the words are verified but timing is uncertain, the app opens a preview.
+Play it and choose Render if it matches. Back keeps your original draft.
 If no match is possible, choose Review draft to play and correct the
 unverified words. Cancel keeps your original draft. Accept and save lyrics
 applies your edits. Choose Render Video when ready. If there are no

@@ -43,9 +43,19 @@ jobs:
               & $tool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint /s My /d 'Singlight Studio Test' $bin
               if ($LASTEXITCODE) { throw "Signing failed for $bin" }
             }
+            # Pack the signed app as a one-click, offline Windows download.
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $archive = Join-Path $env:RUNNER_TEMP 'Studio.zip'
+            [System.IO.Compression.ZipFile]::CreateFromDirectory($app.Path,$archive)
+            $loader = Join-Path $env:GITHUB_WORKSPACE 'Singlight-Studio-2.20.8-Start.exe'
+            $loaderSource = Join-Path $env:GITHUB_WORKSPACE 'TestHarness\StartStudio.cs'
+            & "$fx\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /win32icon:Source\Room.ico /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/resource:$archive,Singlight.zip" "/out:$loader" "$loaderSource"
+            if ($LASTEXITCODE) { throw 'Could not package the Windows launcher' }
+            & $tool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint /s My /d 'Singlight Studio Test Launcher' $loader
+            if ($LASTEXITCODE) { throw 'Launcher signing failed' }
             # Limit trust to this disposable verifier for the signature checks.
             $trusted = Import-Certificate -FilePath $cer -CertStoreLocation 'Cert:\LocalMachine\Root'
-            foreach ($bin in @('SinglightStudio.exe','engine\Separate.exe')) {
+            foreach ($bin in @('SinglightStudio.exe','engine\Separate.exe',$loader)) {
               & $tool.FullName verify /pa /v $bin
               if ($LASTEXITCODE) { throw "Signature failed for $bin" }
               $sig = Get-AuthenticodeSignature -FilePath $bin
@@ -63,6 +73,17 @@ jobs:
           Remove-Item -LiteralPath 'Check.log'
           if (([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path SinglightStudio.exe))).Version.ToString() -ne '2.20.8.0') {throw 'Wrong app version'}
           Pop-Location
+          $slot = Join-Path $env:GITHUB_WORKSPACE 'SinglightStudio-2.20.8'
+          foreach ($pass in 1,2) {
+            $p=Start-Process -FilePath $loader -WindowStyle Hidden -ArgumentList '--verify-build' -PassThru -Wait
+            if (Test-Path 'start-test-error.log') { Get-Content 'start-test-error.log' }
+            if ($p.ExitCode -ne 0 -or !(Select-String -Quiet -SimpleMatch 'PASS' "$slot\Check.log")) {throw 'Launcher failed to extract and run Singlight'}
+            if ((Get-FileHash "$slot\SinglightStudio.exe").Hash -ne (Get-FileHash "$app\SinglightStudio.exe").Hash) {throw 'Extracted program changed'}
+            if ($pass -eq 1) {Set-Content "$slot\preserve.txt" -Value 'Keep this file'}
+            if (!(Test-Path "$slot\preserve.txt") -or (Test-Path "$slot (2)")) {throw 'Repeated launch did not reuse the same folder'}
+            Remove-Item -LiteralPath "$slot\Check.log"
+            Write-Host "PASS offline launcher, extraction, signed EXE and startup run $pass"
+          }
       - name: Verify every export mode, pitch, session switching and saved backing on Windows
         shell: powershell
         timeout-minutes: 6
@@ -82,3 +103,15 @@ jobs:
           & .\Integration.exe
           if ($LASTEXITCODE) {throw 'Playback, lyrics or export test failed'}
           Pop-Location
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Singlight-Studio-2.20.8-Windows-x64-Test
+          path: output/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: Singlight-Studio-2.20.8-Start.exe
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
