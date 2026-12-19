@@ -157,7 +157,7 @@ namespace Singlight {
     if(pasted&&(String.IsNullOrWhiteSpace(words)||words.Length>100000))throw new Exception("Copy the complete lyrics first, one phrase per line with all repeated sections included.");
     var backup=grid.Rows.Count==0?new List<Line>():ReadGrid();
     var draft=new Project{Artist=artist.Text.Trim(),Title=title.Text.Trim(),Duration=p.Duration,Lines=grid.Rows.Count==0?new List<Line>():ReadGrid()};
-    draft.Hash=p.Hash;
+    draft.Hash=p.Hash;draft.PitchGuide=p.PitchGuide;
     if(p.Draft!=null&&draft.Lines.Count==0)draft.Lines=p.Draft;
     checking=true;Enabled=false;report.Text=label?"Reading the lyrics in the label's video description...":pasted?"Aligning copied text...":"Checking artist, title, duration and words...";
     if(label){
@@ -167,6 +167,12 @@ namespace Singlight {
      catch{throw new Exception("Could not read the label's description automatically. Click Open source, expand the description and copy all the lyrics. Then click Use copied lyrics.");}
     }
     string message=await Task.Run(()=>label?Lyrics.SelectSource(draft,new Project(),words,null,null,null):pasted?Lyrics.Compare(draft,words,"Copied lyrics",false,replace):Lyrics.Check(draft,CancellationToken.None));
+    if(!pasted&&draft.LyricSource==null&&draft.TimingPreview!=null){
+     previous=backup;previousReport=before;undo.Enabled=true;
+     Refill(draft.TimingPreview);
+     report.Text="Estimated studio timing. Preview before saving or select Undo lookup to restore your edits.";
+     changed=true;return;
+    }
     if(!pasted&&draft.LyricSource==null){report.Text=message;return;}
     previous=backup;previousReport=before;undo.Enabled=true;
     Refill(draft.Lines);report.Text=message;changed=true;

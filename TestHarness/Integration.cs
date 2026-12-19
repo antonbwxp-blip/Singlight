@@ -377,6 +377,10 @@ namespace Singlight {
         TestStorm(!IsHurricane(new Project{Artist="Eden Golan",Title="Hurricane | Israel | Live | Eurovision 2024",Duration=178}),"live suffix");
         var probe=new Project{Artist="עדן גולן",Title="הוריקן",Duration=178};
         TestStorm(IsHurricane(probe),"Hebrew title");
+        foreach(string credit in new[]{"Eden Golan/כאן - תאגיד השידור הישראלי","Eden Golan, כאן - תאגיד השידור הישראלי","Eden Golan; KAN","כאן / עדן גולן"}){
+            TestStorm(HurricaneIdentity(new Project{Artist=credit,Title="Hurricane",Duration=179})==2,"broadcast credit");
+        }
+        TestStorm(!IsHurricane(new Project{Artist="Eden Golan / Other Artist",Title="Hurricane",Duration=179}),"unrelated collaboration");
         probe.Title="Eden Golan - Hurricane | Israel | Official Music Video | Eurovision 2024";
         probe.Artist="Eurovision Song Contest";
         TestStorm(IsHurricane(probe),"official video metadata");
@@ -439,7 +443,7 @@ namespace Singlight {
         Resolve(shifted,CancellationToken.None,body);
         TestStorm(!shifted.Pending&&Math.Abs(shifted.Lines.Last().A-175.46)<.02,"lead-in");
         var p=HurricaneFixture(rows,0);
-        p.Title=tags.Title;p.Artist=tags.Artist;
+        p.Title="Hurricane";p.Artist="Eden Golan/כאן - תאגיד השידור הישראלי";
         p.Folder=Directory.CreateDirectory(Path.Combine(folder,"Storm")).FullName;
         File.Copy(Path.Combine(folder,"input.mp3"),p.PathFor("Instrumental.mp3"),true);
         Hold(p,"Earlier unsuccessful attempt");p.Save();

@@ -1,4 +1,4 @@
-SINGLIGHT STUDIO 2.20.9 TEST   |   WINDOWS x64
+SINGLIGHT STUDIO 2.20.10 TEST   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
 If you downloaded the Start EXE, open it to unpack and launch the app.
@@ -47,7 +47,10 @@ keep their source files. Closing the app clears the pending cleanup.
 
 HURRICANE AND UNFINISHED VIDEOS
 
-For Eden Golan's Hurricane, use the full studio recording. Singlight
+Singlight recognizes the streaming release credited to Eden Golan and KAN.
+If you saved an earlier draft in the editor, open Edit lyrics > Check online
+and use Preview song to hear the new timing before saving. Undo lookup
+restores your previous lyrics. For new projects use the full studio recording. Singlight
 checks the English and Hebrew words against the published lyrics and
 looks for matching vocal timing in both verses and choruses. Check
 Preview song before rendering to hear the timing, including the outro.

@@ -60,7 +60,11 @@ namespace Singlight {
     const string HurricaneMirror="https://mshironet.mako.co.il/artist?lang=1&prfid=25357&type=lyrics&wrkid=59839";
     static bool HurricaneArtist(string name){
         string key=Key(Regex.Replace(name??"", @"(?i)\s+-\s+Topic\s*$",""));
-        return key=="edengolan"||key=="עדןגולן"||key=="edengolanעדןגולן"||key=="עדןגולןedengolan";
+        // Streaming editions co-credit KAN. MP3 tag writers use slash, comma,
+        // semicolon or a plain space. Only accept the published co-credit.
+        string[] artists={"edengolan","עדןגולן","edengolanעדןגולן","עדןגולןedengolan"};
+        string[] broadcaster={"כאןתאגידהשידורהישראלי","כאן","kan","kanisraelipublicbroadcastingcorporation"};
+        return artists.Contains(key)||artists.Any(a=>broadcaster.Any(b=>key==a+b||key==b+a));
     }
     // Match both raw video metadata and the cleaned MP3 tags written by
     // ConvertVideo. Windows filename cleanup removes vertical bars and colons.
