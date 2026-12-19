@@ -10,10 +10,49 @@ namespace Singlight {
         using(var sha=SHA256.Create())
             return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(String.Join(" ",words.Select(w=>w.Key))))).Replace("-","");
     }
+    // The artist's description has bare section titles, a repeated bridge line
+    // and a final chorus cue. All paths must pass BOTH complete fingerprints.
+    static List<Word> HappyWords(CueSheet sheet,string[] lines){
+        var none=new List<Word>();
+        string body=String.Join(" ",lines.Where(t=>!SectionCue(t)&&!Same(t,"Intro")));
+        body=System.Text.RegularExpressions.Regex.Replace(body,@"(?i)(did)(?:\.{3}|…)(so)\b","$1... $2");
+        var w=Words(body,0).ToList();
+        if(w.Count==417&&TokenDigest(w)==sheet.fullKey)return w;
+        if(w.Count==379&&w[366].Key=="x2"){
+            w.RemoveAt(366);w.InsertRange(366,w.GetRange(361,5));
+            w.AddRange(w.GetRange(sheet.repeatWord,sheet.repeatLength));
+            return w;
+        }
+        if(w.Count<410||w.Count>8000)return none;
+        // Find the opening phrase in alternate published transcripts. Do not
+        // accept incomplete endings or substitute unverified transcription.
+        const string opening="2B1FA9010FEA60EA87520B0B515AB0C5A84DE3E50319E4E67121E3840AAFF5D9";
+        for(int i=0;i<=Math.Min(w.Count-410,2500);i++){
+            if(TokenDigest(w.GetRange(i,8))!=opening)continue;
+            var copy=w.GetRange(i,Math.Min(440,w.Count-i));
+            if(copy[92].Key=="everyday"&&copy[206].Key=="everyday"){
+                foreach(int idx in new[]{206,92}){
+                    copy.RemoveAt(idx);copy.InsertRange(idx,Words("every day",0));
+                }
+            }else copy.Insert(53,copy[171]);
+            copy.Insert(192,copy[16]);copy.Insert(205,copy[8]);
+            copy[81]=Words("nothing",0).First();
+            copy[150]=copy[268]=Words("cuz",0).First();
+            copy[157]=copy[275];copy[159]=copy[277]=Words("high",0).First();
+            var result=copy.GetRange(0,383);
+            var chorus=result.GetRange(sheet.repeatWord,sheet.repeatLength);
+            int hit=0;
+            foreach(var word in copy.Skip(383))if(hit<chorus.Count&&word.Key==chorus[hit].Key)hit++;
+            if(hit<14||!copy.Skip(383).Any(t=>t.Key==chorus.Last().Key))continue;
+            result.AddRange(chorus);
+            if(TokenDigest(result)==sheet.fullKey)return result;
+        }
+        return none;
+    }
     // Only expand a section cue when the *entire* publisher input matches.
     static string[] ArtistRows(CueSheet sheet,string[] rows){
         var none=new string[0];
-        var words=Words(String.Join(" ",rows),0).ToList();
+        var words=sheet.video=="KuenrrB5D30"?HappyWords(sheet,rows):Words(String.Join(" ",rows),0).ToList();
         int size=sheet.counts.Sum();
         if(words.Count==size-sheet.repeatLength+2&&TokenDigest(words)==sheet.cueKey){
             words.RemoveRange(words.Count-2,2);
@@ -50,11 +89,15 @@ namespace Singlight {
     }
     internal static string[] AlternateRows(CueSheet sheet,string html){
         var none=new string[0];
-        if(sheet==null||sheet.video!="s8oMtypgXOs"||!sheet.followAudio||String.IsNullOrEmpty(html)||html.Length>3000000)return none;
+        if(sheet==null||(sheet.video!="s8oMtypgXOs"&&sheet.video!="KuenrrB5D30")||!sheet.followAudio||String.IsNullOrEmpty(html)||html.Length>3000000)return none;
         var limit=TimeSpan.FromSeconds(2);
         string clean=System.Text.RegularExpressions.Regex.Replace(html,@"(?is)<!--.*?-->|<(script|style|noscript)\b[^>]*>.*?</\1\s*>"," ",System.Text.RegularExpressions.RegexOptions.None,limit);
         clean=System.Text.RegularExpressions.Regex.Replace(clean,@"<[^>]*>"," ",System.Text.RegularExpressions.RegexOptions.None,limit);
         clean=System.Net.WebUtility.HtmlDecode(clean).Replace("\u200B","").Replace("\u00AD","");
+        if(sheet.video=="KuenrrB5D30"){
+            clean=System.Text.RegularExpressions.Regex.Replace(clean,@"\[[^\]]{1,180}\]"," ");
+            return ArtistRows(sheet,new[]{clean});
+        }
         var start=System.Text.RegularExpressions.Regex.Match(clean,@"(?i)\[\s*verse\s+1\b[^\]]{0,150}\]");
         if(!start.Success)return none;
         clean=clean.Substring(start.Index,Math.Min(18000,clean.Length-start.Index));

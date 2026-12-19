@@ -41,6 +41,7 @@ namespace Singlight {
                     title=m.Groups[2].Value;
                     if(String.IsNullOrWhiteSpace(artist))artist=s.artist;
                 }
+                if(s.video=="KuenrrB5D30"&&Same(title,"What Happy Feels Like"))title=s.title;
                 if(Same(title,s.title)&&(String.IsNullOrWhiteSpace(artist)||Same(artist,"Unknown Artist")||
                     s.aliases!=null&&s.aliases.Any(a=>SharedArtist(artist,a))))return s;
                 if(Same(title,s.artist)&&Same(artist,s.title))return s;
@@ -95,6 +96,19 @@ namespace Singlight {
         try{return ReadPublisher(sheet,token);}
         catch(Exception){
             token.ThrowIfCancellationRequested();
+            if(sheet.video=="KuenrrB5D30"&&sheet.followAudio){
+                foreach(var url in new[]{
+                    "https://www.lyricsbull.com/happy-feels-like-lyrics-ninth-key-ekoh/",
+                    "https://tfaparty.com/lyrics/ninth-key-ninth-key-happy-feels-like-KuenrrB5D30",
+                    "https://lyricstranslate.com/en/ninth-key-happy-feels-lyrics",
+                    "https://music.bugs.co.kr/track/132954335"}){
+                    token.ThrowIfCancellationRequested();
+                    try{
+                        var verified=AlternateRows(sheet,FetchText(url,token));
+                        if(Fits(sheet,verified))return String.Join("\n",verified);
+                    }catch(Exception){token.ThrowIfCancellationRequested();}
+                }
+            }
             if(sheet.video=="s8oMtypgXOs"&&sheet.followAudio){
                 try{
                     const string url="https://www.lyricsbull.com/dark-time-sunshine-lyrics-ninth-key-ekoh-lo-spirit/";

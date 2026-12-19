@@ -121,6 +121,27 @@ namespace VoiceRoom {
                 Ensure(rows.Length==76&&Singlight.Lyrics.Digest(rows)==profile.digest,"Incomplete publisher text");
                 Console.WriteLine("PASS live lookup matched artist fingerprint for 76 lines");
             }
+            var happy=new Project{Artist="Ninth Key",Title="What Happy Feels Like",Duration=170};
+            var sheet=Singlight.Lyrics.Profile(happy);
+            Ensure(sheet!=null&&sheet.video=="KuenrrB5D30"&&Singlight.Lyrics.Profile(new Project{Artist="Ninth Key",Title="HAPPY FEELS LIKE",Duration=170})==sheet,"Happy title aliases");
+            Ensure(Singlight.Lyrics.Profile(new Project{Artist="Ninth Key",Title=happy.Title,Duration=195})==null,"Wrong cut");
+            using(var timeout=new CancellationTokenSource(23000)){
+                string body=Singlight.Lyrics.Publisher(sheet,timeout.Token);
+                var lines=Singlight.Lyrics.CleanSheet(body);
+                Ensure(lines.Length==72&&Singlight.Lyrics.Digest(lines)==sheet.digest,"Happy source mismatch");
+                Console.WriteLine("PASS HAPPY FEELS LIKE live lookup and artist digest");
+                int pos=0;
+                foreach(var line in lines){
+                    string[] words=line.Split(' ');int size=words.Length;
+                    for(int j=0;j<size;j++)if((pos+j)%4==2)words[j]="misheard";
+                    happy.Lines.Add(new Singlight.Line(1+.4*pos,1+.4*(pos+size),String.Join(" ",words)));
+                    pos+=size;
+                }
+                Singlight.Lyrics.Hold(happy,"Unconfirmed");
+                Singlight.Lyrics.Resolve(happy,timeout.Token,body);
+                Ensure(!happy.Pending&&happy.Lines.Count==72&&Singlight.Lyrics.Digest(happy.Lines.Select(l=>l.Text))==sheet.digest,"Happy lyrics retry");
+                Console.WriteLine("PASS HAPPY FEELS LIKE retry, 72 lines and 417 words, one in four misheard");
+            }
             var songs=new Project[3];
             for(int mode=0;mode<=2;mode++){
                 var job=new Engine{Duets=mode==2,WebCheck=false,InstrumentalOnly=mode==1,KeepVocals=mode==2};

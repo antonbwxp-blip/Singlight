@@ -29,6 +29,12 @@ that modulates can only show one main key. Confirm it by ear.
 
 WHAT TO TRY FIRST
 
+For Ninth Key's HAPPY FEELS LIKE, open the project's Song.singlight file
+and choose Retry lyrics. The standard recording is about 2 minutes 50
+seconds. Singlight also recognizes What Happy Feels Like. The lookup
+can check the artist's description, LyricsBull, TFA Party, LyricsTranslate
+and Bugs. The complete result must match the artist's word sequence.
+
 The import bar stays on screen until your MP3 is ready. Cancel takes you
 back to your previous song. If Spotify import stalls, Show import details
 lets you finish a step manually. Standard or Enhanced (slower) is saved
