@@ -149,7 +149,6 @@
     </Thumb>
          <Grid Margin="0,6,0,0">
           <Button x:Name="OpenRecent" Height="28" Padding="10,0" Background="#292B39" Foreground="#80DEB6" HorizontalAlignment="Left" FontSize="12">Open project</Button>
-          <Button x:Name="ForgetRecent" Height="28" Padding="8,0" HorizontalAlignment="Right" Background="Transparent" Foreground="#BCBCCD" ToolTip="Forget this list. No project files are removed." FontSize="12">Clear list</Button>
          </Grid>
         </StackPanel>
        </Expander>

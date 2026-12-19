@@ -1,4 +1,4 @@
-SINGLIGHT STUDIO 2.20.14 TEST   |   WINDOWS x64
+SINGLIGHT STUDIO 2.20.15 TEST   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
 If you downloaded the Start EXE, open it to unpack and launch the app.
@@ -45,10 +45,12 @@ that modulates can only show one main key. Confirm it by ear.
 
 PROJECT FILES AND DOWNLOADS
 
-Delete project in the Record list shows exactly what will be permanently
-deleted. This includes generated audio, videos, lyrics, artwork and the
-project file. Switch away from the open project before deleting it.
-Other projects' shared media and unrelated files stay in place.
+Delete project in the Record list permanently removes the entire dedicated
+project folder, including added files, recordings and subfolders. Review
+the path before confirming. Shared folders retain other projects' files.
+Switch away from an open project before deleting it.
+Drag below Recent projects to change its height or drag the right edge
+of the sidebar in wide windows. Double-click either grip to reset it.
 Deletion skips the Recycle Bin and cannot be undone.
 
 Remove downloaded MP3 after export applies only to downloads made by
@@ -177,15 +179,9 @@ TRY THE NEW RECORDING TOOLS
    key changes, screams and complex chords can produce wrong notes.
    Try this with an isolated voice, not a whole song in the mic channel.
 
-3. In Session, open AI Vocal Director. Select a timestamp or Review first
-   to hear a phrase with a short lead-in. The Director measures your take
-   before pitch correction. A lightweight local model trained on simulated
-   examples ranks the flagged phrases. The written tips come from measured
-   pitch, level, phrase length and timing. With a Singlight melody guide,
-   it compares pitches across octaves and checks nearby phrase entries.
-   Without a guide, pitch feedback uses the nearest semitone. Timing can
-   include device delay. Breath cues estimate opportunities from gaps and
-   long runs of singing. Use your ear to decide what fits the performance.
+3. Open AI Vocal Director for up to three short observations about the
+   whole take before pitch correction. A melody guide enables pitch and
+   timing comparisons. Device latency can affect timing.
 
 4. In Session, open Personal voice profile. Choose Learn this take after
    recording several seconds of clean, unclipped solo singing. Add examples
@@ -568,7 +564,7 @@ Authenticode test signature for this build. Windows may still warn about
 an unknown publisher. Singlight-Test.cer contains only the public certificate.
 You do not need to install it or change Windows trust settings.
 For the sound check, run SinglightStudio.exe --verify-sound.
-Run node TrainDirector.js in Source to regenerate the phrase ranker.
+Vocal Director now summarizes the whole take without ranking phrases.
 
 The source is in Source. Its license and third-party credits are included.
 To rebuild, copy engine and all three WebView2 DLLs into Source, then run

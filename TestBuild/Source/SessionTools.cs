@@ -136,7 +136,7 @@ namespace VoiceRoom {
     void RefreshSessions(bool idle){
         Get<StackPanel>("KeyPanel").Visibility=HasTrack?Visibility.Visible:Visibility.Collapsed;
         Pick("BackingOriginal").IsEnabled=Pick("BackingKey").IsEnabled=Btn("SuggestKey").IsEnabled=idle&&HasTrack;
-        Btn("OpenRecent").IsEnabled=Btn("ForgetRecent").IsEnabled=Get<StackPanel>("RecentItems").IsEnabled=idle;
+        Btn("OpenRecent").IsEnabled=Get<StackPanel>("RecentItems").IsEnabled=idle;
         if(HasTrack&&suggestedFor!=CurrentProfile())UpdateKeyHint();
     }
     void InitSessions(){
@@ -164,10 +164,6 @@ namespace VoiceRoom {
                     MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
                     RestoreProject(dialog.FileName);
             }else OpenSession(dialog.FileName);
-        };
-        Btn("ForgetRecent").Click+=delegate{
-            Preferences.Data.RecentVideos=new string[0];Preferences.Data.RecentsInitialized=true;
-            Preferences.Save();RefreshRecents(false);
         };
         Win.Loaded+=delegate{RefreshRecents(!Preferences.Data.RecentsInitialized);};
     }
