@@ -1,7 +1,10 @@
-SINGLIGHT STUDIO 2.20.3   |   WINDOWS x64
+SINGLIGHT STUDIO 2.20.15   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
-Extract the entire ZIP into a new folder. Open SinglightStudio and double-click
+The release ZIP retains its TEST labels and self-signed certificate.
+Windows may show an unknown publisher warning.
+
+Extract to a new folder. Open SinglightStudio and double-click
 SinglightStudio.exe. The recording tools are built in. No setup script or
 compilation is required.
 Keep older installations and existing project folders separate.
@@ -10,6 +13,18 @@ Keep the engine folder next to it. Recommended system is an up-to-date Windows
 models are bundled. The first run does not need a model download.
 Keep all three WebView2 DLLs with the EXE. The MP3 browser uses the
 Microsoft Edge WebView2 Runtime installed on most Windows 11 PCs.
+
+LYRIC RECOVERY AND PREVIEW
+Singlight checks alternate artist spellings, including Hebrew, English and
+Russian credits. It compares Hebrew songs with Nagnu and Shironet, alongside
+LRCLIB and other providers. The lyrics services receive artist and title.
+Vocal timing, words and melody are compared on this computer.
+
+Reopen an unfinished song to check again automatically when online lookup is
+enabled. The original project is unchanged until you save or render.
+Preview the draft if a match is uncertain. Next check jumps between lines
+that need attention. Back keeps your draft available for editing.
+A partial draft can have gaps. Listen first and accept it only if it fits.
 
 SINGING IN YOUR KEY
 
@@ -22,12 +37,83 @@ song two semitones. Select (0) for the original. The two choices at
 -6 and +6 have the same key name but are an octave apart.
 
 The MP4 uses the selected key. The original MP3 and lyric previews stay
-in the original key. In Record, changing Sing in shifts the backing and
+in the original key. In Record, Original is read-only. Sing in shifts the backing and
 guide for this session. It never moves the pitch of your recorded voice.
 A profile and a melody guide enable a suggested singing key. A song
 that modulates can only show one main key. Confirm it by ear.
 
-GETTING STARTED
+PROJECT FILES AND DOWNLOADS
+
+Delete project in the Record list permanently removes the entire dedicated
+project folder, including added files, recordings and subfolders. Review
+the path before confirming. Shared folders retain other projects' files.
+Switch away from an open project before deleting it.
+Drag below Recent projects to change its height or drag the right edge
+of the sidebar in wide windows. Double-click either grip to reset it.
+Deletion skips the Recycle Bin and cannot be undone.
+
+Remove downloaded MP3 after export applies only to downloads made by
+Singlight. The option is on by default. Turn it off to keep a download.
+You can hover over the option to see the exact file. Your own files are
+left alone, even if you put them in the Singlight downloads folder.
+
+After the last requested video is saved, the preview switches to project
+audio. Singlight permanently removes the tracked download only after it
+verifies an identical project copy. Instrumental-only exports also keep
+a copy of the original when this option is on. The backing and original
+inside the project remain available for editing and recording.
+
+If Windows is using the file, Singlight retries automatically. A changed
+or replaced input stays in place. Cancelling the conversion, previewing
+lyrics or saving an unfinished draft does not remove the input. For new
+projects with cleanup enabled, this computer remembers the source across
+restarts so the next successful render can finish cleanup. Uncheck the
+option to keep the file. Earlier projects without a saved source record
+do not trigger cleanup. Singlight never searches for other duplicates.
+
+HURRICANE AND UNFINISHED VIDEOS
+
+Singlight recognizes the streaming release credited to Eden Golan and KAN.
+If you saved an earlier draft in the editor, open Edit lyrics > Check online
+and use Preview song to hear the new timing before saving. Undo lookup
+restores your previous lyrics. For new projects use the full studio recording. Singlight
+checks the English and Hebrew words against the published lyrics and
+looks for matching vocal timing in both verses and choruses. Check
+Preview song before rendering to hear the timing, including the outro.
+Open an unfinished Song.singlight project and choose Retry lyrics once.
+If the words are verified but timing is uncertain, the app opens a preview.
+Play it and choose Render if it matches. Back keeps your original draft.
+If no match is possible, choose Review draft to play and correct the
+unverified words. Cancel keeps your original draft. Accept and save lyrics
+applies your edits. Choose Render Video when ready. If there are no
+detected words, use Edit lyrics to add text or import a timed LRC.
+
+RECORDING LOUDNESS
+
+Select Mastered or Mix and press Ctrl + S. Singlight measures the entire
+recording, targets -14 LUFS integrated and keeps true peaks below -1 dBTP.
+The same gain is applied to both channels so your vocal and backing balance
+stays intact. A limiter controls peaks only when more headroom is needed.
+Singlight checks the finished WAV or MP3 and shows its measured levels
+beside the saved filename.
+
+Original and dry vocal exports keep their existing levels. Match preview
+levels and the monitor slider affect listening only. A very quiet or short
+clip may stay below the target to avoid bringing up noise or clipping.
+The karaoke backing videos are unchanged.
+
+WHAT TO TRY FIRST
+
+Make your karaoke video as usual. If the first lyric lookup misses,
+Singlight tries again automatically, up to three attempts in total.
+It reuses the vocal timing and keeps useful responses for this song.
+A match continues straight to preview or rendering. Cancel stops the
+lookup, including the pause between attempts.
+
+If the sources never agree or verified lyrics do not fit the vocals,
+Singlight keeps the project for a later retry or a timed LRC import.
+For an older unfinished project, open Song.singlight and choose Retry
+lyrics once. Select Preview song before rendering to check the timing.
 
 For Ninth Key's HAPPY FEELS LIKE, open the project's Song.singlight file
 and choose Retry lyrics. The standard recording is about 2 minutes 50
@@ -40,8 +126,9 @@ back to your previous song. If Spotify import stalls, Show import details
 lets you finish a step manually. Standard or Enhanced (slower) is saved
 on this PC. Opening a project does not change your default.
 
-* Completion sound plays once after a successful render. Uncheck it in
-  Make Karaoke Video for silent conversions. This preference is remembered.
+* Choose Warm piano, Soft marimba, Sunrise or Off under Ready sound in
+  Make Karaoke Video. Press the play button beside it to listen. Singlight
+  remembers your choice and plays it once after a successful export.
 
 * To try Ninth Key's Dark Time Sunshine again, open a copy of the old
   Song.singlight file and choose Retry lyrics. The new matcher checks the
@@ -91,15 +178,9 @@ TRY THE NEW RECORDING TOOLS
    key changes, screams and complex chords can produce wrong notes.
    Try this with an isolated voice, not a whole song in the mic channel.
 
-3. In Session, open AI Vocal Director. Select a timestamp or Review first
-   to hear a phrase with a short lead-in. The Director measures your take
-   before pitch correction. A lightweight local model trained on simulated
-   examples ranks the flagged phrases. The written tips come from measured
-   pitch, level, phrase length and timing. With a Singlight melody guide,
-   it compares pitches across octaves and checks nearby phrase entries.
-   Without a guide, pitch feedback uses the nearest semitone. Timing can
-   include device delay. Breath cues estimate opportunities from gaps and
-   long runs of singing. Use your ear to decide what fits the performance.
+3. Open AI Vocal Director for up to three short observations about the
+   whole take before pitch correction. A melody guide enables pitch and
+   timing comparisons. Device latency can affect timing.
 
 4. In Session, open Personal voice profile. Choose Learn this take after
    recording several seconds of clean, unclipped solo singing. Add examples
@@ -477,10 +558,12 @@ Manual Genius and Google searches send the words shown in the search box.
 To work offline, turn off Auto-download copied links, use local tracks and LRC files,
 disable automatic melody searches and Auto-search lyrics online, and skip web searches.
 
-The 2.20 test executable is unsigned. Windows may show an unknown
-publisher warning. No certificate installation is required.
+SinglightStudio.exe and the Singlight separation engine carry a self-signed
+Authenticode test signature for this build. Windows may still warn about
+an unknown publisher. Singlight-Test.cer contains only the public certificate.
+You do not need to install it or change Windows trust settings.
 For the sound check, run SinglightStudio.exe --verify-sound.
-Run node TrainDirector.js in Source to regenerate the phrase ranker.
+Vocal Director now summarizes the whole take without ranking phrases.
 
 The source is in Source. Its license and third-party credits are included.
 To rebuild, copy engine and all three WebView2 DLLs into Source, then run
