@@ -1,8 +1,8 @@
-# Singlight Studio 2.19
+# Singlight Studio 2.20.3
 
 Free, open-source karaoke video maker and vocal recording studio for Windows.
 
-[Website](https://antonbwxp-blip.github.io/Singlight/) · [Download Windows x64](https://github.com/antonbwxp-blip/Singlight/releases/download/v2.19/Singlight-Studio-2.19-Windows-x64.zip) · [Release details](https://github.com/antonbwxp-blip/Singlight/releases/tag/v2.19) · [2.19 source archive](Singlight-Studio-2.19-Source.zip) · [User guide](studio-guide.txt)
+[Website](https://antonbwxp-blip.github.io/Singlight/) · [Download Windows x64](https://github.com/antonbwxp-blip/Singlight/releases/download/v2.20.3/Singlight-Studio-2.20.3-Windows-x64.zip) · [Release details](https://github.com/antonbwxp-blip/Singlight/releases/tag/v2.20.3) · [2.20.3 source archive](https://github.com/antonbwxp-blip/Singlight/releases/download/v2.20.3/Singlight-Studio-2.20.3-Source.zip) · [User guide](studio-guide.txt)
 
 ![Singlight Studio on Windows showing the karaoke video maker](studio-maker.png?v=212)
 
@@ -15,7 +15,7 @@ Free, open-source karaoke video maker and vocal recording studio for Windows.
 ## Features
 
 - Two tabs in one app for making karaoke videos and recording vocals.
-- Automatic instrumental and original-vocal MP4s, a synchronized song preview and an embedded or detachable video player.
+- Instrumental, original-vocal or dual MP4 export with a choice of singing key, a synchronized song preview and an embedded or detachable video player.
 - Local lyric transcription, optional multi-source lyric matching, copied-text repair, LRC import, sync adjustment and suggested duet colors.
 - 720p and 1080p karaoke video rendering with editable project files.
 - Record with a karaoke video or backing audio, or record a solo take.
@@ -30,13 +30,13 @@ Extract the complete Windows ZIP into a writable folder. Run SinglightStudio.exe
 
 The app uses an optional online lyrics check. Other optional internet features include link import and song identification. Use material you have permission to process and share.
 
-The Windows package is self-signed. SHA-256:
+The Windows package is unsigned. SHA-256:
 
-`441775ca53a5bf7b0bd45032446664868e258706c42973cad90a0d2cad77c8ed`
+`2d1a859ce1fffff39ee99a9976f1a4b55d5bd62224ec107d8ec713fb5bab21b9`
 
 ## Source and building
 
-The Windows ZIP has the matching 2.19 source in its Source folder. The separate 2.19 source archive is provided for convenient inspection. Use the bundled engine and DLLs when building with Source/Build.ps1. The project code uses the MIT license. Third-party runtime components and models have separate terms; see the included licenses and credits. Earlier standalone source files remain in the repository for historical purposes.
+The Windows ZIP has the matching 2.20.3 source in its Source folder. The separate 2.20.3 source archive is provided for convenient inspection. Use the bundled engine and DLLs when building with Source/Build.ps1. The project code uses the MIT license. Third-party runtime components and models have separate terms; see the included licenses and credits. Earlier standalone source files remain in the repository for historical purposes.
 
 ## Legacy releases
 

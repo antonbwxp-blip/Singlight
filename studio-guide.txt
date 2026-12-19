@@ -1,4 +1,4 @@
-SINGLIGHT STUDIO 2.19   |   WINDOWS x64
+SINGLIGHT STUDIO 2.20.3   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
 Extract the entire ZIP into a new folder. Open SinglightStudio and double-click
@@ -10,6 +10,61 @@ Keep the engine folder next to it. Recommended system is an up-to-date Windows
 models are bundled. The first run does not need a model download.
 Keep all three WebView2 DLLs with the EXE. The MP3 browser uses the
 Microsoft Edge WebView2 Runtime installed on most Windows 11 PCs.
+
+SINGING IN YOUR KEY
+
+Original key shows an estimate made on your computer. In Make Karaoke
+Video, the estimate uses up to the first 90 seconds. If you see Set key,
+or the estimate seems wrong, choose the song's original major or minor
+key. This labels the music without shifting it. Sing in chooses the
+destination key. For example, C major to B flat major (-2) lowers the
+song two semitones. Select (0) for the original. The two choices at
+-6 and +6 have the same key name but are an octave apart.
+
+The MP4 uses the selected key. The original MP3 and lyric previews stay
+in the original key. In Record, changing Sing in shifts the backing and
+guide for this session. It never moves the pitch of your recorded voice.
+A profile and a melody guide enable a suggested singing key. A song
+that modulates can only show one main key. Confirm it by ear.
+
+GETTING STARTED
+
+For Ninth Key's HAPPY FEELS LIKE, open the project's Song.singlight file
+and choose Retry lyrics. The standard recording is about 2 minutes 50
+seconds. Singlight also recognizes What Happy Feels Like. The lookup
+can check the artist's description, LyricsBull, TFA Party, LyricsTranslate
+and Bugs. The complete result must match the artist's word sequence.
+
+The import bar stays on screen until your MP3 is ready. Cancel takes you
+back to your previous song. If Spotify import stalls, Show import details
+lets you finish a step manually. Standard or Enhanced (slower) is saved
+on this PC. Opening a project does not change your default.
+
+* Completion sound plays once after a successful render. Uncheck it in
+  Make Karaoke Video for silent conversions. This preference is remembered.
+
+* To try Ninth Key's Dark Time Sunshine again, open a copy of the old
+  Song.singlight file and choose Retry lyrics. The new matcher checks the
+  official description, the repeated chorus and evidence from the recording.
+  If that page is unavailable, a LyricsBull fallback is accepted only if
+  the complete word sequence matches the artist's verified description.
+  Use the studio version, about 3 minutes 46 seconds long. Keep internet
+  access on. If the words cannot be verified the project stays on hold.
+* In Make Karaoke Video, choose Both versions, Instrumental only or
+  With vocals only before starting a new song. Change the key by up to
+  six semitones either way. Key changes affect MP4 audio and keep tempo.
+* In Record, open Recent projects on the left. The list remembers up to
+  12 projects on this PC. Save an unsaved take before changing songs.
+  The Singing key menu changes the backing and melody guide. It leaves
+  your recorded voice alone. For a suggestion, use Personal voice profile,
+  choose Learn this take on clean solo singing and load a Singlight video
+  with a melody guide. Try the suggested key before recording.
+* In Vocal studio, start AI Reconstruct at a low setting. Compare Original
+  and Mastered with headphones. It uses local noise reduction, pitch and
+  tone corrections, short gap repair and, when possible, phrase alignment.
+  It cannot recreate missing words. Set it to zero to turn it off.
+* The feedback button opens a form in your browser. Review your message
+  before posting it publicly on GitHub. Leave out personal details.
 
 UPDATES
 Open Updates to check now, see status or disable automatic downloads.
@@ -67,7 +122,7 @@ This is playback processing, not live microphone monitoring.
 Old custom presets keep the individual effect settings. The old hidden
 per-effect blend values reset to 100%. Dry / Wet now sets the overall
 vocal mix. This preview imports your old settings on first use and writes
-its own preferences-live.json so the original preset file stays intact.
+preferences-2.20-test.json so your stable build keeps its own settings.
 
 MICROPHONE AND EQ
 
@@ -120,17 +175,16 @@ Make karaoke video. A moving ring and drifting light show that work is in
 progress. The MP4s have a rotating glow around the record and moving light
 at the edges. The editor only opens when you ask for it.
 
-New projects contain the backing MP3, a copy of the original MP3, lyrics,
-the project file, two MP4s and other working data. Keep the folder together.
-The Artist - Title video is the instrumental. The second video ends in
-" - With Vocals". Both use the same video frames and three-second lead-in.
-Older projects still work in their original single-version mode. To create
-both versions from an old project, start with its original MP3.
+Keep the project folder together, including its MP3s, lyrics, MP4s and
+working files. Choosing Both versions creates two MP4s with the same pictures
+and three-second count-in. The video ending in " - With Vocals" has the
+singer. The other is instrumental. Start a new project from the original
+MP3 if you want to change which versions are created.
 
 Select Preview song before rendering if you want to listen first. The
 preview uses the original audio with the current and next line, play,
 pause and seek. It shows song time without the video countdown. Choose
-Render both videos or Back. You can also use Preview song in Edit lyrics
+the render option or Back. You can also use Preview song in Edit lyrics
 to hear unsaved changes. Play line includes short margins on either side.
 Preview and recording support up to 20 minutes including any video intro.
 
@@ -140,7 +194,7 @@ or the recorder is busy, your session stays intact. Use Record with Video
 in Make Karaoke Video when you're ready to switch. This button also works
 when you reopen a completed project.
 
-The instrumental plays by default. Change Instrumental to With
+For a pair of videos, the instrumental plays by default. Choose With
 vocals to practice with the singer. Switch back for a solo mix. Changing
 the version while idle keeps an existing take and remixes it. Keep
 headphones on while recording. Takes are saved only when you choose Save.
@@ -210,11 +264,12 @@ COPIED LINKS AND MP3 DOWNLOADS
 Auto-download copied links is on at first launch. With the video tab in
 front, Singlight checks for a text link already on your clipboard and for
 new copies while the tab is active. It accepts individual Spotify tracks
-and single YouTube video links. The first valid copy starts the import. Repeated
-copies of the same song are skipped in this session. Use Get MP3 to retry.
+and single YouTube video links. On first clipboard detection, approve
+Enable YouTube and import to install the tools. Repeated copies of the
+same song are skipped in this session. Use Get MP3 to retry.
 Only use links you have permission to download.
 
-Paste a public YouTube link, then select Enable YouTube and import once.
+Pasting a public YouTube link directly starts import and first-time setup.
 This downloads yt-dlp 2026.12.12 and Deno 2.9.9 from their GitHub releases
 and checks their SHA-256 hashes. They stay in LocalAppData\Singlight Studio\YouTube.
 When enabled, these tools can also retry the public lyrics description for a
@@ -226,7 +281,7 @@ The MP3 goes to Downloads\Singlight and loads in the maker automatically.
 Singlight sends a normalized Spotify track link to SpotiSaver.
 Turn off Auto-download copied links to stop clipboard checks. This
 preference is saved on this PC.
-With it off, paste a link in the address bar and press Enter or Get MP3.
+With it off, you can still paste a link directly to start an import.
 Click Cancel to stop a current import. Opening a specific local file takes
 precedence over an older copied link.
 
@@ -340,14 +395,11 @@ including in full screen. Mute and Unmute restore your last listening
 level. Monitor on Record controls the same level. It does not
 affect your microphone or export. Use Backing level for the saved mix.
 
-To sing along with an original song, load the audio or video with Add
-track and check Replace singer. 
+To practice with the singer, choose With vocals and check Replace singer.
 Wear headphones so the microphone captures your voice separately.
-You hear the original singer as a guide. After Stop the app separates
-the backing locally, then combines the instrumental and your microphone
-in Mix. Save mix when you like the result. You can also toggle Replace
-singer after recording and wait for a fresh mix. Leave it off for tracks
-that are already instrumental. Cancel split keeps the microphone take.
+The mix uses the saved instrumental from the same Singlight project.
+For an unrelated song without a prepared backing, the app separates the
+track as needed. Select Save mix only when you like the result.
 
 This works with two separate inputs. It cannot reliably distinguish two
 singers captured by one mic or separate your voice from a finished duet.
@@ -402,7 +454,7 @@ Select Save preset, enter a name and click Save. Recall a preset from
 the menu. To edit, make changes and save under the same name. Enter a new
 name for a copy. Delete removes the selected custom preset. Reset preset
 restores the selected sound. The app remembers the last processing settings,
-custom presets and maker folder in LocalAppData\Singlight Studio\preferences-live.json.
+custom presets and maker folder in LocalAppData\Singlight Studio\preferences-2.20-test.json.
 This settings file contains no recordings.
 
 SAVE WHEN YOU CHOOSE
@@ -425,11 +477,9 @@ Manual Genius and Google searches send the words shown in the search box.
 To work offline, turn off Auto-download copied links, use local tracks and LRC files,
 disable automatic melody searches and Auto-search lyrics online, and skip web searches.
 
-The app uses a new self-signed certificate (Singlight-2.19.cer).
-The unchanged separation worker uses the earlier one (Singlight.cer).
-Windows may show an unknown publisher warning. Neither certificate
-needs to be installed. No private keys are included. For the sound check, run
-SinglightStudio.exe --verify-sound.
+The 2.20 test executable is unsigned. Windows may show an unknown
+publisher warning. No certificate installation is required.
+For the sound check, run SinglightStudio.exe --verify-sound.
 Run node TrainDirector.js in Source to regenerate the phrase ranker.
 
 The source is in Source. Its license and third-party credits are included.
