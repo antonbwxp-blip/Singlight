@@ -37,15 +37,21 @@ namespace Singlight {
     const string AcousticLirik="https://lirik.web.id/s/seafret/lirik-lagu-seafret-everlasting-acoustic/";
 
     static string[] AcousticRows(string input,bool html){
+        var rows=ParseAcoustic(input,html,false);
+        if(rows==null&&html)rows=ParseAcoustic(input,true,true);
+        return rows;
+    }
+    static string[] ParseAcoustic(string input,bool html,bool inline){
         if(String.IsNullOrWhiteSpace(input)||input.Length>3000000)return null;
         var time=TimeSpan.FromSeconds(1);
         if(html){
             input=Regex.Replace(input,@"(?is)<!--.*?-->|<(script|style|noscript|svg)\b[^>]*>.*?</\1\s*>"," ",RegexOptions.None,time);
+            if(inline)input=Regex.Replace(input,@"(?i)</?(?:em|strong|b|span|i|a|mark|u|small)\b[^>]*>","",RegexOptions.None,time);
             input=WebUtility.HtmlDecode(Regex.Replace(input,@"<[^>]*>"," ",RegexOptions.None,time));
         }
         // Normalize the two visually identical letter forms used on these pages.
         input=input.Replace('\u0435','e').Replace("\u200b","").Replace("\u00ad","").Replace('\u2014','-');
-        input=Regex.Replace(input,@"(?i)\[[^\]]{1,160}\]|\b(?:pre[\s~\-\u2010-\u2014]*)?(?:chorus|verse|bridge)(?:\s+\d+)?\b"," ",RegexOptions.None,time);
+        input=Regex.Replace(input,@"(?i)\[[^\]]{1,160}\]|\b(?:pre[\s~\p{Pd}]*)?(?:chorus|verse|bridge)(?:\s+\d+)?\b"," ",RegexOptions.None,time);
         var words=Words(input,0).Take(5000).ToList();
         int length=AcousticCounts.Sum();
         for(int start=0;start<=words.Count-length;start++){

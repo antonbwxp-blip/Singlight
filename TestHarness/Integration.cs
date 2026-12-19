@@ -16,7 +16,19 @@ namespace VoiceRoom {
         var quality=(ComboBox)maker.View.FindName("Quality");
         quality.SelectedIndex=1;
         if(!Preferences.Load().EnhancedRemoval)throw new Exception("Enhanced not saved");
+        var pending=new Project{Title="Fixture (Acoustic)",Artist="Demo",Duration=4,
+            Folder=Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory,"Pending")).FullName};
+        File.Copy("check.mp3",pending.PathFor("Instrumental.mp3"),true);
+        pending.Lines.Add(new Singlight.Line(.3,2.2,"Silver lantern"));
+        Singlight.Lyrics.Hold(pending,"Needs lyrics");pending.Save();
+        maker.Open(pending.PathFor("Song.singlight"));
+        var preview=(CheckBox)maker.View.FindName("Review");
+        var go=(Button)maker.View.FindName("Go");
+        if(preview.Visibility!=Visibility.Visible||!preview.IsEnabled||!go.IsEnabled||
+            !Object.Equals(go.Content,"Retry lyrics"))throw new Exception("No review before retry");
         maker.Open(other.PathFor("Song.singlight"));
+        if(preview.Visibility!=Visibility.Collapsed)throw new Exception("Unexpected preview option");
+        Console.WriteLine("PASS reopen pending project, retry button and preview option");
         if(quality.SelectedIndex!=0||!Preferences.Load().EnhancedRemoval)throw new Exception("Project replaced preference");
         maker.Open(Path.GetFullPath("check.mp3"));
         if(quality.SelectedIndex!=1)throw new Exception("Enhanced not restored");
@@ -96,10 +108,10 @@ namespace VoiceRoom {
             File.WriteAllText(lrc,"[00:00.40]Silver light\n[00:02.00]Turn to me");
             CheckNamedKeys();
             Ensure(MusicalKey.FromFile(sample)==-1,"Single tone incorrectly assigned a key");
-            StudioTests.TestRelease(sample);
-            StudioTests.Run();
             Singlight.Lyrics.TestAcoustic();
             Singlight.Lyrics.TestAcousticSources();
+            StudioTests.TestRelease(sample);
+            StudioTests.Run();
             // Read only the artist's public metadata. Never log or save the description.
             var profile=Singlight.Lyrics.Profile(new Project{Artist="Ninth Key",Title="Dark Time Sunshine",Duration=226});
             string publisher=null;
@@ -261,6 +273,26 @@ namespace Singlight {
         RequireEdition(held.Pending&&held.Draft.Count==58,"cancel lost pending words");
         Console.WriteLine("PASS acoustic metadata, noisy vocals, 58/59 endings, word times, singer labels, wrong song, missing verse, cancellation");
     }
+    static void InspectLayout(string page){
+        var ids="612E8B568912 8E674C586A0F 17657E5BCC74 35B16A54FC88 E624016F414A D341EFF8794E FD6A16007EEA C558A45D1573 2DF1FA13D06E EA34FBE1AF51 B06A2B7281C3 754590C8A912 BADAA52DE4D1 7D5C3D7F8C94 C95998D79448 831336078E34 7E7FF85A28B7 193D3B614D08 8C08154DDD02 CE99F37A8624 BADAA52DE4D1 D1B233ED7E98 56D1A5521D3B D4968598F2A9 C32932A96876 71367A2F9290 185560071D4E 81E2632B7AF7 AD538B92F58A 2DF1FA13D06E BADAA52DE4D1 7D5C3D7F8C94 C95998D79448 831336078E34 7E7FF85A28B7 193D3B614D08 8C08154DDD02 CE99F37A8624 EF7340E6FDA6 840950604E35 5C80E3E2E99C 3524E2BB20DD 9BE9F2A16098 16591C2CA8C9 8335BBCDB6E6 E46D6CC4A486 FD6A16007EEA E246A1F832F3 2DF1FA13D06E BADAA52DE4D1 7D5C3D7F8C94 C95998D79448 831336078E34 7E7FF85A28B7 193D3B614D08 8C08154DDD02 CE99F37A8624 BADAA52DE4D1".Split(' ');
+        string body=System.Text.RegularExpressions.Regex.Replace(page,@"(?is)<!--.*?-->|<(script|style|noscript|svg)\b[^>]*>.*?</\1\s*>"," ");
+        body=System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(body,@"<[^>]*>"," "));
+        body=body.Replace('\u0435','e').Replace("\u200b","").Replace("\u00ad","").Replace('\u2014','-');
+        body=System.Text.RegularExpressions.Regex.Replace(body,@"(?i)\[[^\]]{1,160}\]|\b(?:pre[\s~\p{Pd}]*)?(?:chorus|verse|bridge)(?:\s+\d+)?\b"," ");
+        var words=Words(body,0).Take(5000).ToList();
+        var places=new int[ids.Length];int pos=0;
+        for(int i=0;i<ids.Length;i++){
+            places[i]=-1;
+            for(int k=pos;k+AcousticCounts[i]<=words.Count;k++){
+                if(TokenDigest(words.GetRange(k,AcousticCounts[i])).StartsWith(ids[i])){
+                    places[i]=k;pos=k+AcousticCounts[i];break;
+                }
+            }
+        }
+        Console.WriteLine("HTML layout: {0} words, row positions {1}",words.Count,String.Join(",",places));
+        if(places[0]>=0)Console.WriteLine("Word lengths: {0}",String.Join(",",words.Skip(places[0]).Take(385).Select(x=>x.Key.Length)));
+        Console.WriteLine("Page title match {0}, lyric markers {1}, visible words {2}",page.Contains("Everlasting"),System.Text.RegularExpressions.Regex.Matches(page,@"(?i)lyrics").Count,body.Length);
+    }
     internal static void TestAcousticSources(){
         // Optional web smoke test. Never log or save song text. The regression
         // tests above use deterministic synthetic data, independently of hosts.
@@ -271,11 +303,11 @@ namespace Singlight {
                     string page=FetchText(url,timeout.Token);
                     var rows=AcousticRows(page,true);
                     Console.WriteLine("Acoustic source {0}: {1}, {2} characters",new Uri(url).Host,rows==null?"no match":"verified",page.Length);
-                    if(rows!=null)body=String.Join("\n",rows);
-                }catch(Exception ex){Console.WriteLine("Acoustic source {0}: {1}",new Uri(url).Host,ex.GetType().Name);}
+                    if(rows!=null)body=String.Join("\n",rows);else InspectLayout(page);
+                }catch(Exception ex){Console.WriteLine("Acoustic source {0}: {1}",new Uri(url).Host,ex.Message);}
             }
         }
-        if(body==null){Console.WriteLine("SKIP acoustic live check: no verified source reachable");return;}
+        if(body==null)throw new InvalidDataException("No verified acoustic source reachable");
         string[] lines=body.Split('\n');
         RequireEdition(lines.Length==58&&AcousticRows(body.Replace(lines[2],"different words"),false)==null,"reference digest");
         foreach(bool twice in new[]{false,true}){

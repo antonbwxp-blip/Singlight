@@ -384,7 +384,8 @@ namespace VoiceRoom {
         if(has)Choice("VideoMode").SelectedIndex=Song.Dual?0:Song.KeepVocals?2:1;
         Choice("Quality").IsEnabled=!has;Choice("Language").IsEnabled=!has&&lrc==null;
         Get<CheckBox>("Web").IsEnabled=lrc==null;
-        foreach(var item in new[]{"Web","Duet","Review","Lrc"})Show(item,!has);
+        foreach(var item in new[]{"Web","Duet","Lrc"})Show(item,!has);
+        Show("Review",!has||Song.Pending);
         Show("Summary",has);
         foreach(var item in new[]{"Edit","Watch","Listen","OpenFolder"}){Show(item,has&&!web&&!syncing);Btn(item).IsEnabled=idle;}
         Btn("Watch").IsEnabled=idle&&has&&!Song.Pending;bool movie=has&&!Song.Pending&&File.Exists(Song.PathFor("Karaoke.mp4"))&&(!Song.Dual||File.Exists(Song.PathFor("WithVocals.mp4")))&&!stale;
