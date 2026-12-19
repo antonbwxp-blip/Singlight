@@ -86,13 +86,7 @@ namespace Singlight {
     }
     static string GetAcousticReference(CancellationToken token){
         token.ThrowIfCancellationRequested();
-        string page;
-        try{page=FetchText(AcousticTone,token);}
-        catch(WebException ex){
-            token.ThrowIfCancellationRequested();
-            if(ex.Status!=WebExceptionStatus.Timeout)throw;
-            page=FetchText(AcousticTone,token);
-        }
+        string page=FetchText(AcousticTone,token,12000);
         var rows=AcousticRows(page,true);
         return rows==null?null:String.Join("\n",rows);
     }
@@ -129,12 +123,14 @@ namespace Singlight {
         }
         return false;
     }
-    static string CheckAcoustic(Project p,string reference,string catalog,string genius,string plain,string video){
+    static string CheckAcoustic(Project p,string reference,string catalog,string genius,string plain,string video,Action timingMismatch){
         foreach(string text in new[]{reference,catalog,genius,plain,video}){
             var rows=AcousticRows(text,false);
             if(rows==null)continue;
-            if(!AlignAcoustic(p,rows,AcousticCounts,AcousticBody,AcousticEncore))
+            if(!AlignAcoustic(p,rows,AcousticCounts,AcousticBody,AcousticEncore)){
+                if(timingMismatch!=null)timingMismatch();
                 return "Acoustic lyrics found, but the vocals did not match throughout. Use the full recording or import a timed LRC.";
+            }
             p.LyricSource="Everlasting (Acoustic) / checked against vocals";
             return "Acoustic version matched. "+p.Lines.Count+" lines timed to your recording. "+p.Lines.Count(l=>l.Check=="Review")+" estimated starts to review.";
         }

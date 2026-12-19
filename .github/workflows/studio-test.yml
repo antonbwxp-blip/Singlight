@@ -34,7 +34,7 @@ jobs:
           if (Test-Path 'Check.log') { Get-Content 'Check.log' }
           if ($p.ExitCode -ne 0 -or !(Test-Path 'Check.log') -or !(Select-String -Quiet -SimpleMatch 'PASS' 'Check.log')) {throw 'Desktop or audio test failed'}
           Remove-Item -LiteralPath 'Check.log'
-          if (([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path SinglightStudio.exe))).Version.ToString() -ne '2.20.4.0') {throw 'Wrong app version'}
+          if (([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path SinglightStudio.exe))).Version.ToString() -ne '2.20.5.0') {throw 'Wrong app version'}
           Pop-Location
       - name: Verify every export mode, pitch, session switching and saved backing on Windows
         shell: powershell
@@ -57,7 +57,7 @@ jobs:
           Pop-Location
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: Singlight-Studio-2.20.4-Windows-x64-Test
+          name: Singlight-Studio-2.20.5-Windows-x64-Test
           path: output/
           if-no-files-found: error
           retention-days: 30

@@ -517,7 +517,7 @@ namespace VoiceRoom {
                 if(analyze)job.Separate(path,destination,hq,lang,lrc,theme,height);
                 else if(retry){
                     job.Report(60,"Checking online lyrics again...");
-                    Singlight.Lyrics.Resolve(job.Song,token,videoSheet);
+                    Singlight.Lyrics.Resolve(job.Song,token,videoSheet,message=>job.Report(60,message));
                     if(!job.Song.Pending)job.Song.Save();
                 }
                 if(job.Song.Pending)return;

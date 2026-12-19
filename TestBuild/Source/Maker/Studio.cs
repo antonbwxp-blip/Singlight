@@ -207,7 +207,7 @@ namespace Singlight {
     if(lrc!=null)Song.LyricSource="Imported LRC";
     if(lrc==null&&WebCheck){
      Report(78,"Comparing lyric sources with your recording");
-     Lyrics.Resolve(Song,Cancel,VideoSheet);
+     Lyrics.Resolve(Song,Cancel,VideoSheet,message=>Report(78,message));
      Report(78,Song.Pending?"Waiting for confirmed lyrics.":"Lyrics checked. "+Song.Lines.Count+" lines ready.");
     }
     if(lrc==null&&!WebCheck)Lyrics.Hold(Song,"Supply an LRC file or check online for original lyrics.");

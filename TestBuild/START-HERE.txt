@@ -1,4 +1,4 @@
-SINGLIGHT STUDIO 2.20.4 TEST   |   WINDOWS x64
+SINGLIGHT STUDIO 2.20.5 TEST   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
 Extract the entire ZIP into a new folder. Open SinglightStudio and double-click
@@ -29,13 +29,16 @@ that modulates can only show one main key. Confirm it by ear.
 
 WHAT TO TRY FIRST
 
-For Seafret's Everlasting (Acoustic), open the existing Song.singlight
-in Make Karaoke Video. Check Preview song before rendering, then
-choose Retry lyrics.
-The acoustic track runs about 3 minutes 36 seconds. Singlight checks the
-acoustic wording and uses saved vocal timing, including the final repeat.
-Preview the last chorus before rendering. A weak match keeps the project
-pending so you can supply a timed LRC. Audio stays on your computer.
+Make your karaoke video as usual. If the first lyric lookup misses,
+Singlight tries again automatically, up to three attempts in total.
+It reuses the vocal timing and keeps useful responses for this song.
+A match continues straight to preview or rendering. Cancel stops the
+lookup, including the pause between attempts.
+
+If the sources never agree or verified lyrics do not fit the vocals,
+Singlight keeps the project for a later retry or a timed LRC import.
+For an older unfinished project, open Song.singlight and choose Retry
+lyrics once. Select Preview song before rendering to check the timing.
 
 For Ninth Key's HAPPY FEELS LIKE, open the project's Song.singlight file
 and choose Retry lyrics. The standard recording is about 2 minutes 50

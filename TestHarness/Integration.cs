@@ -108,6 +108,7 @@ namespace VoiceRoom {
             File.WriteAllText(lrc,"[00:00.40]Silver light\n[00:02.00]Turn to me");
             CheckNamedKeys();
             Ensure(MusicalKey.FromFile(sample)==-1,"Single tone incorrectly assigned a key");
+            Singlight.Lyrics.TestAutomaticRetry();
             Singlight.Lyrics.TestAcoustic();
             Singlight.Lyrics.TestAcousticSources();
             StudioTests.TestRelease(sample);
@@ -273,6 +274,69 @@ namespace Singlight {
         RequireEdition(held.Pending&&held.Draft.Count==58,"cancel lost pending words");
         Console.WriteLine("PASS acoustic metadata, noisy vocals, 58/59 endings, word times, singer labels, wrong song, missing verse, cancellation");
     }
+    static Project RetryFixture(){
+        var p=new Project{Title="Beacon",Artist="Demo",Duration=64};
+        for(int i=0;i<8;i++)p.Lines.Add(new Line(3+i*7,8+i*7,"Silver beacon past the harbour "+i){
+            Singer=1+i%2,Marks=new[]{0.0,.1,.3,.5,.7,.9}});
+        return p;
+    }
+    internal static void TestAutomaticRetry(){
+        var p=RetryFixture();
+        string text=String.Join("\n",p.Lines.Select(l=>l.Text));
+        int calls=0,notices=0;
+        ResolveWithRetries(p,CancellationToken.None,null,m=>notices++,(work,token,video,replies,budget)=>{
+            calls++;
+            RequireEdition(!p.Pending&&p.Draft==null&&p.Lines.Count==8,"intermediate pending state");
+            if(calls==1){
+                work.Lines[0].Marks[1]=.01;work.Lines[0].Text="changed during lookup";
+                LyricReplies.Keep(ref replies.PlainText,text);
+                return replies.Match(work,video);
+            }
+            RequireEdition(work.Lines[0].Text==p.Lines[0].Text&&work.Lines[0].Marks[1]==.1,"fresh attempt");
+            LyricReplies.Keep(ref replies.PlainText,null);
+            LyricReplies.Keep(ref replies.GeniusText,text);
+            return replies.Match(work,video);
+        });
+        RequireEdition(calls==2&&notices==1&&!p.Pending&&p.Draft==null&&p.Lines.Count==8&&p.LyricSource!=null,
+            "different providers across rounds");
+        Studio.Check(p);
+
+        var fast=RetryFixture();calls=0;
+        ResolveWithRetries(fast,CancellationToken.None,null,m=>{throw new Exception("Unnecessary retry");},
+            (work,token,video,replies,budget)=>{
+                calls++;replies.GeniusText=text;replies.PlainText=text;return replies.Match(work,video);
+            });
+        RequireEdition(calls==1&&!fast.Pending&&fast.LyricSource!=null,"first pass");
+        var failed=RetryFixture();var original=failed.Lines;calls=0;
+        ResolveWithRetries(failed,CancellationToken.None,null,null,(work,token,video,replies,budget)=>{
+            calls++;LyricReplies.Keep(ref replies.PlainText,text);
+            return replies.Match(work,video);
+        });
+        RequireEdition(calls==3&&failed.Pending&&failed.Lines.Count==0&&failed.Draft==original&&
+            failed.LyricSource==null,"one provider counted more than once or draft lost");
+        using(var abort=new CancellationTokenSource()){
+            calls=0;
+            ResolveWithCancellationTest(failed,abort,()=>calls++);
+            RequireEdition(calls==1&&failed.Pending&&failed.Draft==original,"cancellation during delay");
+        }
+        var pending=RetryFixture();Hold(pending,"Earlier attempt");calls=0;
+        ResolveWithRetries(pending,CancellationToken.None,null,null,(work,token,video,replies,budget)=>{
+            calls++;RequireEdition(work.Lines.Count==8&&pending.Pending,"pending input lost");
+            if(calls==3){replies.PlainText=text;replies.GeniusText=text;}
+            return replies.Match(work,video);
+        });
+        RequireEdition(calls==3&&!pending.Pending&&pending.LyricSource!=null&&pending.Draft==null,"last attempt success");
+        Studio.Check(pending);
+        Console.WriteLine("PASS seamless retries: first, second and third attempts, split providers, one-source rejection, saved draft and cancellation");
+    }
+    static void ResolveWithCancellationTest(Project song,CancellationTokenSource abort,Action count){
+        try{
+            ResolveWithRetries(song,abort.Token,null,m=>abort.CancelAfter(25),(work,token,video,replies,budget)=>{
+                count();return replies.Match(work,video);
+            });
+            throw new InvalidDataException("Cancellation ignored during automatic retry");
+        }catch(OperationCanceledException){RequireEdition(abort.IsCancellationRequested,"unexpected cancellation");}
+    }
     internal static void TestAcousticSources(){
         // Live web check. Never log or save song text. The regression
         // tests above use deterministic synthetic data, independently of hosts.
@@ -292,8 +356,30 @@ namespace Singlight {
             RequireEdition(trial.LyricSource!=null&&trial.Lines.Select(l=>l.Text).SequenceEqual(sheet),"live alignment");
             Studio.Check(trial);
             RequireEdition(draft==p.Draft&&p.Pending,"source draft modified");
-            if(twice){
-                using(var stop=new CancellationTokenSource(28000))Resolve(p,stop.Token,null);
+            if(!twice){
+                // Reproduce a first lookup with no results. The next attempt
+                // must use the production network lookup, with no user action.
+                var fresh=EditionFixture(sheet,true);
+                int attempts=0;
+                using(var stop=new CancellationTokenSource(57000))
+                    ResolveWithRetries(fresh,stop.Token,null,null,(work,token,video,replies,budget)=>{
+                        attempts++;
+                        if(attempts==1)return replies.Match(work,video);
+                        return CheckOnce(work,token,video,replies,budget);
+                    });
+                RequireEdition(attempts>=2&&!fresh.Pending&&fresh.LyricSource!=null&&fresh.Lines.Count==58,
+                    "automatic recovery after empty first lookup");
+                Studio.Check(fresh);
+                Console.WriteLine("PASS first lookup empty, automatic live recovery on attempt {0}, 58 lines",attempts);
+                var wrong=EditionFixture(sheet.Select(x=>"other wholly unrelated words here").ToArray(),false);
+                int checks=0;
+                ResolveWithRetries(wrong,CancellationToken.None,null,null,(work,token,video,replies,budget)=>{
+                    checks++;replies.Label=body;return replies.Match(work,video);
+                });
+                RequireEdition(checks==1&&wrong.Pending&&wrong.Draft.Count==58,"retry for known wrong recording");
+                Console.WriteLine("PASS mismatched recording held without pointless retries");
+            }else{
+                using(var stop=new CancellationTokenSource(57000))Resolve(p,stop.Token,null);
                 RequireEdition(!p.Pending&&p.Draft==null&&p.LyricSource!=null&&p.Lines.Count==59,"retry through live lookup");
                 Studio.Check(p);
                 Console.WriteLine("PASS Retry lyrics with live retrieval and simulated saved draft");

@@ -108,8 +108,8 @@ namespace Singlight {
     }
     // Never stitch local words into a reference. Require two providers to
     // agree on the full word sequence unless an artist sheet is available.
-    internal static string SelectSource(Project p,Project catalog,string label,string plain,string genius,string video){
-        if(IsEverlastingAcoustic(p))return CheckAcoustic(p,label,catalog.Reference,genius,plain,video);
+    internal static string SelectSource(Project p,Project catalog,string label,string plain,string genius,string video,Action timingMismatch=null){
+        if(IsEverlastingAcoustic(p))return CheckAcoustic(p,label,catalog.Reference,genius,plain,video,timingMismatch);
         var sheet=Profile(p);
         if(sheet!=null&&sheet.followAudio){
             foreach(var sourceText in new[]{label,video,catalog.Reference,genius,plain}){
@@ -120,6 +120,7 @@ namespace Singlight {
                     int estimates=p.Lines.Count(l=>l.Check=="Review");
                     return "Artist text verified. "+p.Lines.Count+" lines timed to the recording, with "+estimates+" estimated starts.";
                 }
+                if(timingMismatch!=null)timingMismatch();
                 return "Artist text found. Too few matching words across this recording to confirm the timing. Try the full song or a timed LRC.";
             }
             return "Could not confirm the original words. Retry lyrics or use Edit lyrics > Open source and copy the artist description.";
@@ -171,45 +172,113 @@ namespace Singlight {
         return Task.Run(()=>{try{return read();}catch(Exception){return null;}});
     }
     static string Done(Task<string> t){return t.Status==TaskStatus.RanToCompletion?t.Result:null;}
-    public static string Check(Project p,CancellationToken cancel,string video=null){
+    // One set of replies per conversion. A service that succeeds twice is still
+    // just one source. Never combine different recordings or splice lyric lines.
+    sealed class LyricReplies {
+        public Project Catalog;
+        public string Label,PlainText,GeniusText;
+        public bool TimingMismatch;
+        public string Match(Project p,string video){
+            return SelectSource(p,Catalog??new Project(),Label,PlainText,GeniusText,video,
+                ()=>TimingMismatch=true);
+        }
+        public static void Keep(ref string slot,string body){
+            if(!String.IsNullOrWhiteSpace(body)&&body.Length<=100000)slot=body;
+        }
+    }
+
+    static string CheckOnce(Project p,CancellationToken cancel,string video,LyricReplies replies,int budget){
         cancel.ThrowIfCancellationRequested();
         p.LyricSource=null;
         if(String.IsNullOrWhiteSpace(p.Title))return "Enter the song title to check lyrics.";
-        var sheet=Profile(p);var catalog=CloneDraft(p);
-        if(sheet!=null&&sheet.followAudio&&!String.IsNullOrWhiteSpace(video)){
-            var matched=SelectSource(p,catalog,null,null,null,video);
-            if(p.LyricSource!=null)return matched;
+        var sheet=Profile(p);
+        bool acoustic=IsEverlastingAcoustic(p);
+        if((acoustic||sheet!=null&&sheet.followAudio)&&!String.IsNullOrWhiteSpace(video)){
+            string local=replies.Match(p,video);
+            if(p.LyricSource!=null||replies.TimingMismatch)return local;
         }
         using(var limit=CancellationTokenSource.CreateLinkedTokenSource(cancel)){
-            limit.CancelAfter(24000);
-            var ct=limit.Token;
-            var plain=TryRead(()=>Plain(p,ct));
-            bool acoustic=IsEverlastingAcoustic(p);
-            var label=TryRead(()=>acoustic?GetAcousticReference(ct):sheet==null?null:Publisher(sheet,ct));
-            var genius=TryRead(()=>Genius(p,ct,FetchText));
-            var search=TryRead(()=>Lookup(catalog,ct,FetchLyrics));
             var timer=System.Diagnostics.Stopwatch.StartNew();
-            if((acoustic||sheet!=null&&sheet.followAudio)&&label.Wait(23500,cancel)&&Done(label)!=null){
-                var matched=SelectSource(p,new Project(),Done(label),null,null,null);
-                if(p.LyricSource!=null){limit.Cancel();cancel.ThrowIfCancellationRequested();return matched;}
-            }
-            Task.WaitAll(new Task[]{label,plain,genius,search},Math.Max(0,24500-(int)timer.ElapsedMilliseconds),cancel);
-            cancel.ThrowIfCancellationRequested();
-            if(Done(search)==null)catalog=CloneDraft(p);
-            return SelectSource(p,catalog,Done(label),Done(plain),Done(genius),video);
+            limit.CancelAfter(budget);
+            var ct=limit.Token;
+            // Each worker owns its result. A late catalog response can never
+            // write to a later attempt or to the active project's timeline.
+            var catalog=CloneDraft(p);
+            var label=TryRead(()=>acoustic?GetAcousticReference(ct):sheet==null?null:Publisher(sheet,ct));
+            var search=TryRead(()=>Lookup(catalog,ct,FetchLyrics));
+            var plain=TryRead(()=>Plain(p,ct));
+            var genius=TryRead(()=>Genius(p,ct,FetchText));
+            var remaining=new List<Task<string>>{label,search,plain,genius};
+            string report=null;
+            try{
+                // Don't wait for a slow service after another source has
+                // verified the entire recording or a pair of sources agrees.
+                while(remaining.Count>0){
+                    int left=Math.Max(0,budget-(int)timer.ElapsedMilliseconds);
+                    int index=Task.WaitAny(remaining.ToArray(),left,cancel);
+                    if(index<0)break;
+                    bool changed=false;
+                    foreach(var task in remaining.Where(t=>t.IsCompleted).ToArray()){
+                        remaining.Remove(task);
+                        string body=Done(task);
+                        if(String.IsNullOrWhiteSpace(body))continue;
+                        if(task==search){
+                            if(String.IsNullOrWhiteSpace(catalog.Reference))continue;
+                            replies.Catalog=catalog;
+                        }else if(task==label)LyricReplies.Keep(ref replies.Label,body);
+                        else if(task==plain)LyricReplies.Keep(ref replies.PlainText,body);
+                        else LyricReplies.Keep(ref replies.GeniusText,body);
+                        changed=true;
+                    }
+                    cancel.ThrowIfCancellationRequested();
+                    if(!changed)continue;
+                    report=replies.Match(p,video);
+                    if(p.LyricSource!=null||replies.TimingMismatch)return report;
+                }
+                cancel.ThrowIfCancellationRequested();
+                return report??replies.Match(p,video);
+            }finally{limit.Cancel();}
         }
     }
-    internal static void Resolve(Project p,CancellationToken ct,string video){
-        var work=CloneDraft(p);
-        if(p.Draft!=null)work.Lines=CloneDraft(new Project{Lines=p.Draft}).Lines;
-        string report=Check(work,ct,video);
+    public static string Check(Project p,CancellationToken cancel,string video=null){
+        return CheckOnce(p,cancel,video,new LyricReplies(),24000);
+    }
+
+    internal static void Resolve(Project p,CancellationToken ct,string video,Action<string> progress=null){
+        ResolveWithRetries(p,ct,video,progress,CheckOnce);
+    }
+    static void ResolveWithRetries(Project p,CancellationToken ct,string video,Action<string> progress,
+        Func<Project,CancellationToken,string,LyricReplies,int,string> lookup){
         ct.ThrowIfCancellationRequested();
-        if(work.LyricSource==null){
-            Hold(p,report);
-        }else{
-            p.Lines=work.Lines;p.LyricSource=work.LyricSource;p.Draft=null;
+        var timer=System.Diagnostics.Stopwatch.StartNew();
+        var replies=new LyricReplies();
+        int[] delay={0,800,2200};
+        int[] timeout={24000,17000,11000};
+        string report=null;
+        for(int attempt=0;attempt<delay.Length;attempt++){
+            ct.ThrowIfCancellationRequested();
+            if(attempt>0){
+                if(timer.ElapsedMilliseconds+delay[attempt]>=55000)break;
+                if(progress!=null)progress("Checking lyrics again automatically ("+(attempt+1)+" of "+delay.Length+")...");
+                if(ct.WaitHandle.WaitOne(delay[attempt]))ct.ThrowIfCancellationRequested();
+            }
+            int budget=Math.Min(timeout[attempt],55000-(int)timer.ElapsedMilliseconds);
+            if(budget<=0)break;
+            // Start every comparison from the original vocal timing. No audio
+            // processing, saving, rendering or project state changes on a miss.
+            var work=CloneDraft(new Project{Title=p.Title,Artist=p.Artist,Hash=p.Hash,
+                Duration=p.Duration,Lines=p.Draft??p.Lines});
+            report=lookup(work,ct,video,replies,budget);
+            ct.ThrowIfCancellationRequested();
+            if(work.LyricSource!=null){
+                Studio.Check(work);
+                p.Lines=work.Lines;p.LyricSource=work.LyricSource;p.Draft=null;p.Report=report;
+                return;
+            }
+            if(replies.TimingMismatch||String.IsNullOrWhiteSpace(p.Title))break;
         }
-        p.Report=report;
+        ct.ThrowIfCancellationRequested();
+        Hold(p,report??"Lyrics unavailable. Your vocal timing is saved for another attempt.");
     }
  }
 }
