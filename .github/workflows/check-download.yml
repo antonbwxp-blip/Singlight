@@ -13,23 +13,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --proto '=https' --proto-redir '=https' -sSL --retry 2 --max-time 90 -D headers -o preview.zip -w '%{http_code} %{size_download}\n' 'https://nightly.link/antonbwxp-blip/Singlight/suites/136411259736/artifacts/17305374291'
+          curl --proto '=https' --proto-redir '=https' -sSL --retry 2 --max-time 90 -D headers -o preview.zip -w '%{http_code} %{size_download}\n' 'https://nightly.link/antonbwxp-blip/Singlight/suites/136414687840/artifacts/17306621427'
           grep -Ei '^(HTTP/|content-type:|content-disposition:)' headers
-          echo '8a536ad2795ea5a73b9438e60fbb59c8c21d16f4fff05e58e28d885789f187b3  preview.zip' | sha256sum -c -
+          echo '547553e3fe456cc2de5816732ee2c5e3d7210439c17c170153b3251112988682  preview.zip' | sha256sum -c -
           unzip -tq preview.zip
           unzip -Z1 preview.zip > files.txt
           for item in SinglightStudio.exe Microsoft.Web.WebView2.Core.dll Microsoft.Web.WebView2.WinForms.dll WebView2Loader.dll engine/Separate.exe engine/ffmpeg.exe engine/instrumental.onnx engine/lyrics.bin Source/Studio.rsp Source/App.cs Source/Acoustic.cs Source/Online.cs Source/Sources.cs Source/Maker/Studio.cs Source/RecordingLevel.cs Source/Hurricane.cs Source/Maker/App.cs Singlight-Test.cer Source/SessionTools.cs; do
             grep -Fxi "SinglightStudio/$item" files.txt
           done
-          unzip -p preview.zip SinglightStudio/START-HERE.txt | sed -n '1p' | grep -F '2.20.8 TEST'
+          unzip -p preview.zip SinglightStudio/START-HERE.txt | sed -n '1p' | grep -F '2.20.10 TEST'
           unzip -p preview.zip SinglightStudio/Singlight-Test.cer | sha256sum
       - name: Check whether the launcher is available anonymously
         run: |
           set -eu
-          curl --proto '=https' --proto-redir '=https' -sSL --retry 1 --max-time 120 -D headers -o start.exe -w '%{http_code} %{size_download}\n' 'https://nightly.link/antonbwxp-blip/Singlight/suites/136411259736/artifacts/17306320639'
+          curl --proto '=https' --proto-redir '=https' -sSL --retry 1 --max-time 120 -D headers -o start.exe -w '%{http_code} %{size_download}\n' 'https://nightly.link/antonbwxp-blip/Singlight/suites/136414687840/artifacts/17306342487'
           grep -Ei '^(HTTP/|content-type:|content-disposition:)' headers
           if grep -qE '^HTTP/[^ ]+ 200' headers; then
-            echo 'f63ca0694c1672e1c201beb1d6a8aeb681470d7d713cfb7daf4d6dbc10e1d028  start.exe' | sha256sum -c -
+            echo '6e45f563b4656342965899d613fb6a933d2665a6fd5773e440a32581be21af9e  start.exe' | sha256sum -c -
             file start.exe
           else
             echo 'Direct launcher download requires the authenticated GitHub artifact link.'
