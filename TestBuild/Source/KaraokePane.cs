@@ -565,30 +565,62 @@ namespace VoiceRoom {
             RenderingBias=System.Windows.Media.Effects.RenderingBias.Performance};
         blur.Freeze();return blur;
     }
-    static ImageBrush GlowDither(){
-        const int n=128;
-        var pixels=new byte[n*n*4];
-        var random=new Random(909);
-        for(int i=0;i<pixels.Length;i+=4){
-            int a=random.Next(5);
-            pixels[i]=pixels[i+1]=pixels[i+2]=(byte)(a>=2?255:0);
-            pixels[i+3]=(byte)(a<2?8: a==2?0:a-2);
+    // Composite the two lights before quantization. A fixed triangular
+    // dither preserves fractional shades as the lights move.
+    const int GW=1024,GH=576;
+    readonly int[] shades=new int[GW*GH];
+    readonly short[] grain=new short[GW*GH];
+    WriteableBitmap sky;
+    Point spotCenter;
+    Color tint;
+    static double Falloff(double r){
+        if(r>=1)return 0;
+        return (1-r)*(1-r)/(1+.76*r);
+    }
+    internal void PaintSky(double t){
+        double x1=.19+.21*Math.Sin(.96*t),y1=.44+.34*Math.Cos(1.23*t);
+        double x2=.84+.19*Math.Cos(1.08*t),y2=.47+.39*Math.Sin(.93*t);
+        spotCenter=new Point(x1,y1);
+        for(int y=0;y<GH;y++){
+            double a=(y/(double)GH-y1)/.97,b=(y/(double)GH-y2)/.98;
+            for(int x=0;x<GW;x+=8){
+                double u=(x/(double)GW-x1)/.78,v=(x/(double)GW-x2)/.81;
+                double q=95.0/255*Falloff(v*v+b*b),p=(1-q)/3*Falloff(u*u+a*a);
+                int r=(int)(65536*(16+p*(tint.R-16)+119*q));
+                int g=(int)(65536*(17+p*(tint.G-17)+72*q));
+                int blue=(int)(65536*(24+p*(tint.B-24)+226*q));
+                u+=8.0/GW/.78;v+=8.0/GW/.81;
+                q=95.0/255*Falloff(v*v+b*b);p=(1-q)/3*Falloff(u*u+a*a);
+                int dr=((int)(65536*(16+p*(tint.R-16)+119*q))-r)>>3;
+                int dg=((int)(65536*(17+p*(tint.G-17)+72*q))-g)>>3;
+                int db=((int)(65536*(24+p*(tint.B-24)+226*q))-blue)>>3;
+                for(int i=y*GW+x,end=i+8;i<end;i++){
+                    int d=32768+grain[i]*640;
+                    shades[i]=((r+d)&0xff0000)|(((g+d)>>8)&0xff00)|((blue+d)>>16);
+                    r+=dr;g+=dg;blue+=db;
+                }
+            }
         }
-        var tile=BitmapSource.Create(n,n,96,96,PixelFormats.Bgra32,null,pixels,n*4);
-        tile.Freeze();
-        var brush=new ImageBrush(tile){TileMode=TileMode.Tile,ViewportUnits=BrushMappingMode.Absolute,Viewport=new Rect(0,0,n,n)};
-        brush.Freeze();return brush;
+        sky.WritePixels(new Int32Rect(0,0,GW,GH),shades,GW*4,0);
+    }
+    void InitSky(Grid field,Color color){
+        tint=color;
+        if(sky!=null)return;
+        var rng=new Random(909);
+        for(int i=0;i<grain.Length;i++)grain[i]=(short)(rng.Next(256)-rng.Next(256));
+        sky=new WriteableBitmap(GW,GH,96,96,PixelFormats.Bgr32,null);
+        field.Background=new ImageBrush(sky){Stretch=Stretch.Fill};
+        foreach(UIElement layer in field.Children)layer.Visibility=Visibility.Collapsed;
     }
     readonly DispatcherTimer motion=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(33)};
     readonly Stopwatch lightTime=new Stopwatch();
-    RadialGradientBrush wash,violet;
+
     readonly RotateTransform spin=new RotateTransform();
     readonly ScaleTransform pulse=new ScaleTransform();
     void MoveGlow(){
         if(!lightTime.IsRunning||disposed||!View.IsVisible)return;
         double t=lightTime.Elapsed.TotalSeconds*.57;
-        wash.Center=wash.GradientOrigin=new Point(.19+.21*Math.Sin(.96*t),.44+.34*Math.Cos(1.23*t));
-        violet.Center=violet.GradientOrigin=new Point(.84+.19*Math.Cos(1.08*t),.47+.39*Math.Sin(.93*t));
+        PaintSky(t);
         var halo=Get<System.Windows.Shapes.Ellipse>("DiscLight");
         double beat=Math.Sin(t*2.55);
         pulse.ScaleX=pulse.ScaleY=1.15+.09*beat;
@@ -605,17 +637,8 @@ namespace VoiceRoom {
         if(!active)return;
         var accent=Singlight.Video.Accent((string)Choice("Theme").SelectedItem);
         var color=Color.FromRgb(accent.R,accent.G,accent.B);
-        ((System.Windows.Shapes.Rectangle)owner.FindName("ThemeLight")).Fill=wash=Light(color,new Point(.14,.34),.78,.97,85);
-        ((System.Windows.Shapes.Rectangle)field.Children[1]).Fill=violet=Light(Color.FromRgb(135,89,250),new Point(.82,.6),.81,.98,95);
-        if(field.Children.Count==2){
-            // Blur only the two moving lights. The tiled dither, art, orbit
-            // stroke, buttons and lyrics are all outside these effects.
-            var blur=SoftGlow(22);
-            ((UIElement)field.Children[0]).Effect=blur;
-            ((UIElement)field.Children[1]).Effect=blur;
-            field.Children.Add(new System.Windows.Shapes.Rectangle{Fill=GlowDither(),IsHitTestVisible=false});
-            halo.Effect=SoftGlow(16);
-        }
+        InitSky(field,color);
+        halo.Effect=SoftGlow(16);
         halo.Fill=Light(color,new Point(.5,.5),.5,.5,166);
         halo.RenderTransformOrigin=new Point(.5,.5);halo.RenderTransform=pulse;
         ring.Stroke=new SolidColorBrush(color);ring.RenderTransform=spin;
@@ -917,13 +940,13 @@ namespace VoiceRoom {
         File.WriteAllText(lrc,"[00:00.65]A little light in the room\n[00:03.20]A little rhythm in my shoes\n[00:06.00]Sing along tonight\n[00:09.50]Take it from the top");
         Start();
         if(!Busy)throw new Exception("Conversion did not start");
-        await Task.Delay(230);double angle=spin.Angle;var spot=wash.Center;
+        await Task.Delay(230);double angle=spin.Angle;var spot=spotCenter;
         var glowField=(Grid)owner.FindName("MakerLight");
-        if(glowField.Children.Count!=3||glowField.Children[0].Effect==null||Get<FrameworkElement>("DiscLight").Effect==null)
+        if(sky==null||!(glowField.Background is ImageBrush)||Get<FrameworkElement>("DiscLight").Effect==null)
             throw new Exception("Missing soft light layers");
         CheckUI.Shot(owner,"glow-start.png");
         await Task.Delay(1150);
-        if(angle==spin.Angle||spot==wash.Center||!motion.IsEnabled)throw new Exception("Static maker glow");
+        if(angle==spin.Angle||spot==spotCenter||!motion.IsEnabled)throw new Exception("Static maker glow");
         if(!Get<FrameworkElement>("DiscLight").IsVisible)throw new Exception("Missing glow");
         CheckUI.Shot(owner,"glow.png");
         for(int i=0;i<2400&&Busy;i++)await Task.Delay(100);
