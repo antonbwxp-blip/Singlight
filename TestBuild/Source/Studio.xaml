@@ -149,10 +149,14 @@
         </StackPanel>
        </Expander>
        <StackPanel x:Name="KeyPanel" Visibility="Collapsed" Margin="0,2,0,14">
+        <TextBlock FontWeight="SemiBold" Text="Singing key" FontSize="15" Margin="0,0,0,7"/>
         <Grid>
-         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="116"/></Grid.ColumnDefinitions>
-         <TextBlock FontWeight="SemiBold" Text="Singing key" FontSize="15"/>
-         <ComboBox Grid.Column="1" x:Name="BackingKey" Height="34" AutomationProperties.Name="Backing key" ToolTip="Semitones from the original. This changes the backing and pitch guide. Your take stays in its recorded key."/>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="57"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+         <Grid.RowDefinitions><RowDefinition Height="40"/><RowDefinition Height="40"/></Grid.RowDefinitions>
+         <TextBlock Text="Original" FontSize="12" Foreground="#BABAD0" VerticalAlignment="Center"/>
+         <ComboBox Grid.Column="1" x:Name="BackingOriginal" FontSize="13" Height="34" AutomationProperties.Name="Original backing key" ToolTip="Correct the estimated key here. This only changes the key labels for this session."/>
+         <TextBlock Grid.Row="1" Text="Sing in" Foreground="#80DEB6" FontSize="12" VerticalAlignment="Center"/>
+         <ComboBox Grid.Row="1" Grid.Column="1" x:Name="BackingKey" FontSize="13" Height="34" AutomationProperties.Name="Singing key" ToolTip="Transpose the music and melody guide. The number is the change in semitones. Your recorded voice stays as sung."/>
         </Grid>
         <TextBlock x:Name="KeyHint" TextWrapping="Wrap" Foreground="#BABAD0" Margin="0,6" FontSize="12"/>
         <Button x:Name="SuggestKey" Height="32" Padding="9,0" Foreground="#80DEB6" Background="#253735" ToolTip="Preview the recommended key before you record">Try suggested key</Button>

@@ -17,7 +17,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("2.20.1.0")]
+[assembly:AssemblyVersion("2.20.2.0")]
 namespace VoiceRoom {
  internal partial class Studio {
     public Window Win;
@@ -472,6 +472,10 @@ namespace VoiceRoom {
             int currentKey=SongKey.Clamp(wantedKey??renderedKey);
             if(checkVideo)initial=new Frames(path,0);
             var data=await Task.Run(()=>Audio.Decode(path,true,checkVideo,0,0,currentKey-renderedKey,checkVideo&&project!=null));
+            bool sameTrack=!switchProject&&(project!=null?project==songProject:SongKey.SameFile(path,backingPath));
+            int detected=sameTrack?recordKeys.Detected:project==null?-1:MusicalKey.Valid(project.DetectedKey);
+            int original=sameTrack?recordKeys.Manual:project==null?-1:MusicalKey.Valid(project.OriginalKey);
+            if(!sameTrack&&detected<0)detected=await Task.Run(()=>MusicalKey.Move(MusicalKey.Estimate(data,2),-currentKey));
             var names=project!=null?new Singlight.SongName{Artist=project.Artist,Title=project.Title}:await Task.Run(()=>Singlight.SongName.Read(path));
             ClearVideo();
             if(selected==2)Choose(result!=null?1:0);
@@ -486,6 +490,7 @@ namespace VoiceRoom {
                 }
             }
             if(switchProject&&Have)ClearPriorTake();
+            recordKeys.Reset(detected,original,currentKey);
             KeepBacking(project,path,data,currentKey,checkVideo,switchProject);
             back=data;backName=Path.GetFileName(path);SetPair(checkVideo?project:null,path);
             if(project!=null)NoteProject(project);
@@ -1023,7 +1028,7 @@ namespace VoiceRoom {
  internal static class Program {
     [STAThread] public static void Main(string[] args){
         if(args.Length==1&&args[0]=="--verify-build"){
-            try{StartupCheck.Run();File.WriteAllText("Check.log","PASS Singlight Studio 2.20.1 build checks");}
+            try{StartupCheck.Run();File.WriteAllText("Check.log","PASS Singlight Studio 2.20.2 build checks");}
             catch(Exception ex){File.WriteAllText("Check.log",ex.ToString());Environment.ExitCode=1;}
             return;
         }

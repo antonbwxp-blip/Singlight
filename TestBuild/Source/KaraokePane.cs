@@ -22,6 +22,18 @@ namespace VoiceRoom {
  internal sealed partial class KaraokePane:IDisposable,Forms.IWin32Window {
     [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
     internal Action CompletedSound;
+    internal KeyChoice videoKeys;
+    Task<int> keyScan;
+    async void ReadMusicalKey(string file,Project project){
+        int detected=project==null?-1:MusicalKey.Valid(project.DetectedKey);
+        int manual=project==null?-1:MusicalKey.Valid(project.OriginalKey);
+        int shift=project==null?0:project.Transpose;
+        videoKeys.Reset(detected,manual,shift,detected<0);
+        var scan=keyScan=detected>=0?Task.FromResult(detected):Task.Run(()=>MusicalKey.FromFile(file));
+        int guess=await scan;
+        if(disposed||scan!=keyScan)return;
+        videoKeys.Reset(guess,videoKeys.Manual,Choice("VideoKey").SelectedIndex-6);
+    }
     readonly Window owner;
     readonly Func<Project,bool,Task> send;
     readonly string[] codes={"en","auto","he","es","fr","de","it","pt","ru","ar","ja","ko","zh","hi","uk","nl","pl","tr"};
@@ -80,7 +92,7 @@ namespace VoiceRoom {
                 Preferences.Save();
             }
         };
-        Choice("VideoKey").ItemsSource=SongKey.Labels;Choice("VideoKey").SelectedIndex=6;
+        videoKeys=new KeyChoice(Choice("VideoOriginal"),Choice("VideoKey"));
         Options("Resolution","Full HD 1080p|HD 720p");Options("Theme","Aurora|Amber|Orchid");
         Bind("Choose",()=>Open(Choose("MP3 audio|*.mp3")));
         Bind("Preview",()=>Play(path));
@@ -407,6 +419,7 @@ namespace VoiceRoom {
                 Label("Source").Text="MP3";
                 Progress(0,"Preview the recording before making your video.");
             }
+            ReadMusicalKey(path,song);
             State();
         }catch(Exception ex){Warn(ex.Message);}
     }
@@ -462,6 +475,10 @@ namespace VoiceRoom {
         job.VideoSheet=videoSheet;job.KeepVocals=exportMode==2;job.WebCheck=Yes("Web");job.Duets=Yes("Duet");
         bool success=false;
         try{
+            job.OriginalKey=videoKeys.Manual;
+            job.DetectedKey=keyScan==null?-1:await keyScan;
+            token.ThrowIfCancellationRequested();
+            if(job.Song!=null){job.Song.DetectedKey=job.DetectedKey;job.Song.OriginalKey=job.OriginalKey;}
             await Task.Run(()=>{
                 if(analyze)job.Separate(path,destination,hq,lang,lrc,theme,height);
                 else if(retry){

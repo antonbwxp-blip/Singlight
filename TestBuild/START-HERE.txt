@@ -1,4 +1,4 @@
-SINGLIGHT STUDIO 2.20.1 TEST   |   WINDOWS x64
+SINGLIGHT STUDIO 2.20.2 TEST   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
 Extract the entire ZIP into a new folder. Open SinglightStudio and double-click
@@ -10,6 +10,22 @@ Keep the engine folder next to it. Recommended system is an up-to-date Windows
 models are bundled. The first run does not need a model download.
 Keep all three WebView2 DLLs with the EXE. The MP3 browser uses the
 Microsoft Edge WebView2 Runtime installed on most Windows 11 PCs.
+
+SINGING IN YOUR KEY
+
+Original key shows an estimate made on your computer. In Make Karaoke
+Video, the estimate uses up to the first 90 seconds. If you see Set key,
+or the estimate seems wrong, choose the song's original major or minor
+key. This labels the music without shifting it. Sing in chooses the
+destination key. For example, C major to B flat major (-2) lowers the
+song two semitones. Select (0) for the original. The two choices at
+-6 and +6 have the same key name but are an octave apart.
+
+The MP4 uses the selected key. The original MP3 and lyric previews stay
+in the original key. In Record, changing Sing in shifts the backing and
+guide for this session. It never moves the pitch of your recorded voice.
+A profile and a melody guide enable a suggested singing key. A song
+that modulates can only show one main key. Confirm it by ear.
 
 WHAT TO TRY FIRST
 

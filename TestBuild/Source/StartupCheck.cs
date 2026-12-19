@@ -26,17 +26,19 @@ namespace VoiceRoom {
         bool mismatch=false;
         try{SongKey.Fit(pad,2,false);}catch(InvalidDataException){mismatch=true;}
         Check(mismatch,"reject timing mismatch");
+        Check(MusicalKey.Target(0,-2)=="B♭ major  (-2)"&&MusicalKey.Target(21,3)=="C minor  (+3)"&&MusicalKey.Note(69)=="A4","named keys");
+        Check(MusicalKey.Estimate(new float[96000],1)==-1&&MusicalKey.Move(-1,-3)==-1,"unknown original key");
         var voice=new SingerProfile{Count=3,Center=55,LowNote=50,HighNote=60};
         var notes=Enumerable.Repeat((byte)120,200).ToArray();
         Check(SongKey.Recommend(voice,notes)==-3&&SongKey.Recommend(null,notes)==null,"key suggestion");
         Check(SongKey.Guide(new byte[]{0,120},-3).SequenceEqual(new byte[]{0,108}),"transposed guide");
         using(var stream=asm.GetManifestResourceStream("Maker.xaml")){
             var panel=(FrameworkElement)XamlReader.Load(stream);
-            Check(panel.FindName("VideoKey")!=null&&panel.FindName("VideoMode")!=null,"video options");
+            Check(panel.FindName("VideoOriginal")!=null&&panel.FindName("VideoKey")!=null&&panel.FindName("VideoMode")!=null,"video options");
         }
         using(var stream=asm.GetManifestResourceStream("Studio.xaml")){
             var window=(Window)XamlReader.Load(stream);
-            foreach(string name in new[]{"Feedback","RecentItems","RecentGroup","BackingKey","SuggestKey","ProfileOn","DirectorStatus","LearnVoice","ForgetVoice","PhraseList","RackRows"})
+            foreach(string name in new[]{"Feedback","RecentItems","RecentGroup","BackingOriginal","BackingKey","SuggestKey","ProfileOn","DirectorStatus","LearnVoice","ForgetVoice","PhraseList","RackRows"})
                 Check(window.FindName(name)!=null,name);
             window.Close();
         }

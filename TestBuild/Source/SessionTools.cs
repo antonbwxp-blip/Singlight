@@ -90,6 +90,7 @@ namespace VoiceRoom {
     string backingPath;
     Project songProject;
     int sessionKey;
+    KeyChoice recordKeys;
     int? suggestion;
     SingerProfile suggestedFor;
     byte[] originalGuide;
@@ -125,15 +126,16 @@ namespace VoiceRoom {
     void UpdateKeyHint(){
         suggestedFor=CurrentProfile();suggestion=SongKey.Recommend(suggestedFor,originalGuide);
         Label("KeyHint").Text=suggestion.HasValue?
-            "Suggested for your range: "+SongKey.Label(suggestion.Value)+(suggestion.Value==0?" key.":" semitones.") :
+            "Suggested for your range: "+MusicalKey.Target(recordKeys.Original,suggestion.Value)+
+            (suggestedFor.LowNote>0&&suggestedFor.HighNote>=suggestedFor.LowNote?"\nTypical notes: "+MusicalKey.Note(suggestedFor.LowNote)+" to "+MusicalKey.Note(suggestedFor.HighNote):"") :
             originalGuide==null?"Select a project with a melody guide for a suggestion.":
             suggestedFor==null?"Use Learn this take in Personal voice profile to get a suggestion.":"Not enough clear melody for a suggestion.";
         Btn("SuggestKey").Visibility=suggestion.HasValue&&suggestion.Value!=sessionKey?Visibility.Visible:Visibility.Collapsed;
-        if(suggestion.HasValue)Btn("SuggestKey").Content="Try "+SongKey.Label(suggestion.Value);
+        if(suggestion.HasValue)Btn("SuggestKey").Content="Try "+MusicalKey.Target(recordKeys.Original,suggestion.Value);
     }
     void RefreshSessions(bool idle){
         Get<StackPanel>("KeyPanel").Visibility=HasTrack?Visibility.Visible:Visibility.Collapsed;
-        Pick("BackingKey").IsEnabled=Btn("SuggestKey").IsEnabled=idle&&HasTrack;
+        Pick("BackingOriginal").IsEnabled=Pick("BackingKey").IsEnabled=Btn("SuggestKey").IsEnabled=idle&&HasTrack;
         Btn("OpenRecent").IsEnabled=Btn("ForgetRecent").IsEnabled=Get<StackPanel>("RecentItems").IsEnabled=idle;
         if(HasTrack&&suggestedFor!=CurrentProfile())UpdateKeyHint();
     }
@@ -142,9 +144,10 @@ namespace VoiceRoom {
         group.IsExpanded=!Preferences.Data.HideRecents;
         group.Expanded+=delegate{Preferences.Data.HideRecents=false;Preferences.Save();};
         group.Collapsed+=delegate{Preferences.Data.HideRecents=true;Preferences.Save();};
-        settingKey=true;Pick("BackingKey").ItemsSource=SongKey.Labels;Pick("BackingKey").SelectedIndex=6;settingKey=false;
+        recordKeys=new KeyChoice(Pick("BackingOriginal"),Pick("BackingKey"));
+        recordKeys.Changed=UpdateKeyHint;
         Pick("BackingKey").SelectionChanged+=async delegate{
-            if(settingKey||Locked||!HasTrack||backingPath==null||Pick("BackingKey").SelectedIndex<0)return;
+            if(recordKeys.Updating||settingKey||Locked||!HasTrack||backingPath==null||Pick("BackingKey").SelectedIndex<0)return;
             int requested=Pick("BackingKey").SelectedIndex-6;
             if(requested==sessionKey)return;
             await LoadTrack(backingPath,songProject,false,requested);

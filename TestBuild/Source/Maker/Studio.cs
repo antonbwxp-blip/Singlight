@@ -30,6 +30,7 @@ namespace Singlight {
   [ScriptIgnore] public bool Pending{get{return Draft!=null&&Lines.Count==0;}}
   public double Duration;
   public int Height=1080,Transpose;
+  public int DetectedKey=-1,OriginalKey=-1;
   public bool StoredBacking,ExplicitVocalName;
   public List<Line> Lines=new List<Line>();
   [ScriptIgnore] public string Folder;
@@ -130,6 +131,7 @@ namespace Singlight {
   }
   public Action<int,string> Report=(i,s)=>{};
   public bool WebCheck,Duets,KeepVocals,InstrumentalOnly;
+  public int DetectedKey=-1,OriginalKey=-1;
   public string VideoSheet;
   public CancellationToken Cancel;
   public string Work;
@@ -173,7 +175,7 @@ namespace Singlight {
     string stem=Path.Combine(output,name.TrimEnd(' ','.')+(KeepVocals?" - With vocals":" - Karaoke")),folder=stem;
     for(int n=2;Directory.Exists(folder)||File.Exists(folder);n++)folder=stem+" ("+n+")";
     Directory.CreateDirectory(folder);
-    Song=new Project{NamedVideo=true,Dual=!KeepVocals&&!InstrumentalOnly,KeepVocals=KeepVocals,ExplicitVocalName=KeepVocals,VocalMode=KeepVocals?2:hq?1:0,Original=file,Hash=sig,Title=title,Artist=artist,AudioStem=SongName.Stem(artist,title),Duration=duration,Folder=folder,Theme=theme,Height=height};
+    Song=new Project{DetectedKey=DetectedKey,OriginalKey=OriginalKey,NamedVideo=true,Dual=!KeepVocals&&!InstrumentalOnly,KeepVocals=KeepVocals,ExplicitVocalName=KeepVocals,VocalMode=KeepVocals?2:hq?1:0,Original=file,Hash=sig,Title=title,Artist=artist,AudioStem=SongName.Stem(artist,title),Duration=duration,Folder=folder,Theme=theme,Height=height};
     try{FF("-protocol_whitelist file,pipe -f mp3 -i input.mp3 -map 0:v:0 -an -frames:v 1 -vf scale=640:640:force_original_aspect_ratio=increase,crop=640:640 cover.png");if(File.Exists(W("cover.png")))File.Copy(W("cover.png"),Song.PathFor("Cover.png"));}catch(Exception){Cancel.ThrowIfCancellationRequested();}
     if(lrc!=null){
      if(Path.GetDirectoryName(lrc)==Path.Combine(Home,"timings") && Path.GetFileNameWithoutExtension(lrc)!=sig)throw new Exception("This recording changed. Choose the MP3 again before using its saved lyrics.");

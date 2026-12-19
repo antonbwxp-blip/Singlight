@@ -67,4 +67,5 @@ KaraokePane.cs
 Updates.cs
 ArtistAlignment.cs
 SessionTools.cs
+MusicalKey.cs
 VoiceRepair.cs

@@ -14,7 +14,12 @@ namespace VoiceRoom {
         await SendToRecorder(p,true);
         if(!OnRecord||!HasTrack||!cachedProject||stripped!=back||Pick("BackingMode").SelectedIndex!=0||
             Recording||stage==null||!stage.Visible||sessionKey!=3)throw new Exception("Automatic Record transfer");
+        if(Pick("BackingKey").Text!="C minor  (+3)")throw new Exception("Wrong label after rendering: "+Pick("BackingKey").Text);
         var music=back;
+        Pick("BackingOriginal").SelectedIndex=1;
+        if(Pick("BackingKey").Text!="E♭ major  (+3)"||back!=music||sessionKey!=3||Locked)throw new Exception("Correct source key changed the audio");
+        Pick("BackingOriginal").SelectedIndex=22;
+        Console.WriteLine("PASS singing key labels and original key override");
         Pick("BackingMode").SelectedIndex=1;
         for(int j=0;j<600&&Locked;j++)await Task.Delay(50);
         if(Locked||!cachedProject||back==music||Pick("BackingMode").SelectedIndex!=1||sessionKey!=3)throw new Exception("Vocal version switch");
@@ -24,7 +29,7 @@ namespace VoiceRoom {
         Console.WriteLine("PASS Record handoff, idle microphone, both versions, existing instrumental reuse");
         Pick("BackingKey").SelectedIndex=6;
         for(int j=0;j<600&&Locked;j++)await Task.Delay(50);
-        if(Locked||sessionKey!=0||!ReplaceSinger||stripped!=null||!cachedProject||songProject!=p)
+        if(Pick("BackingKey").Text!="A minor  (0)"||Locked||sessionKey!=0||!ReplaceSinger||stripped!=null||!cachedProject||songProject!=p)
             throw new Exception("Re-key the guide without stale backing");
         Console.WriteLine("PASS recording key change with the voice version selected");
         var sample=Enumerable.Range(0,Audio.Rate*5).Select(n=>(float)(.19*Math.Sin(n*Math.PI*2*233/Audio.Rate))).ToArray();
@@ -45,6 +50,23 @@ namespace VoiceRoom {
  }
  internal static class Integration {
     static void Ensure(bool ok,string name){if(!ok)throw new Exception(name);}
+    static void CheckNamedKeys(){
+        for(int key=0;key<24;key++){
+            var notes=key<12?new[]{0,4,7}:new[]{0,3,7};
+            var samples=new float[Audio.Rate*3];
+            foreach(var step in notes){
+                double hz=130.81278265*Math.Pow(2,(key%12+step)/12.0);
+                for(int i=0;i<samples.Length;i++)samples[i]+=(float)((step==0?.24:.14)*Math.Sin(i*2*Math.PI*hz/Audio.Rate));
+            }
+            int found=MusicalKey.Estimate(samples,1);
+            Ensure(found==key,"Key "+key+" estimated "+found);
+            for(int shift=-6;shift<=6;shift++){
+                int moved=MusicalKey.Move(key,shift);
+                Ensure(moved/12==key/12&&MusicalKey.Move(moved,-shift)==key,"Mode or shift");
+            }
+        }
+        Console.WriteLine("PASS detected 24 major and minor triads, round-tripped 312 shifts");
+    }
     static int Frequency(float[] x){
         int count=0;
         for(int n=Audio.Rate*4;n<Audio.Rate*5;n++)if(x[n-1]<=0&&x[n]>0)count++;
@@ -57,6 +79,8 @@ namespace VoiceRoom {
             gen.FF("-f lavfi -i sine=frequency=220:sample_rate=44100:duration=4 -ac 2 -c:a libmp3lame -b:a 192k -metadata artist=Demo -metadata title=Fixture input.mp3");
             var sample=gen.W("input.mp3");var lrc=gen.W("notes.lrc");
             File.WriteAllText(lrc,"[00:00.40]Silver light\n[00:02.00]Turn to me");
+            CheckNamedKeys();
+            Ensure(MusicalKey.FromFile(sample)==-1,"Single tone incorrectly assigned a key");
             StudioTests.TestRelease(sample);
             StudioTests.Run();
             // Read only the artist's public metadata. Never log or save the description.
@@ -87,10 +111,11 @@ namespace VoiceRoom {
                 var job=new Engine{Duets=mode==2,WebCheck=false,InstrumentalOnly=mode==1,KeepVocals=mode==2};
                 job.Separate(sample,temp,false,"en",lrc,"Aurora",720);
                 var p=job.Song;
+                p.OriginalKey=21;
                 p.Transpose=mode==2?-3:3;
                 job.Render(p,0);
                 var q=Project.Open(p.PathFor("Song.singlight"));songs[mode]=q;
-                Ensure(q.Transpose==p.Transpose&&q.Dual==(mode==0)&&q.KeepVocals==(mode==2),"Export settings");
+                Ensure(q.OriginalKey==21&&q.Transpose==p.Transpose&&q.Dual==(mode==0)&&q.KeepVocals==(mode==2),"Export settings");
                 Ensure(Directory.GetFiles(q.Folder,"*.mp4").Length==(mode==0?2:1),"MP4 count");
                 Ensure(File.Exists(q.PathFor("Karaoke.mp4"))&&q.Lines.Count==2,"Primary video and lines");
                 if(mode!=1){

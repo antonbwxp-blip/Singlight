@@ -25,7 +25,7 @@
   </Grid>
  </Border>
  <Viewbox x:Name="Options" Grid.Row="1" Stretch="Uniform" Margin="0,12,0,8">
-  <Grid Width="976" Height="425">
+  <Grid Width="976" Height="451">
    <Grid.ColumnDefinitions><ColumnDefinition Width="367"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
    <Border Style="{DynamicResource panel}" Padding="22,20">
     <Grid>
@@ -56,13 +56,15 @@
    </Border>
    <Border Grid.Column="2" Style="{DynamicResource panel}" Padding="23,20">
     <Grid>
-     <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="79"/><RowDefinition Height="79"/><RowDefinition Height="29"/><RowDefinition Height="40"/><RowDefinition Height="39"/><RowDefinition Height="39"/><RowDefinition Height="39"/></Grid.RowDefinitions>
+     <Grid.RowDefinitions><RowDefinition Height="60"/><RowDefinition Height="79"/><RowDefinition Height="79"/><RowDefinition Height="29"/><RowDefinition Height="40"/><RowDefinition Height="39"/><RowDefinition Height="39"/><RowDefinition Height="39"/></Grid.RowDefinitions>
      <Grid>
-       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="107"/></Grid.ColumnDefinitions>
-       <TextBlock Text="Export" FontWeight="SemiBold" FontSize="15" Margin="0,0,12,0"/>
-       <ComboBox Grid.Column="1" x:Name="VideoMode" Height="34" FontSize="14" ToolTip="Which MP4 files to make for a new project" AutomationProperties.Name="Video versions"/>
-       <TextBlock Grid.Column="2" Text="Key" FontWeight="SemiBold" FontSize="15" Margin="18,0,10,0"/>
-       <ComboBox Grid.Column="3" x:Name="VideoKey" Height="34" FontSize="14" ToolTip="Transpose the MP4 without changing its tempo. The source MP3 stays in its original key." AutomationProperties.Name="Video key in semitones"/>
+       <Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+       <TextBlock Grid.Column="0" Style="{StaticResource small}" Text="Export" Margin="0,0,0,39"/>
+       <ComboBox Grid.Column="0" x:Name="VideoMode" Height="34" FontSize="13" VerticalAlignment="Bottom" ToolTip="Select one or both video versions." AutomationProperties.Name="Export"/>
+       <TextBlock Grid.Column="2" Style="{StaticResource small}" Text="Original key" Margin="0,0,0,39"/>
+       <ComboBox Grid.Column="2" x:Name="VideoOriginal" Height="34" FontSize="13" VerticalAlignment="Bottom" ToolTip="Estimated from the music. Choose the original key yourself if the estimate sounds wrong." AutomationProperties.Name="Original key"/>
+       <TextBlock Grid.Column="4" Style="{StaticResource small}" Foreground="#80DEB6" Text="Sing in" Margin="0,0,0,39"/>
+       <ComboBox Grid.Column="4" x:Name="VideoKey" Height="34" FontSize="13" VerticalAlignment="Bottom" ToolTip="Key of the exported video. Numbers are semitones from the original. The source MP3 stays unchanged." AutomationProperties.Name="Sing in"/>
       </Grid>
      <Grid Grid.Row="1">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -88,7 +90,7 @@
       <CheckBox x:Name="Review" HorizontalAlignment="Left">Preview song before rendering</CheckBox>
       <CheckBox x:Name="Chime" HorizontalAlignment="Right" IsChecked="True" ToolTip="Play a soft sound once when the video is ready">Completion sound</CheckBox>
      </Grid>
-     <TextBlock Grid.Row="5" Grid.RowSpan="3" x:Name="Summary" TextWrapping="Wrap" Visibility="Collapsed" Foreground="#CDD0E6"/>
+     <TextBlock Grid.Row="5" Grid.RowSpan="2" x:Name="Summary" TextWrapping="Wrap" Visibility="Collapsed" Foreground="#CDD0E6"/>
     </Grid>
    </Border>
   </Grid>
