@@ -30,7 +30,33 @@
 </header>
 <section class="section" id="learn"><div class="kicker">Learn Singlight · 7 min 49 sec</div>
 <h2>Follow one song from <span class="mint">import to mix.</span></h2>
-<p>See the controls up close in 43 illustrated steps. Download the 1080p walkthrough with English narration and selectable English and Hebrew subtitles. Or open a chapter below for the written steps.</p>
+<p>Watch the 43 steps here, or choose a chapter to jump ahead. Use the player’s captions menu for English or Hebrew.</p>
+<style>
+#lesson-player{width:100%;max-height:72vh;aspect-ratio:16/9;display:block;border-radius:16px;background:#10111b;object-fit:contain}
+#lesson-controls{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:14px 0 20px}
+#lesson-controls select,#lesson-controls button{font:inherit;border:1px solid #505568;background:#202336;color:#fff;padding:10px 14px;border-radius:10px;cursor:pointer;max-width:100%}
+#lesson-controls button{background:#80deba;color:#10111b;font-weight:700}
+#lesson-controls select{flex:1;min-width:10em}
+#lesson-controls :focus-visible{outline:3px solid #ab97ff;outline-offset:3px}
+</style>
+<video id="lesson-player" controls playsinline preload="metadata" aria-label="Singlight Studio tutorial" width="1920" height="1080" style="height:auto" src="./Singlight-Guide.mp4">
+<track kind="subtitles" src="./singlight-en.vtt" srclang="en" label="English">
+<track kind="subtitles" src="./singlight-he.vtt" srclang="he" label="עברית">
+</video>
+<div id="lesson-controls"><label for="lesson-select">Chapter</label><select id="lesson-select"><option value="0">0:00 · Start</option><option value="31.083">0:31 · Video</option><option value="96.333">1:36 · Lyrics</option><option value="141.917">2:22 · Timing</option><option value="183.417">3:03 · Export video</option><option value="205.167">3:25 · Record</option><option value="268.833">4:29 · Playback</option><option value="322.917">5:23 · Studio</option><option value="383.667">6:24 · Coaching</option><option value="409.417">6:49 · Mix</option><option value="431.417">7:11 · Projects</option></select><button type="button" id="lesson-jump">Play chapter</button></div>
+<p id="lesson-error" hidden role="status">The player couldn’t load the video. Use the tutorial download below.</p>
+<script>
+(()=>{
+const v=document.getElementById('lesson-player'),sel=document.getElementById('lesson-select'),err=document.getElementById('lesson-error');
+const play=()=>{v.currentTime=Number(sel.value);v.play().catch(()=>{if(v.error)err.hidden=false})};
+document.getElementById('lesson-jump').addEventListener('click',play);
+sel.addEventListener('change',play);
+v.addEventListener('timeupdate',()=>{if(document.activeElement!==sel)sel.selectedIndex=Math.max(0,Array.from(sel.options).filter(o=>Number(o.value)<=v.currentTime).length-1)});
+v.addEventListener('error',()=>err.hidden=false);
+v.addEventListener('playing',()=>err.hidden=true);
+if(v.error)err.hidden=false;
+})();
+</script>
 <div class="actions"><a class="btn" href="https://github.com/antonbwxp-blip/Singlight/releases/download/v2.20.15/Singlight-Guide.mp4">Download tutorial · 24 MiB</a><a href="https://github.com/antonbwxp-blip/Singlight/releases/download/v2.20.15/Singlight-Preview.mp4">One-minute preview · 5 MiB</a></div>
 <p><button type="button" style="cursor:pointer;background:#242536;color:#80deba;font:inherit;padding:.5em 1em;border-radius:12px;border:1px solid #47516a" onclick="const he=this.getAttribute('aria-pressed')!=='true';this.setAttribute('aria-pressed',String(he));this.textContent=he?'Show English steps':'הצגת הוראות בעברית';document.querySelectorAll('#learn details span[lang]').forEach(e=>e.hidden=e.lang!==(he?'he':'en'))" aria-pressed="false">הצגת הוראות בעברית</button></p>
 <details id="lesson-1"><summary><span class="mint">0:00</span> &nbsp; Start</summary><p><strong>From song to studio</strong><br><span lang="en">In this tour, we'll turn a demo called Afterglow into a karaoke video, record a vocal, and save a finished mix.</span><span lang="he" dir="rtl" hidden>במדריך הזה נהפוך את שיר ההדגמה לסרטון קריוקי, נקליט שירה ונשמור מיקס סופי.</span></p><p><strong>Choose your music</strong><br><span lang="en">Open Make Karaoke Video and select Choose MP3. Pick a song you have permission to use. Listen to the preview to check the version.</span><span lang="he" dir="rtl" hidden>בחרו קובץ מוזיקה שמותר לכם להשתמש בו. האזינו לתצוגה המקדימה כדי לוודא שזו הגרסה הנכונה.</span></p><p><strong>Start with a link</strong><br><span lang="en">You can also paste a supported link into the top bar. With automatic import on, copying a link while this tab is active can start the import.</span><span lang="he" dir="rtl" hidden>אפשר גם להדביק קישור נתמך בסרגל העליון. כשייבוא אוטומטי פעיל, העתקת קישור יכולה להתחיל את הייבוא.</span></p></details>

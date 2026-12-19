@@ -1,0 +1,442 @@
+WEBVTT
+
+10
+00:00:00.000 --> 00:00:04.253
+In this tour, we'll turn a demo called Afterglow into
+
+11
+00:00:04.253 --> 00:00:08.933
+a karaoke video, record a vocal, and save a finished mix.
+
+20
+00:00:09.333 --> 00:00:14.591
+Open Make Karaoke Video and select Choose M P 3. Pick a song
+
+21
+00:00:14.591 --> 00:00:19.849
+you have permission to use. Listen to the preview to check the version.
+
+30
+00:00:20.250 --> 00:00:23.727
+You can also paste a supported link into the
+
+31
+00:00:23.727 --> 00:00:27.205
+top bar. With automatic import on, copying a link
+
+32
+00:00:27.205 --> 00:00:30.683
+while this tab is active can start the import.
+
+40
+00:00:31.083 --> 00:00:35.716
+Choose both versions to practice once with the singer and once
+
+41
+00:00:35.716 --> 00:00:40.350
+without. If you only need one video, select that version here.
+
+50
+00:00:40.750 --> 00:00:45.966
+Afterglow is in A minor. If the estimate is wrong, correct
+
+51
+00:00:45.966 --> 00:00:51.183
+Original key here. This changes the labels without shifting the audio.
+
+60
+00:00:51.583 --> 00:00:57.418
+If the chorus feels high, try minus two in Sing in. The
+
+61
+00:00:57.418 --> 00:01:02.766
+exported music moves down two semitones. Zero keeps the original pitch.
+
+70
+00:01:03.166 --> 00:01:07.658
+Choose the language you hear, even when the artist's name
+
+71
+00:01:07.658 --> 00:01:12.600
+is written in another alphabet. For a Hebrew song, select Hebrew.
+
+80
+00:01:13.000 --> 00:01:16.558
+Vocal removal controls separation quality. Try Enhanced
+
+81
+00:01:16.558 --> 00:01:20.625
+if the lead voice comes through. Listen for
+
+82
+00:01:20.625 --> 00:01:24.183
+missing instruments as well as leftover vocals.
+
+90
+00:01:24.583 --> 00:01:28.366
+Set the resolution for your screen. For this example,
+
+91
+00:01:28.366 --> 00:01:32.149
+choose ten eighty P and Glow. Check that the
+
+92
+00:01:32.149 --> 00:01:35.933
+highlighted words are easy to read from a distance.
+
+100
+00:01:36.333 --> 00:01:39.962
+Keep online lyric search on to compare text
+
+101
+00:01:39.962 --> 00:01:43.137
+with the recording. If verification is incomplete,
+
+102
+00:01:43.137 --> 00:01:46.766
+review the draft and check the repeated choruses.
+
+110
+00:01:47.166 --> 00:01:51.037
+Already have a timed lyric file? Select Use L
+
+111
+00:01:51.037 --> 00:01:54.478
+R C. Pick a file for this exact
+
+112
+00:01:54.478 --> 00:01:58.350
+recording. An acoustic version can have very different timing.
+
+120
+00:01:58.749 --> 00:02:04.133
+For a duet, turn on two voice detection. The colors help you
+
+121
+00:02:04.133 --> 00:02:09.516
+see whose turn it is. Check overlapping lines carefully in the preview.
+
+130
+00:02:09.916 --> 00:02:13.628
+Select Preview before rendering. Listen at the first
+
+131
+00:02:13.628 --> 00:02:17.804
+verse, the second chorus and the ending. That helps
+
+132
+00:02:17.804 --> 00:02:21.516
+distinguish a constant delay from a missing line.
+
+140
+00:02:21.916 --> 00:02:26.646
+When lyrics are available, choose Edit lyrics. If every line
+
+141
+00:02:26.646 --> 00:02:31.850
+arrives late by the same amount, start with the timing controls.
+
+150
+00:02:32.250 --> 00:02:36.381
+Choose a line with a clear first syllable. In Afterglow,
+
+151
+00:02:36.381 --> 00:02:40.100
+listen for the first word of Follow the light.
+
+160
+00:02:40.500 --> 00:02:46.117
+Play the cue, then tap as the singer begins. Listen again before
+
+161
+00:02:46.117 --> 00:02:51.266
+making a second change. Use headphones to hear the attack clearly.
+
+170
+00:02:51.666 --> 00:02:55.298
+If the highlight appears late, move it earlier.
+
+171
+00:02:55.298 --> 00:02:59.384
+If it appears too soon, move it later. Reset
+
+172
+00:02:59.384 --> 00:03:03.016
+to zero if the adjustment makes things worse.
+
+180
+00:03:03.416 --> 00:03:06.755
+Back in the video settings, choose Warm piano
+
+181
+00:03:06.755 --> 00:03:10.511
+and press the small play button to hear it.
+
+182
+00:03:10.511 --> 00:03:13.850
+Select silent mode if you prefer no notification.
+
+190
+00:03:14.250 --> 00:03:17.596
+Check the destination above the progress bar.
+
+191
+00:03:17.596 --> 00:03:21.420
+Choose Make karaoke video. Wait for the export
+
+192
+00:03:21.420 --> 00:03:24.766
+to finish before moving the project folder.
+
+200
+00:03:25.166 --> 00:03:30.049
+After rendering, choose Record with video. To return another day,
+
+201
+00:03:30.049 --> 00:03:34.933
+open the Record tab and choose Afterglow in Recent projects.
+
+210
+00:03:35.333 --> 00:03:39.349
+Choose the version with vocals while you learn the melody.
+
+211
+00:03:39.349 --> 00:03:43.766
+Switch to Instrumental when you're ready to sing the lead yourself.
+
+220
+00:03:44.166 --> 00:03:48.033
+Here, Original is a fixed reference. Only Sing in
+
+221
+00:03:48.033 --> 00:03:51.900
+changes. It shifts the backing and melody guide while
+
+222
+00:03:51.900 --> 00:03:55.766
+your recorded voice stays at the pitch you sang.
+
+230
+00:03:56.166 --> 00:03:59.389
+Choose the microphone you're actually singing into. Sing
+
+231
+00:03:59.389 --> 00:04:02.210
+the loudest part of the chorus and
+
+232
+00:04:02.210 --> 00:04:05.433
+lower the input gain if the signal clips.
+
+240
+00:04:05.833 --> 00:04:09.578
+Wear headphones to keep the backing out of
+
+241
+00:04:09.578 --> 00:04:12.855
+the microphone. Adjust Monitor for comfortable listening.
+
+242
+00:04:12.855 --> 00:04:16.599
+This control does not set the exported volume.
+
+250
+00:04:17.000 --> 00:04:20.658
+Press Record, sing the first verse, then stop.
+
+251
+00:04:20.658 --> 00:04:24.774
+Listen before starting again. Save a take you like
+
+252
+00:04:24.774 --> 00:04:28.433
+before you replace it or close the app.
+
+260
+00:04:28.833 --> 00:04:32.283
+Click the waveform where the chorus starts. Use
+
+261
+00:04:32.283 --> 00:04:35.733
+the timeline height slider above it for a
+
+262
+00:04:35.733 --> 00:04:39.183
+larger view. Rewind returns you to the beginning.
+
+270
+00:04:39.583 --> 00:04:43.618
+Original plays the untreated voice. Mastered lets you
+
+271
+00:04:43.618 --> 00:04:47.148
+hear the processing. Mix adds the backing.
+
+272
+00:04:47.148 --> 00:04:51.183
+Compare the same few seconds in each mode.
+
+280
+00:04:51.583 --> 00:04:55.082
+If your entire vocal sounds late, adjust Vocal
+
+281
+00:04:55.082 --> 00:04:59.017
+timing a little. Replay the same consonant against the
+
+282
+00:04:59.017 --> 00:05:02.516
+beat. Check the end of the song too.
+
+290
+00:05:02.916 --> 00:05:07.273
+Choose Adjust trim to clean up the beginning and end. Keep a
+
+291
+00:05:07.273 --> 00:05:11.266
+little space before the first breath and after the final note.
+
+300
+00:05:11.666 --> 00:05:15.440
+Try automatic detection, preview the selection, and adjust
+
+301
+00:05:15.440 --> 00:05:18.742
+the start and end markers. Apply only
+
+302
+00:05:18.742 --> 00:05:22.516
+after checking that the final syllable is intact.
+
+310
+00:05:22.916 --> 00:05:27.364
+Choose a preset close to the sound you want. Toggle Voice filters
+
+311
+00:05:27.364 --> 00:05:32.183
+off and on while listening to the same line at a similar loudness.
+
+320
+00:05:32.583 --> 00:05:37.299
+Raise noise reduction until the room gets quieter. If soft
+
+321
+00:05:37.299 --> 00:05:42.016
+consonants disappear or the voice sounds watery, back it down.
+
+330
+00:05:42.416 --> 00:05:47.299
+Add a little reverb. Listen to the gaps between words. If
+
+331
+00:05:47.299 --> 00:05:52.183
+the tail of one word covers the next, shorten the effect.
+
+340
+00:05:52.583 --> 00:05:57.591
+Start with light pitch correction. Listen for natural slides and
+
+341
+00:05:57.591 --> 00:06:02.599
+vibrato. Reduce correction if the notes sound like hard steps.
+
+350
+00:06:03.000 --> 00:06:06.597
+In the effects rack, try AI Voice Fixer on a
+
+351
+00:06:06.597 --> 00:06:09.835
+difficult take. Then listen in Mix and ease in
+
+352
+00:06:09.835 --> 00:06:13.433
+Vocal Blend if the voice feels separate from the music.
+
+360
+00:06:13.833 --> 00:06:18.549
+Use Dry and Wet to blend the original and processed sound. Save
+
+361
+00:06:18.549 --> 00:06:23.266
+your settings as a preset with a name you'll recognize next time.
+
+370
+00:06:23.666 --> 00:06:27.555
+Open AI Vocal Director for up to three observations
+
+371
+00:06:27.555 --> 00:06:31.877
+about the whole take. For example, if the volume varies
+
+372
+00:06:31.877 --> 00:06:35.766
+widely, repeat the chorus at a consistent mic distance.
+
+380
+00:06:36.166 --> 00:06:40.297
+Below the Director, open Personal voice profile. Learn from
+
+381
+00:06:40.297 --> 00:06:44.886
+at least three seconds of clean solo singing. A profile
+
+382
+00:06:44.886 --> 00:06:49.016
+and melody guide can help suggest a comfortable key.
+
+390
+00:06:49.416 --> 00:06:52.894
+Listen in Mix. Bring the backing down until
+
+391
+00:06:52.894 --> 00:06:56.372
+the words are clear, then adjust Your vocal.
+
+392
+00:06:56.372 --> 00:06:59.849
+Check the quiet verse and the loudest chorus.
+
+400
+00:07:00.249 --> 00:07:05.417
+Choose Save audio, then the mix you want. Use wave for further
+
+401
+00:07:05.417 --> 00:07:11.016
+editing or M P 3 for sharing. Check the measured level after export.
+
+410
+00:07:11.416 --> 00:07:15.198
+Drag the bar under Recent projects to change its
+
+411
+00:07:15.198 --> 00:07:19.401
+height. In a wide window, drag the sidebar edge to
+
+412
+00:07:19.401 --> 00:07:23.183
+change its width. Double click either handle to reset.
+
+420
+00:07:23.583 --> 00:07:28.008
+Before deleting a project, check the folder in the
+
+421
+00:07:28.008 --> 00:07:32.925
+warning. Everything in a dedicated project folder is permanently removed,
+
+422
+00:07:32.925 --> 00:07:37.350
+including recordings you added. Save a separate copy first.
+
+430
+00:07:37.750 --> 00:07:41.577
+Open the export folder and listen to the saved mix
+
+431
+00:07:41.577 --> 00:07:45.022
+outside Singlight. If you can hear the backing, the
+
+432
+00:07:45.022 --> 00:07:48.850
+first breath and the final note, you're ready to share.
+
