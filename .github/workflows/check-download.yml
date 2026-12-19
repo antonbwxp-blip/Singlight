@@ -8,16 +8,18 @@ jobs:
   check:
     permissions:
       contents: write
-    if: github.repository == 'antonbwxp-blip/Singlight' && github.event.before == '7a58653028ea7ce34385f8ed86d795dc630fd828'
+      actions: read
+    if: github.repository == 'antonbwxp-blip/Singlight' && github.event.before == 'c21128a31262955c049a36aa74a9633df62d95d8'
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
       - name: Check download without sign-in and compare to original ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          curl --proto '=https' --proto-redir '=https' -sSL --retry 2 --max-time 90 -D headers -o preview.zip -w '%{http_code} %{size_download}\n' 'https://nightly.link/antonbwxp-blip/Singlight/suites/136489241329/artifacts/17317253658'
-          grep -Ei '^(HTTP/|content-type:|content-disposition:)' headers
+          gh api repos/antonbwxp-blip/Singlight/actions/artifacts/17317253658/zip > preview.zip
           echo '98c16c3da40d52e9a7d0b1cdf9b3941f429ccc62f3acacd4a61bce020e8b0e89  preview.zip' | sha256sum -c -
           unzip -tq preview.zip
           unzip -Z1 preview.zip > files.txt
