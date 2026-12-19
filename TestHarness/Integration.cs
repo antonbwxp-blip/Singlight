@@ -308,6 +308,7 @@ namespace VoiceRoom {
                 }
                 Console.WriteLine("PASS export mode "+mode+", project reopen, video files");
             }
+            KaraokePane.TestDownloadCleanup(sample,temp,songs);
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             var studio=new Studio(temp);
             var win=studio.Win;win.ShowInTaskbar=false;win.Opacity=0;
@@ -350,6 +351,10 @@ namespace Singlight {
         var tags=SongName.Read(mp3);
         var imported=new Project{Artist=tags.Artist,Title=tags.Title,Duration=179};
         Console.WriteLine("Hurricane import round trip artist={0}, title={1}, matches={2}",tags.Artist,tags.Title,IsHurricane(imported));
+        TestStorm(IsHurricane(imported),"cleaned YouTube MP3 tags");
+        var escaped=SongName.Parse(SongName.Clean("Eden Golan - Hurricane | Israel 🇮🇱 | Official Music Video | Eurovision 2024")+".mp3",null,null);
+        TestStorm(IsHurricane(new Project{Artist=escaped.Artist,Title=escaped.Title,Duration=178.6}),"flag and separators");
+        TestStorm(!IsHurricane(new Project{Artist="Eden Golan",Title="Hurricane | Israel | Live | Eurovision 2024",Duration=178}),"live suffix");
         var probe=new Project{Artist="עדן גולן",Title="הוריקן",Duration=178};
         TestStorm(IsHurricane(probe),"Hebrew title");
         probe.Title="Eden Golan - Hurricane | Israel | Official Music Video | Eurovision 2024";
@@ -368,9 +373,45 @@ namespace Singlight {
         var rows=HurricaneRows(body);
         TestStorm(rows!=null&&rows.Length==37,"no verified lyric source");
         TestStorm(HurricaneRows(String.Join("\n",rows.Take(36)))==null,"accepted truncated ending");
+        string excerpt=VideoSheet("Credits\nLyrics: Example writer\n\n"+body+"\n\nDirected by Example");
+        TestStorm(excerpt!=null&&HurricaneRows(excerpt).Length==37,"description without a standalone heading");
+        var weak=HurricaneFixture(rows,0);
+        weak.Artist=tags.Artist;weak.Title=tags.Title;
+        var few=new[]{0,3,8,14,20,23,27,28};
+        weak.Lines=few.Select(r=>weak.Lines[r]).ToList();
+        TestStorm(weak.Lines.Sum(l=>l.Text.Split(' ').Length)<45,"fixture must fail previous threshold");
+        var voice=new byte[150+50*179];
+        for(int frame=150;frame<voice.Length;frame++){
+            double rel=(frame-150)/50.0;
+            if((rel>=11&&rel<=80)||(rel>=88&&rel<=146)||(rel>=165&&rel<=174))
+                voice[frame]=(byte)(100+frame%25);
+        }
+        weak.PitchGuide=Convert.ToBase64String(voice);
+        weak.Folder=Directory.CreateDirectory(Path.Combine(folder,"Weak")).FullName;
+        File.Copy(mp3,weak.PathFor("Instrumental.mp3"),true);
+        Hold(weak,"Earlier attempt");weak.Save();
+        weak=Project.Open(weak.PathFor("Song.singlight"));
+        Resolve(weak,CancellationToken.None,excerpt);
+        TestStorm(weak.LyricSource!=null&&weak.Lines.Count==38&&!weak.Pending&&weak.LyricSource.Contains("guide"),"sparse voice recovery");
+        Studio.Check(weak);
+        var blank=new Project{Artist=tags.Artist,Title=tags.Title,Duration=179,Folder=weak.Folder};
+        Hold(blank,"Earlier attempt");
+        Resolve(blank,CancellationToken.None,excerpt);
+        TestStorm(blank.Pending&&blank.LyricSource==null&&blank.TimingPreview!=null&&blank.TimingPreview.Count==38,"no words needs preview");
+        using(var preview=new SongPreview(blank,blank.TimingPreview,true)){
+            TestStorm(preview.Controls.OfType<System.Windows.Forms.Button>().Any(b=>b.Text.Contains("Render")),"missing preview render button");
+        }
+        TestStorm(blank.Pending&&blank.Lines.Count==0&&blank.Draft.Count==0,"cancel keeps draft");
+        AcceptTimingPreview(blank);
+        TestStorm(!blank.Pending&&blank.Draft==null&&blank.Lines.Count==38&&blank.TimingPreview==null,"accept the studio timeline");
+        Studio.Check(blank);
+        Console.WriteLine("PASS Hurricane cleaned MP3 tags, credit heading, sparse vocal timing, no words, preview cancellation and acceptance");
         var wrong=HurricaneFixture(rows,0);
         foreach(var l in wrong.Lines)l.Text="a totally unrelated piece of music";
         TestStorm(!AlignHurricane(wrong,rows)&&wrong.LyricSource==null,"wrong song");
+        wrong.PitchGuide=weak.PitchGuide;
+        Resolve(wrong,CancellationToken.None,body);
+        TestStorm(wrong.Pending&&wrong.LyricSource==null&&wrong.Lines.Count==0,"unrelated audio exported");
         var partial=HurricaneFixture(rows,0);
         partial.Lines.RemoveRange(19,3);
         TestStorm(!AlignHurricane(partial,rows),"missing verse");
@@ -378,6 +419,7 @@ namespace Singlight {
         Resolve(shifted,CancellationToken.None,body);
         TestStorm(!shifted.Pending&&Math.Abs(shifted.Lines.Last().A-175.46)<.02,"lead-in");
         var p=HurricaneFixture(rows,0);
+        p.Title=tags.Title;p.Artist=tags.Artist;
         p.Folder=Directory.CreateDirectory(Path.Combine(folder,"Storm")).FullName;
         File.Copy(Path.Combine(folder,"input.mp3"),p.PathFor("Instrumental.mp3"),true);
         Hold(p,"Earlier unsuccessful attempt");p.Save();
@@ -574,6 +616,37 @@ namespace Singlight {
             }
         }
         Console.WriteLine("PASS live acoustic text, altered reference rejected, simulated vocal timings and both endings");
+    }
+ }
+}
+
+namespace VoiceRoom {
+ internal sealed partial class KaraokePane {
+    internal static void TestDownloadCleanup(string sample,string directory,Project[] songs){
+        string root=Directory.CreateDirectory(Path.Combine(directory,"InAppDownloads")).FullName;
+        string f=Path.Combine(root,"test.mp3");
+        File.Copy(sample,f);
+        if(ImportedDownload.Capture(sample,root)!=null)throw new Exception("External file eligible for cleanup");
+        var ticket=ImportedDownload.Capture(f,root);
+        if(ticket==null||!ticket.VerifiedDuplicate(songs[0])||!ticket.VerifiedDuplicate(songs[2])||
+            ticket.VerifiedDuplicate(songs[1]))throw new Exception("Wrong audio duplicate check");
+        var held=Project.Open(songs[0].PathFor("Song.singlight"));
+        Singlight.Lyrics.Hold(held,"Pending conversion");
+        if(ticket.VerifiedDuplicate(held))throw new Exception("Unfinished conversion allowed cleanup");
+        string other=songs[0].PathFor("WithVocals.mp4");
+        File.Move(other,other+".missing");
+        try{if(ticket.VerifiedDuplicate(songs[0]))throw new Exception("Incomplete dual export allowed cleanup");}
+        finally{File.Move(other+".missing",other);}
+        File.AppendAllText(f,"changed");
+        if(ticket.VerifiedDuplicate(songs[0])||ticket.Recycle(IntPtr.Zero)||!File.Exists(f))
+            throw new Exception("Replaced download eligible for cleanup");
+        string extra=Path.Combine(root,"unchanged.mp3");File.Copy(sample,extra);
+        ticket=ImportedDownload.Capture(extra,root);
+        if(ticket==null||!ticket.VerifiedDuplicate(songs[0]))throw new Exception("Export no longer intact");
+        bool sent=ticket.Recycle(IntPtr.Zero);
+        if(sent==File.Exists(extra)||!File.Exists(sample)||!File.Exists(ImportedDownload.Original(songs[0]))||!File.Exists(f))
+            throw new Exception("Wrong download recycled");
+        Console.WriteLine("PASS download cleanup gates, export completeness and source protection. Shell recycle: "+sent);
     }
  }
 }

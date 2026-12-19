@@ -18,8 +18,10 @@ namespace Singlight {
             return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(Key(String.Join("",rows))))).Replace("-","");
     }
     internal static string VideoSheet(string description){
-        if(String.IsNullOrWhiteSpace(description)||description.Length>50000||
-           !Regex.IsMatch(description,LyricsHeader))return null;
+        if(String.IsNullOrWhiteSpace(description)||description.Length>50000)return null;
+        var verified=HurricaneRows(description);
+        if(verified!=null)return String.Join("\n",verified);
+        if(!Regex.IsMatch(description,LyricsHeader))return null;
         return String.Join("\n",CleanSheet(description));
     }
     static string ReferenceText(string text,double duration){
@@ -268,13 +270,16 @@ namespace Singlight {
             // Start every comparison from the original vocal timing. No audio
             // processing, saving, rendering or project state changes on a miss.
             var work=CloneDraft(new Project{Title=p.Title,Artist=p.Artist,Hash=p.Hash,
-                Duration=p.Duration,Lines=p.Draft??p.Lines});
+                Duration=p.Duration,PitchGuide=p.PitchGuide,Lines=p.Draft??p.Lines});
             report=lookup(work,ct,video,replies,budget);
             ct.ThrowIfCancellationRequested();
             if(work.LyricSource!=null){
                 Studio.Check(work);
                 p.Lines=work.Lines;p.LyricSource=work.LyricSource;p.Draft=null;p.Report=report;
                 return;
+            }
+            if(work.TimingPreview!=null){
+                Hold(p,report);p.TimingPreview=work.TimingPreview;return;
             }
             if(replies.TimingMismatch||String.IsNullOrWhiteSpace(p.Title))break;
         }

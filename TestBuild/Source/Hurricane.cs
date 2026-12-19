@@ -62,24 +62,37 @@ namespace Singlight {
         string key=Key(Regex.Replace(name??"", @"(?i)\s+-\s+Topic\s*$",""));
         return key=="edengolan"||key=="עדןגולן"||key=="edengolanעדןגולן"||key=="עדןגולןedengolan";
     }
-    internal static bool IsHurricane(Project p){
-        if(!(p.Duration>=174&&p.Duration<=200))return false;
-        string artist=(p.Artist??"").Trim();
-        string title=Regex.Replace(p.Title??"", @"\s*\(\d+\)\s*$","").Trim();
+    // Match both raw video metadata and the cleaned MP3 tags written by
+    // ConvertVideo. Windows filename cleanup removes vertical bars and colons.
+    static int HurricaneIdentity(Project p){
+        if(!(p.Duration>=174&&p.Duration<=201))return 0;
+        string artist=(p.Artist??"").Trim(),title=(p.Title??"").Trim();
+        title=Regex.Replace(title,@"\s*(?:\(\d+\)|\[(?:QV_NQ5F_iXY|u60Ge6klIts)\])\s*$","").Trim();
+        title=Regex.Replace(title,@"[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]","").Trim();
+        if(Regex.IsMatch(title,@"(?i)\b(live|cover|remix|instrumental|sped|slowed|rehearsal|karaoke|acoustic|final|ביצוע חי)\b"))return 0;
         for(int i=0;i<3;i++)title=BaseTitle(title);
         if(HurricaneArtist(title)){title=artist;artist="Eden Golan";}
-        if(Regex.IsMatch(title,@"(?i)\b(live|cover|remix|instrumental|sped|slowed|rehearsal|karaoke|acoustic|final)\b"))return false;
-        var named=Regex.Match(title,@"(?i)^(?:עדן גולן\s*[-\u2013]\s*הוריקן\s*[^\p{L}\p{N}]*)?(?:eden\s+golan|עדן\s+גולן)\s*[-\u2013]\s*(.+)$");
-        if(named.Success){
-            if(String.IsNullOrEmpty(artist)||Same(artist,"Unknown Artist")||Same(artist,"Eurovision Song Contest"))artist="Eden Golan";
-            title=named.Groups[1].Value;
-        }
-        title=Regex.Replace(title,@"(?i)\s*[|_]\s*(?:israel\b|official (?:israeli entry|music video)|eurovision\b).*$","").Trim();
+        bool missing=String.IsNullOrWhiteSpace(artist)||Same(artist,"Unknown Artist");
+        bool channel=Same(artist,"Eurovision Song Contest")||Same(artist,"KAN")||Same(artist,"כאן");
         string key=Key(title);
-        if(key!="hurricane"&&key!="הוריקן"&&key!="hurricaneisrael"&&key!="hurricaneeurovision2024israel"&&
-            key!="hurricaneeurovision2024"&&key!="hurricaneהוריקן"&&key!="הוריקןhurricane"&&key!="הוריקןedengolanhurricane")return false;
-        return HurricaneArtist(artist)||((artist==""||Same(artist,"Unknown Artist"))&&Math.Abs(p.Duration-178)<=3);
+        foreach(string prefix in new[]{"עדןגולןהוריקןedengolan","edengolanעדןגולן","edengolan","עדןגולן"}){
+            if(!key.StartsWith(prefix,StringComparison.Ordinal))continue;
+            if(missing||channel)artist="Eden Golan";
+            key=key.Substring(prefix.Length);break;
+        }
+        // Use a closed set of credit suffixes, never a general title prefix.
+        var names=new[]{"hurricane","הוריקן","hurricaneהוריקן","הוריקןhurricane","הוריקןedengolanhurricane"};
+        string[] credits={"","israel","eurovision2024israel","eurovision2024","israeleurovision2024",
+            "officialmusicvideo","officialvideo","officialaudio","officiallyricsvideo","lyrics",
+            "israelofficialmusicvideoeurovision2024","israelofficialvideoeurovision2024",
+            "israelofficialmusicvideoeurovisionsongcontest2024","officialmusicvideoeurovision2024",
+            "officialisraelientryforeurovision2024","officialisraelientryforeurovisionsongcontest2024"};
+        if(!names.Any(n=>credits.Any(c=>key==n+c)))return 0;
+        if(HurricaneArtist(artist))return 2;
+        if(channel&&key.EndsWith("israelofficialmusicvideoeurovision2024",StringComparison.Ordinal))return 2;
+        return missing&&Math.Abs(p.Duration-178.5)<=3?1:0;
     }
+    internal static bool IsHurricane(Project p){return HurricaneIdentity(p)>0;}
     static string[] HurricanePage(string html){
         var time=TimeSpan.FromSeconds(2);
         string body=Regex.Replace(html,@"(?is)<!--.*?-->|<(script|style|noscript)\b[^>]*>.*?</\1\s*>"," ",RegexOptions.None,time);
@@ -87,7 +100,11 @@ namespace Singlight {
     }
     static string HurricaneCatalog(Project catalog,CancellationToken token){
         const string url="https://lrclib.net/api/search?artist_name=Eden%20Golan&track_name=Hurricane";
-        var records=FetchLyrics(url,token);
+        Record[] records=null;
+        try{records=FetchLyrics(url,token);}catch(Exception){token.ThrowIfCancellationRequested();}
+        return ReadHurricaneRecords(catalog,token,records??new Record[0]);
+    }
+    static string ReadHurricaneRecords(Project catalog,CancellationToken token,IEnumerable<Record> records){
         foreach(var r in records){
             token.ThrowIfCancellationRequested();
             if(r==null||r.instrumental||!r.duration.HasValue||Math.Abs(r.duration.Value-179)>2.5||
@@ -100,6 +117,17 @@ namespace Singlight {
         return null;
     }
     static string GetHurricaneReference(CancellationToken token){
+        // Direct records remain usable when a search response is empty, stale
+        // or rate limited. The metadata and complete text still have to match.
+        foreach(string id in new[]{"9397160","28181409"}){
+            token.ThrowIfCancellationRequested();
+            try{
+                var data=FetchText("https://lrclib.net/api/get/"+id,token,3900);
+                var record=Studio.Json().Deserialize<Record>(data);
+                string result=ReadHurricaneRecords(new Project(),token,new[]{record});
+                if(result!=null)return result;
+            }catch(Exception){token.ThrowIfCancellationRequested();}
+        }
         foreach(string url in new[]{HurricaneMirror,"https://www.youtube.com/watch?v=QV_NQ5F_iXY","https://www.youtube.com/watch?v=u60Ge6klIts"}){
             token.ThrowIfCancellationRequested();
             try{
@@ -204,13 +232,94 @@ namespace Singlight {
         p.Lines=output;p.LyricSource="Eden Golan / Hurricane (official bilingual lyrics)";
         return true;
     }
+    // If too few word onsets survived, compare the saved isolated-vocal
+    // track against the song structure. Do not infer lyrics from pitch.
+    static bool HurricaneVoice(Project p,double shift){
+        var data=p.Guide();
+        if(data==null||Math.Abs(data.Length-150-50*p.Duration)>55)return false;
+        Func<double,double,double> density=(from,to)=>{
+            int a=Math.Max(150,150+(int)Math.Round((from+shift)*50));
+            int b=Math.Min(data.Length,150+(int)Math.Round((to+shift)*50));
+            if(b<=a)return 0;
+            int voiced=0;
+            for(int j=a;j<b;j++)if(data[j]>0)voiced++;
+            return voiced/(double)(b-a);
+        };
+        double singing=new[]{density(11,27),density(33,78),density(88,98),density(99,145),density(165,174)}.Min();
+        double breaks=(density(1,9)+density(82,87)+density(160,164))/3;
+        return singing>=.12&&breaks<singing*.72;
+    }
+    static bool PrepareHurricaneGuide(Project p,string[] verified){
+        if(HurricaneIdentity(p)!=2||verified.Length!=37||
+            TokenDigest(Words(String.Join(" ",verified),0))!=HurricaneKey)return false;
+        var rows=verified.ToList();rows.Insert(33,verified[32]);
+        var heard=new List<Word>();
+        foreach(var l in p.Lines){
+            if(l==null||String.IsNullOrWhiteSpace(l.Text)||l.Text.Length>500||Filler(l.Text)||
+               !(l.A>=0&&l.A<l.B&&l.B<=p.Duration+.05))continue;
+            var group=Words(l.Text,0).ToArray();
+            for(int i=0;i<group.Length;i++){
+                group[i].Time=l.A+(l.B-l.A)*i/group.Length;
+                heard.Add(group[i]);
+            }
+            if(heard.Count>6000)return false;
+        }
+        var expected=new List<Word>();var section=new List<int>();
+        for(int r=0;r<33;r++){
+            var group=Words(rows[r],0).ToArray();
+            for(int j=0;j<group.Length;j++){
+                group[j].Time=HurricaneStarts[r]+(HurricaneEnd(r)-HurricaneStarts[r])*j/group.Length;
+                expected.Add(group[j]);section.Add(r<8?0:r<19?1:r<22?2:3);
+            }
+        }
+        var map=AnchorMap(heard,expected.ToArray());
+        var offsets=new List<double>();
+        for(int i=0;i<map.Length;i++)if(map[i]>=0)offsets.Add(heard[map[i]].Time-expected[i].Time);
+        double shift=offsets.Count>=8?Median(offsets):0;
+        if(Math.Abs(shift)<.45)shift=0;
+        bool plausible=shift>=-4&&shift<=20&&174.29+shift<=p.Duration+.15;
+        if(!plausible)shift=0;
+        int[] hits=new int[4];
+        for(int i=0;i<map.Length;i++)
+            if(map[i]>=0&&Math.Abs(heard[map[i]].Time-expected[i].Time-shift)<2.15)hits[section[i]]++;
+        bool standard=Math.Abs(p.Duration-shift-178.6)<=2.1;
+        bool anchored=hits.Sum()>=12&&hits.Count(n=>n>=3)>=3&&hits[0]+hits[1]>=4&&hits[2]+hits[3]>=4;
+        bool automatic=standard&&plausible&&anchored&&HurricaneVoice(p,shift);
+        // With weak or contradictory evidence, the user must hear and approve
+        // the guide. Keep the original transcript until Render is chosen.
+        var lines=new List<Line>();
+        for(int r=0;r<rows.Count;r++){
+            double start=HurricaneStarts[r]+shift,end=Math.Min(p.Duration,HurricaneEnd(r)+shift);
+            if(end-start<.2)return false;
+            int count=Words(rows[r],0).Count();
+            var marks=Enumerable.Range(0,count).Select(i=>i/(double)count).ToArray();
+            lines.Add(new Line(start,end,rows[r]){Marks=marks,Check="Review"});
+        }
+        Studio.Check(new Project{Duration=p.Duration,Lines=lines});
+        if(automatic){
+            p.Lines=lines;p.LyricSource="Hurricane / bilingual lyrics and vocal timing guide";
+        }else p.TimingPreview=lines;
+        return true;
+    }
+    internal static void AcceptTimingPreview(Project p){
+        if(!p.Pending||p.TimingPreview==null)throw new InvalidOperationException("Preview unavailable.");
+        Studio.Check(new Project{Duration=p.Duration,Lines=p.TimingPreview});
+        p.Lines=p.TimingPreview;p.TimingPreview=null;p.Draft=null;
+        p.LyricSource="Studio timing accepted in preview";
+        p.Report="You selected the studio timing. Use Sync lyrics to adjust it if needed.";
+    }
     static string CheckHurricane(Project p,string[] candidates,Action mismatch){
         foreach(var body in candidates){
             var rows=HurricaneRows(body);
             if(rows==null)continue;
             if(AlignHurricane(p,rows))return "38 timed lines, including the Hebrew ending. Preview the final chorus to check the sync.";
+            if(PrepareHurricaneGuide(p,rows)){
+                if(p.LyricSource!=null)return "38 studio lines matched to the vocal track. Word times are estimated.";
+                if(mismatch!=null)mismatch();
+                return "Verified words, estimated timing. Check the studio version in preview, then choose Render if it fits.";
+            }
             if(mismatch!=null)mismatch();
-            return "The official lyrics did not line up with this audio. Check the version or open Review draft.";
+            return "Timing did not match. Check that the artist and recording are correct.";
         }
         return "Could not retrieve the complete bilingual lyrics. Check the connection or use Edit lyrics to import an LRC.";
     }

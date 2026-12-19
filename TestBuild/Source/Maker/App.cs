@@ -36,7 +36,8 @@ namespace Singlight {
   public SongPreview(Project p,List<Line> lines,bool render){
    ClientSize=new Size(842,443);Text="Singlight Studio   /   Song preview";
    string path=File.Exists(p.Original)?p.Original:p.PathFor("Instrumental.mp3");
-   Lab(p.Title,30,16,780,36,22,paper,true);
+   bool guided=render&&p.Pending&&p.TimingPreview==lines;
+   Lab(guided?"Estimated timing   /   Check the song before rendering":p.Title,30,16,780,36,22,guided?Video.Part(3):paper,true);
    var clock=Lab("",30,52,780,28,15,grey);
    var current=Lab("",34,90,774,128,30,mint,true);
    var next=Lab("",40,217,762,87,21,grey);
@@ -173,7 +174,7 @@ namespace Singlight {
   }
   void Save(){
    var list=ReadGrid();p.Report=reviewing?"Lyrics accepted in the editor. Preview the timing before rendering.":report.Text;
-   p.Draft=null;p.LyricSource="Editor";p.Lines=list;p.Title=title.Text.Trim();p.Artist=artist.Text.Trim();p.Save();changed=false;DialogResult=DialogResult.OK;Close();
+   p.TimingPreview=null;p.Draft=null;p.LyricSource="Editor";p.Lines=list;p.Title=title.Text.Trim();p.Artist=artist.Text.Trim();p.Save();changed=false;DialogResult=DialogResult.OK;Close();
   }
   bool reviewing;
   internal static bool Reviewable(Line l){

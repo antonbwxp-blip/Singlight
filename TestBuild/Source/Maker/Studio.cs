@@ -27,6 +27,7 @@ namespace Singlight {
   public List<Line> Draft;
   public string LyricSource;
   [ScriptIgnore] public string Reference;
+  [ScriptIgnore] public List<Line> TimingPreview;
   [ScriptIgnore] public bool Pending{get{return Draft!=null&&Lines.Count==0;}}
   public double Duration;
   public int Height=1080,Transpose;

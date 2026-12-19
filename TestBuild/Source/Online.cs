@@ -76,7 +76,7 @@ namespace Singlight {
     static Record[] FetchLyrics(string url,CancellationToken cancel){return Studio.Json().Deserialize<Record[]>(FetchText(url,cancel));}
     sealed class SheetText {public string lyrics{get;set;}}
     static Project CloneDraft(Project p){
-        return new Project{Artist=p.Artist,Title=p.Title,Duration=p.Duration,Hash=p.Hash,Lines=p.Lines.Select(l=>
+        return new Project{Artist=p.Artist,Title=p.Title,Duration=p.Duration,Hash=p.Hash,PitchGuide=p.PitchGuide,Lines=p.Lines.Select(l=>
             new Line(l.A,l.B,l.Text){Marks=l.Marks==null?null:(double[])l.Marks.Clone(),Singer=l.Singer,Detected=l.Detected,Check=l.Check}).ToList()};
     }
     static string Plain(Project p,CancellationToken cancel){
