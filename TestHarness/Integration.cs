@@ -22,6 +22,11 @@ namespace VoiceRoom {
         var savedMusic=await LoadInstrumental();
         if(savedMusic==back||savedMusic.Length!=back.Length||!music.Take(400000).SequenceEqual(savedMusic.Take(400000)))throw new Exception("Backing reuse");
         Console.WriteLine("PASS Record handoff, idle microphone, both versions, existing instrumental reuse");
+        Pick("BackingKey").SelectedIndex=6;
+        for(int j=0;j<600&&Locked;j++)await Task.Delay(50);
+        if(Locked||sessionKey!=0||!ReplaceSinger||stripped!=null||!cachedProject||songProject!=p)
+            throw new Exception("Re-key the guide without stale backing");
+        Console.WriteLine("PASS recording key change with the voice version selected");
         var sample=Enumerable.Range(0,Audio.Rate*5).Select(n=>(float)(.19*Math.Sin(n*Math.PI*2*233/Audio.Rate))).ToArray();
         Adopt(sample);await Render();busy=false;Refresh();
         if(!NeedsSave||source!=sample||result.Mix==null||!ReplaceSinger)throw new Exception("Monitor and mix");
@@ -54,6 +59,18 @@ namespace VoiceRoom {
             File.WriteAllText(lrc,"[00:00.40]Silver light\n[00:02.00]Turn to me");
             StudioTests.TestRelease(sample);
             StudioTests.Run();
+            // Read only the artist's public metadata. Never log or save the description.
+            var profile=Singlight.Lyrics.Profile(new Project{Artist="Ninth Key",Title="Dark Time Sunshine",Duration=226});
+            string publisher=null;
+            using(var cancel=new CancellationTokenSource(12500)){
+                try{publisher=Singlight.Lyrics.Publisher(profile,cancel.Token);}
+                catch(Exception ex){Console.WriteLine("Publisher unavailable from runner ({0}), using offline fixtures",ex.GetType().Name);}
+            }
+            if(publisher!=null){
+                var rows=Singlight.Lyrics.CleanSheet(publisher);
+                Ensure(rows.Length==76&&Singlight.Lyrics.Digest(rows)==profile.digest,"Incomplete publisher text");
+                Console.WriteLine("PASS live artist metadata and verified 76 lines");
+            }
             var songs=new Project[3];
             for(int mode=0;mode<=2;mode++){
                 var job=new Engine{Duets=mode==2,WebCheck=false,InstrumentalOnly=mode==1,KeepVocals=mode==2};

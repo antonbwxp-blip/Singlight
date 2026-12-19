@@ -29,7 +29,7 @@ namespace VoiceRoom {
 #if PREVIEW || VERIFYAUDIO
             return Path.Combine(Environment.CurrentDirectory,"preferences-test.json");
 #else
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Singlight Studio","preferences-live.json");
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Singlight Studio","preferences-2.20-test.json");
 #endif
         }
     }
@@ -38,6 +38,7 @@ namespace VoiceRoom {
         try{
             string input=FilePath;
 #if !PREVIEW && !VERIFYAUDIO
+            if(!File.Exists(input))input=Path.Combine(Path.GetDirectoryName(input),"preferences-live.json");
             if(!File.Exists(input))input=Path.Combine(Path.GetDirectoryName(input),"preferences.json");
 #endif
             if(File.Exists(input)&&new FileInfo(input).Length<1024*1024){

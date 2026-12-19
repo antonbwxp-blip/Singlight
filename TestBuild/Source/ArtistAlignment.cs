@@ -135,6 +135,10 @@ namespace Singlight {
         var p=new Project{Title="Ninth Key- DARK TIME SUNSHINE",Artist="Ninth Key",Duration=226};
         var known=Profile(p);
         if(known==null||known.video!="s8oMtypgXOs"||!known.followAudio||known.counts.Sum()!=486)throw new InvalidDataException("Artist match");
+        if(Profile(new Project{Artist="Ninth Key - Topic",Title="DARK TIME SUNSHINE (feat. Ekoh & Lo Spirit) (Official Video) (2)",Duration=226})!=known||
+           Profile(new Project{Artist="Ninth Key",Title="DARK TIME SUNSHINE (live)",Duration=226})!=null||
+           Profile(new Project{Artist="A different band",Title="DARK TIME SUNSHINE",Duration=226})!=null)
+            throw new InvalidDataException("Artist credit or alternate edition");
         p.Duration=190;
         if(Profile(p)!=null)throw new InvalidDataException("Wrong recording accepted");
         const string input="Credits\r\nLYRICS-\r\n[Chorus]\r\nSilver lantern\r\nChorus 3\r\n#end";

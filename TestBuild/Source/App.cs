@@ -167,6 +167,9 @@ namespace VoiceRoom {
         Refresh();
     }
     void Alert(Exception ex){
+#if PREVIEW
+        if(!Win.ShowInTaskbar)throw new InvalidOperationException("Unattended session stopped",ex);
+#endif
         Say(ex.Message);MessageBox.Show(Win,ex.Message,"Singlight Studio",MessageBoxButton.OK,MessageBoxImage.Information);
     }
     void Say(string message){Label("Status").Text=message;Label("Status").ToolTip=message;}

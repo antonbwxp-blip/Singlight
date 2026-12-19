@@ -32,6 +32,10 @@ namespace Singlight {
             string title=BaseTitle(p.Title),artist=p.Artist;
             if(s.followAudio){
                 title=Regex.Replace(title,@"(?i)\s*\(\d+\)$","").Trim();
+                // Downloaders can append both a feature credit and a video label.
+                // Preserve release identifiers such as "live", "edit" and "remix".
+                for(int k=0;k<3;k++)title=BaseTitle(title);
+                artist=Regex.Replace(artist??"", @"(?i)\s+-\s+Topic\s*$","").Trim();
                 var m=Regex.Match(title,@"^(.+?)\s*[-\u2013\u2014]\s+(.+)$");
                 if(m.Success&&Same(m.Groups[1].Value,s.artist)){
                     title=m.Groups[2].Value;

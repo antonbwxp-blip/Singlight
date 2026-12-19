@@ -10,6 +10,7 @@ Keep the engine folder next to it. Recommended system is an up-to-date Windows
 models are bundled. The first run does not need a model download.
 Keep all three WebView2 DLLs with the EXE. The MP3 browser uses the
 Microsoft Edge WebView2 Runtime installed on most Windows 11 PCs.
+
 WHAT TO TRY FIRST
 
 * To try Ninth Key's Dark Time Sunshine again, open a copy of the old
@@ -89,7 +90,7 @@ This is playback processing, not live microphone monitoring.
 Old custom presets keep the individual effect settings. The old hidden
 per-effect blend values reset to 100%. Dry / Wet now sets the overall
 vocal mix. This preview imports your old settings on first use and writes
-its own preferences-live.json so the original preset file stays intact.
+preferences-2.20-test.json so your stable build keeps its own settings.
 
 MICROPHONE AND EQ
 
@@ -143,7 +144,7 @@ progress. The MP4s have a rotating glow around the record and moving light
 at the edges. The editor only opens when you ask for it.
 
 Keep the project folder together, including its MP3s, lyrics, MP4s and
-working files. Both versions creates two MP4s with the same pictures
+working files. Choosing Both versions creates two MP4s with the same pictures
 and three-second count-in. The video ending in " - With Vocals" has the
 singer. The other is instrumental. Start a new project from the original
 MP3 if you want to change which versions are created.
@@ -421,7 +422,7 @@ Select Save preset, enter a name and click Save. Recall a preset from
 the menu. To edit, make changes and save under the same name. Enter a new
 name for a copy. Delete removes the selected custom preset. Reset preset
 restores the selected sound. The app remembers the last processing settings,
-custom presets and maker folder in LocalAppData\Singlight Studio\preferences-live.json.
+custom presets and maker folder in LocalAppData\Singlight Studio\preferences-2.20-test.json.
 This settings file contains no recordings.
 
 SAVE WHEN YOU CHOOSE
