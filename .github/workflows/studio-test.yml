@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   windows:
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -41,6 +41,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $fx="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
+          (Get-Item "$env:WINDIR\System32\onnxruntime.dll").VersionInfo | Select-Object FileVersion,ProductVersion | Format-List
           Copy-Item -Path output\SinglightStudio -Destination checks -Recurse
           Copy-Item TestHarness\Integration.cs checks\Source\Integration.cs
           Push-Location checks\Source
