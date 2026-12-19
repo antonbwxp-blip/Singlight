@@ -9,28 +9,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
-      - name: Check download without sign-in and compare to original ZIP
-        shell: bash
+      - name: Verify Hebrew lyric source formats without logging any song text
+        shell: python
         run: |
-          set -euo pipefail
-          curl --proto '=https' --proto-redir '=https' -sSL --retry 2 --max-time 90 -D headers -o preview.zip -w '%{http_code} %{size_download}\n' 'https://nightly.link/antonbwxp-blip/Singlight/suites/136414687840/artifacts/17306621427'
-          grep -Ei '^(HTTP/|content-type:|content-disposition:)' headers
-          echo '547553e3fe456cc2de5816732ee2c5e3d7210439c17c170153b3251112988682  preview.zip' | sha256sum -c -
-          unzip -tq preview.zip
-          unzip -Z1 preview.zip > files.txt
-          for item in SinglightStudio.exe Microsoft.Web.WebView2.Core.dll Microsoft.Web.WebView2.WinForms.dll WebView2Loader.dll engine/Separate.exe engine/ffmpeg.exe engine/instrumental.onnx engine/lyrics.bin Source/Studio.rsp Source/App.cs Source/Acoustic.cs Source/Online.cs Source/Sources.cs Source/Maker/Studio.cs Source/RecordingLevel.cs Source/Hurricane.cs Source/Maker/App.cs Singlight-Test.cer Source/SessionTools.cs; do
-            grep -Fxi "SinglightStudio/$item" files.txt
-          done
-          unzip -p preview.zip SinglightStudio/START-HERE.txt | sed -n '1p' | grep -F '2.20.10 TEST'
-          unzip -p preview.zip SinglightStudio/Singlight-Test.cer | sha256sum
-      - name: Check whether the launcher is available anonymously
-        run: |
-          set -eu
-          curl --proto '=https' --proto-redir '=https' -sSL --retry 1 --max-time 120 -D headers -o start.exe -w '%{http_code} %{size_download}\n' 'https://nightly.link/antonbwxp-blip/Singlight/suites/136414687840/artifacts/17306342487'
-          grep -Ei '^(HTTP/|content-type:|content-disposition:)' headers
-          if grep -qE '^HTTP/[^ ]+ 200' headers; then
-            echo '6e45f563b4656342965899d613fb6a933d2665a6fd5773e440a32581be21af9e  start.exe' | sha256sum -c -
-            file start.exe
-          else
-            echo 'Direct launcher download requires the authenticated GitHub artifact link.'
-          fi
+          import re, urllib.request as u, urllib.parse as p, json, html, hashlib
+          from html.parser import HTMLParser
+          class Inspect(HTMLParser):
+            def __init__(self):
+              super().__init__(); self.stack=[];self.seen=set()
+            def handle_starttag(self,t,a):
+              if t not in ('br','img','hr','input','meta','link','source'):self.stack.append((t,dict(a).get('class','')[:70],dict(a).get('id','')[:30]))
+            def handle_endtag(self,t):
+              for i in range(len(self.stack)-1,-1,-1):
+                if self.stack[i][0]==t:del self.stack[i:];break
+            def handle_data(self,d):
+              if len(re.findall('[א-ת]',d))>=8 and not any(s[0] in ('script','style') for s in self.stack):
+                k=str(self.stack[-3:]); 
+                if k not in self.seen and len(self.seen)<22: print('CONTAINER',k,len(d)); self.seen.add(k)
+          for slug in ['https://www.nagnu.co.il/אומנים/עדן_בן_זקן_וששון_איפרם_שאולוב/מחול','https://www.youtube.com/watch?v=zWT1gBrngfY','https://lrclib.net/api/search?track_name=מחול']:
+            try:
+              response=u.urlopen(u.Request(p.quote(slug,safe=':/?=&'),headers={'User-Agent':'SinglightStudio/2.20 (https://antonbwxp-blip.github.io/Singlight/)'}),timeout=10)
+              s=response.read(3000000).decode('utf-8','replace')
+              print('HECHECK',p.urlparse(slug).hostname,response.status,len(s),s.count('<br'),len(re.findall('[א-ת]',s)))
+              if 'nagnu' in slug: Inspect().feed(s)
+              if 'lrclib' in slug: print('HECAT',[(r.get('duration'),len(r.get('plainLyrics') or ''),len(r.get('syncedLyrics') or '')) for r in json.loads(s)][:16])
+              if 'youtube' in slug:
+                m=re.search(r'"shortDescription"\s*:\s*("(?:[^"\\]|\\.)*")',s)
+                print('HEYT',len(json.loads(m[1])) if m else 0)
+            except Exception as e: print('HEPROVIDER',type(e).__name__,getattr(e,'code',0))
