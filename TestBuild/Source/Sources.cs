@@ -195,7 +195,7 @@ namespace Singlight {
     sealed class LyricReplies {
         public Project Catalog;
         public List<Line> PreviewClock;
-        public string Label,PlainText,GeniusText,IsraelText,Extra;
+        public string Label,PlainText,GeniusText,IsraelText,Extra,CatalogText;
         public int Round;
         public bool TimingMismatch;
         public string Match(Project p,string video){
@@ -267,6 +267,7 @@ namespace Singlight {
         var heard=lines.SelectMany(l=>Words(l.Text,0)).ToArray();
         if(heard.Length<12||heard.Length>6000)return 0;
         var model=new Dictionary<string,Dictionary<string,ContextVote>>();
+        var gaps=new Dictionary<int,Dictionary<string,List<string>>>();
         int source=0;
         foreach(var body in sheets.Concat(new string[]{null})){
             ct.ThrowIfCancellationRequested();
@@ -276,9 +277,26 @@ namespace Singlight {
             var w=local?heard:Words(String.Join(" ",CleanSheet(body).Where(t=>!SectionCue(t)&&!Filler(t))),0).ToArray();
             if(!local){
                 if(w.Length<12||w.Length>5000||(long)w.Length*heard.Length>8000000)continue;
-                var hits=AnchorMap(heard.ToList(),w).Where(x=>x>=0).ToArray();
+                var anchors=AnchorMap(heard.ToList(),w);
+                var hits=anchors.Where(x=>x>=0).ToArray();
                 if(hits.Length<Math.Max(10,Math.Min(w.Length,heard.Length)*.32)||hits.Last()-hits.First()<10||
                    hits.Select(i=>heard[i].Key).Distinct().Count()<7)continue;
+                // Missing words need two agreeing readings, with adjacent anchors
+                // on each side. Never move a word across a vocal line boundary.
+                for(int a=1;a+4<w.Length;a++){
+                    int at=anchors[a];
+                    if(at<1||anchors[a-1]!=at-1||anchors[a+1]>=0)continue;
+                    int b=a+2;
+                    while(b<w.Length&&anchors[b]<0)b++;
+                    if(b-a>4||b+1>=w.Length||anchors[b]!=at+1||anchors[b+1]!=at+2)continue;
+                    string missing=String.Join(" ",w.Skip(a+1).Take(b-a-1).Select(x=>x.Raw));
+                    if(!Regex.IsMatch(missing,@"^[\p{L}\p{M}'’\- ]{1,40}$"))continue;
+                    Dictionary<string,List<string>> choices;
+                    if(!gaps.TryGetValue(at,out choices))gaps[at]=choices=new Dictionary<string,List<string>>();
+                    string missingKey=String.Join(" ",Words(missing,0).Select(x=>x.Key));
+                    if(!choices.ContainsKey(missingKey))choices[missingKey]=new List<string>();
+                    choices[missingKey].Add(missing);
+                }
             }
             for(int i=2;i+2<w.Length;i++){
                 string key=Neighbours(w,i);
@@ -309,16 +327,34 @@ namespace Singlight {
                 if(!Regex.IsMatch(alt.Value.Text,@"^[\p{L}\p{M}'’\-]{1,35}[\.,!?]?$"))continue;
                 output[j]=alt.Value.Text;edited=true;changed++;
             }
+            bool inserted=false;
+            for(int j=0;j+1<tokens.Length&&line.Check!="Edited";j++){
+                Dictionary<string,List<string>> choices;
+                if(!gaps.TryGetValue(offset+j,out choices)||choices.Count!=1)continue;
+                var additions=choices.Values.First();
+                if(additions.Count<2)continue;
+                output[j]+=" "+additions[0];changed++;edited=inserted=true;
+            }
             offset+=tokens.Length;
             string text=edited?String.Join(" ",output):line.Text;
             if(text.Length>180)return 0;
-            result.Add(new Line(line.A,line.B,text){Marks=line.Marks,Singer=line.Singer,Check="Review",Detected=line.Text});
+            result.Add(new Line(line.A,line.B,text){Marks=inserted?null:line.Marks,Singer=line.Singer,Check="Review",Detected=line.Text});
         }
         if(changed==0)return 0;
         Studio.Check(new Project{Duration=p.Duration,Lines=result});
         p.TimingPreview=result;
         p.Report=changed+" contextual corrections in the preview. Check uncertain words before rendering."+(p.PartialTranscript?" Some sections may be missing.":"");
         return changed;
+    }
+    static string ExactSheet(Project p,Record[] hits){
+        if(String.IsNullOrWhiteSpace(p.Artist))return null;
+        foreach(var r in Candidates(p,hits)){
+            if(!Same(BaseTitle(p.Title),BaseTitle(r.trackName))||!SharedArtist(p.Artist,r.artistName)||
+               Math.Abs(p.Duration-r.duration.Value)>2.1||String.IsNullOrWhiteSpace(r.plainLyrics)||r.plainLyrics.Length>100000)continue;
+            var rows=CleanSheet(r.plainLyrics);
+            if(rows.Length>=4&&rows.Length<=700&&!rows.Any(x=>x.Length>180||Filler(x)))return String.Join("\n",rows);
+        }
+        return null;
     }
     static string CheckOnce(Project p,CancellationToken cancel,string video,LyricReplies replies,int budget){
         cancel.ThrowIfCancellationRequested();
@@ -340,7 +376,12 @@ namespace Singlight {
             var catalog=CloneDraft(p);
             var label=TryRead(()=>hurricane?GetHurricaneReference(ct):acoustic?GetAcousticReference(ct):hebrew?HebrewSource(p,ct,FetchText):sheet==null?null:Publisher(sheet,ct));
             var israel=TryRead(()=>hebrew?IsraelSource(p,ct,FetchText):null);
-            var search=TryRead(()=>hurricane?HurricaneCatalog(catalog,ct):hebrew?HebrewCatalog(catalog,ct,FetchLyrics):Lookup(catalog,ct,FetchLyrics));
+            string raw=null;
+            var search=TryRead(()=>hurricane?HurricaneCatalog(catalog,ct):hebrew?HebrewCatalog(catalog,ct,FetchLyrics):Lookup(catalog,ct,(url,token)=>{
+                var hits=FetchLyrics(url,token);
+                if(raw==null&&sheet==null)raw=ExactSheet(catalog,hits);
+                return hits;
+            }));
             var plain=TryRead(()=>Plain(p,ct));
             bool deeper=replies.Round++>0&&sheet==null&&!hurricane&&!acoustic;
             var genius=TryRead(()=>deeper&&replies.GeniusText==null?DeeperPage(p,true,ct,FetchText):Genius(p,ct,FetchText));
@@ -358,6 +399,10 @@ namespace Singlight {
                     foreach(var task in remaining.Where(t=>t.IsCompleted).ToArray()){
                         remaining.Remove(task);
                         string body=Done(task);
+                        if(task==search&&raw!=null){
+                            LyricReplies.Keep(ref replies.CatalogText,raw);
+                            if(String.IsNullOrWhiteSpace(catalog.Reference))catalog.Reference=raw;
+                        }
                         if(task==search&&task.Status==TaskStatus.RanToCompletion&&catalog.TimingPreview!=null)
                             replies.PreviewClock=catalog.TimingPreview;
                         if(String.IsNullOrWhiteSpace(body))continue;
@@ -390,14 +435,20 @@ namespace Singlight {
         return CheckOnce(p,cancel,video,new LyricReplies(),24000);
     }
 
-    internal static void Resolve(Project p,CancellationToken ct,string video,Action<string> progress=null){
+    internal static void Resolve(Project p,CancellationToken ct,string video,Action<string> progress=null,Func<string> listenAgain=null){
         var replies=new LyricReplies();
         ResolveWithRetries(p,ct,video,progress,CheckOnce,replies);
         ct.ThrowIfCancellationRequested();
         if(p.Pending&&p.TimingPreview==null&&OfferTranscript(p)&&!replies.TimingMismatch&&
            Profile(p)==null&&!IsHurricane(p)&&!IsEverlastingAcoustic(p)){
+            string second=null;
+            if(listenAgain!=null){
+                ct.ThrowIfCancellationRequested();
+                try{second=listenAgain();}catch(Exception){ct.ThrowIfCancellationRequested();}
+            }
+            ct.ThrowIfCancellationRequested();
             try{RefineDraft(p,ct,replies.Extra,replies.GeniusText,replies.PlainText,video,
-                replies.Catalog==null?null:replies.Catalog.Reference,replies.Label,replies.IsraelText);}
+                replies.CatalogText??(replies.Catalog==null?null:replies.Catalog.Reference),replies.Label,replies.IsraelText,second);}
             catch(OperationCanceledException){throw;}
             catch(Exception){ct.ThrowIfCancellationRequested();}
         }

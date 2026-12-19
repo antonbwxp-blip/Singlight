@@ -512,6 +512,13 @@ namespace Singlight {
         Resolve(blank,CancellationToken.None,excerpt);
         TestStorm(blank.Pending&&blank.LyricSource==null&&blank.TimingPreview!=null&&blank.TimingPreview.Count==38,"no words needs preview");
         using(var preview=new SongPreview(blank,blank.TimingPreview,true)){
+            var level=(System.Windows.Forms.TrackBar)preview.Controls["PreviewVolume"];
+            int initial=level.Value;
+            foreach(int gain in new[]{0,42,100,initial}){
+                level.Value=gain;
+                TestStorm(preview.Controls.OfType<System.Windows.Forms.Label>().Any(l=>l.Text==gain+"%"),"preview gain");
+            }
+            Console.WriteLine("PASS independent lyric preview slider, mute, percent and full scale");
             TestStorm(preview.Controls.OfType<System.Windows.Forms.Button>().Any(b=>b.Text.Contains("Render")),"missing preview render button");
         }
         TestStorm(blank.Pending&&blank.Lines.Count==0&&blank.Draft.Count==0,"cancel keeps draft");
@@ -999,19 +1006,28 @@ using System.Threading;
         check(FullText(reverse,all)&&reverse.LyricSource!=null,"source order");
         var recentSong=CloneDraft(p);recentSong.Artist="Rain City Drive";recentSong.Title="Till Midnight (Lyric Video)";
         if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true"){
-            using(var limit=new CancellationTokenSource(9000)){
+            using(var limit=new CancellationTokenSource(12000)){
                 try{
-                    var live=DeeperPage(recentSong,false,limit.Token,(u,t)=>{
-                        var html=FetchText(u,t);
-                        Console.WriteLine("LIVE lirik response bytes "+html.Length+
-                          " heading="+System.Text.RegularExpressions.Regex.IsMatch(html,@"(?is)<h1\b[^>]*>.*?lirik\s+lagu")+
-                          " sections="+html.Contains("[verse"));
-                        return html;
-                    });
-                    Console.WriteLine("LIVE public sheet rows "+(live==null?0:live.Split('\n').Length)+" words "+Words(live??"",0).Count());
-                }catch(Exception ex){Console.WriteLine("LIVE public provider unavailable "+ex.GetType().Name+" "+ex.Message);}
+                    var meta=new Project{Artist="Rain City Drive",Title="Till Midnight",Duration=230.18};
+                    var hits=FetchLyrics(Queries(meta).First(),limit.Token);
+                    string body=ExactSheet(meta,hits);
+                    if(!String.IsNullOrWhiteSpace(body)){
+                        var lines=CleanSheet(body);
+                        Console.WriteLine("LIVE Till Midnight exact untimed reference: "+lines.Length+" rows, "+Words(body,0).Count()+" words");
+                    }else Console.WriteLine("LIVE Till Midnight catalog miss");
+                }catch(Exception ex){Console.WriteLine("LIVE catalog unavailable "+ex.GetType().Name);}
             }
         }
+        var exactHit=new Record{duration=230,trackName="Till Midnight",artistName="Rain City Drive",plainLyrics=all};
+        var exactSong=new Project{Artist="Rain City Drive",Title="Till Midnight",Duration=230.18};
+        check(ExactSheet(exactSong,new[]{exactHit})==all,"keep untimed lyrics");
+        exactHit.duration=215;
+        check(ExactSheet(exactSong,new[]{exactHit})==null,"reject different edit");
+        var lost=CloneDraft(p);lost.Lines[9].Text="north9 green9 river9";lost.Lines[9].Marks=null;
+        string full=all.Replace("stone9","light");
+        Hold(lost,"test");
+        check(OfferTranscript(lost)&&RefineDraft(lost,CancellationToken.None,full,full)==1&&
+            lost.TimingPreview[9].Text.Contains(" light ")&&lost.TimingPreview[9].A==lost.Draft[9].A,"missing word and original timing");
         string address=null;
         string sheetPage="<article><h1>Lirik Lagu Rain&nbsp;City Drive - Till Midnight</h1><p>[verse 1]<br>"+
             String.Join("<br/>",rows)+"</p></article><footer>ignore</footer>";

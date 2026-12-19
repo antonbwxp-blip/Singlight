@@ -214,7 +214,17 @@ namespace Singlight {
     if(lrc!=null)Song.LyricSource="Imported LRC";
     if(lrc==null&&WebCheck){
      Report(78,"Comparing lyric sources with your recording");
-     Lyrics.Resolve(Song,Cancel,VideoSheet,message=>Report(78,message));
+     Lyrics.Resolve(Song,Cancel,VideoSheet,message=>Report(78,message),()=>{
+      if(!analyze||!File.Exists(W("speech.raw"))||Song.Duration>720||!Regex.IsMatch(lang,@"^[a-z]{2,4}$"))return null;
+      Cancel.ThrowIfCancellationRequested();
+      Report(78,"Rechecking uncertain lyrics with the local voice model");
+      // Continuous context instead of resetting the model at each phrase boundary.
+      FF("-f s16le -ar 16000 -ac 1 -i speech.raw -af loudnorm=I=-19:TP=-2:LRA=10 -ar 16000 -ac 1 context.wav");
+      Run("whisper-cli.exe","-m "+Q(Engine("lyrics.bin"))+" -l "+lang+" -t "+Math.Min(6,Math.Max(1,Environment.ProcessorCount-2))+
+          " -ojf -ml 180 -sow -sns -bs 3 -bo 3 context.wav");
+      var reading=Json().Deserialize<Result>(File.ReadAllText(W("context.wav.json")));
+      return String.Join("\n",reading.transcription.Select(x=>x.text.Trim()).Where(x=>x.Length>0&&!Lyrics.Filler(x)));
+     });
      Report(78,Song.Pending?"Waiting for confirmed lyrics.":"Lyrics checked. "+Song.Lines.Count+" lines ready.");
     }
     if(lrc==null&&!WebCheck){

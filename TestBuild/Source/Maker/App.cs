@@ -32,6 +32,7 @@ namespace Singlight {
   }
  }
  class SongPreview:UI {
+  static int previewLevel=100;
   readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=35};
   public SongPreview(Project p,List<Line> lines,bool render){
    ClientSize=new Size(842,443);Text="Singlight Studio   /   Song preview";
@@ -40,13 +41,22 @@ namespace Singlight {
    bool transcript=guided&&p.TranscriptPreview;
    bool partial=transcript&&p.PartialTranscript;
    Lab(partial?"Partial draft   /   Some lyrics may be missing":transcript?"Unverified words   /   Check the lyrics before rendering":guided?"Estimated timing   /   Check the song before rendering":p.Title,30,16,780,36,22,guided?Video.Part(3):paper,true);
-   var clock=Lab("",30,52,780,28,15,grey);
+   var clock=Lab("",30,52,465,28,15,grey);
    var current=Lab("",34,90,774,128,30,mint,true);
    var next=Lab("",40,217,762,87,21,grey);
    current.TextAlign=next.TextAlign=ContentAlignment.MiddleCenter;
    var bar=new TrackBar{Minimum=0,Maximum=(int)Math.Ceiling(p.Duration*100),TickStyle=TickStyle.None,AutoSize=false};
    bar.SetBounds(26,316,790,36);Controls.Add(bar);
    float[] samples=null;VoiceRoom.Device output=null;
+   Lab("Volume",509,52,65,28,15,grey);
+   var volume=new TrackBar{Name="PreviewVolume",AccessibleName="Lyrics preview volume",Minimum=0,Maximum=100,
+    TickStyle=TickStyle.None,AutoSize=false,SmallChange=1,LargeChange=5,Value=previewLevel,BackColor=ink};
+   volume.SetBounds(574,55,179,28);Controls.Add(volume);
+   var percent=Lab(previewLevel+"%",757,52,58,28,15,mint,true);
+   volume.ValueChanged+=delegate{
+    previewLevel=volume.Value;percent.Text=previewLevel+"%";
+    if(output!=null)output.Volume=previewLevel/100f;
+   };
    Action stop=()=>{if(output!=null){output.Dispose();output=null;}};
    Action<double> draw=t=>{
     int i=lines.FindIndex(l=>l.B>t);
@@ -61,7 +71,7 @@ namespace Singlight {
    Action start=()=>{
     stop();if(samples==null)return;
     if(bar.Value>=bar.Maximum-5)bar.Value=0;
-    output=VoiceRoom.Device.Playback(samples,2,bar.Value*.01);output.Start();toggle.Text="Pause";
+    output=VoiceRoom.Device.Playback(samples,2,bar.Value*.01,volume.Value/100f);output.Start();toggle.Text="Pause";
    };
    toggle.Click+=delegate{if(output!=null){stop();toggle.Text="Play";}else try{start();}catch(Exception ex){Warn(ex.Message);}};
    bar.Scroll+=delegate{bool resume=output!=null;stop();draw(bar.Value*.01);if(resume)try{start();}catch(Exception ex){Warn(ex.Message);}};

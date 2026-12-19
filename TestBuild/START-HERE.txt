@@ -1,9 +1,14 @@
 SINGLIGHT STUDIO 2.20.16 TEST   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
+In the song preview, Volume adjusts playback only. Choose 0% to mute.
+It stays at your setting during this session, including after seeking.
+
 If the first lyric search is inconclusive, Singlight checks additional
 sources. The local context model compares nearby words and repeated
-passages. Suggested corrections remain in the preview for review.
+passages. For unresolved songs up to twelve minutes long, new conversions
+can also run a second local transcription with continuous context.
+Suggested corrections remain in the preview for review.
 
 If you downloaded the Start EXE, open it to unpack and launch the app.
 It uses a versioned folder next to the download and leaves older versions
