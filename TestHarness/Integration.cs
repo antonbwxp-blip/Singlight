@@ -245,6 +245,7 @@ namespace VoiceRoom {
             gen.FF("-f lavfi -i sine=frequency=220:sample_rate=44100:duration=4 -ac 2 -c:a libmp3lame -b:a 192k -metadata artist=Demo -metadata title=Fixture input.mp3");
             var sample=gen.W("input.mp3");var lrc=gen.W("notes.lrc");
             File.WriteAllText(lrc,"[00:00.40]Silver light\n[00:02.00]אור כחול");
+            Singlight.Lyrics.TestHebrew();
             Singlight.Lyrics.TestHurricane(gen.Work);
             CheckRecordingLevels(gen);
             CheckNamedKeys();
@@ -360,6 +361,63 @@ namespace Singlight {
     }
     static void TestStorm(bool ok,string step){
         if(!ok)throw new InvalidDataException("Hurricane: "+step);
+    }
+    internal static void TestHebrew(){
+        Action<bool,string> guard=(ok,step)=>{if(!ok)throw new InvalidDataException("Hebrew "+step);};
+        var p=new Project{Title="אורות לניסוי",Artist="Demo / שירה לב",Duration=84};
+        var rows=Enumerable.Range(0,20).Select(i=>"צליל"+i+" חלון"+i+" שמש"+i+" ירח"+i).ToArray();
+        for(int i=0;i<rows.Length;i++)p.Lines.Add(new Line(1+4*i,4+4*i,rows[i]){Marks=new[]{0.0,.3,.55,.72}});
+        var body=String.Join("\n",rows);
+        var lrc=String.Join("\n",rows.Select((r,i)=>"["+Studio.Clock(1+i*4)+"]"+r));
+        var href="/אומנים/עדנה_ושירה_לב/אורות_לניסוי";
+        var html="<section : aria-label=\"מילות השיר אורות לניסוי\" class=\"whitespace-pre-wrap\">"+body+"</section>";
+        var ct=CancellationToken.None;
+        string native=HebrewSource(p,ct,(url,t)=>Uri.UnescapeDataString(url).EndsWith(href)?html:
+            Uri.UnescapeDataString(url).EndsWith("/שירה_לב")?"<a href=\""+href+"\">שיר</a>":null);
+        guard(native==body&&HebrewPage(html,"שיר שונה")==null,"credits and title");
+        guard(HebrewLink("<a href=\"https://example.com"+href+"\">x</a>","שירה לב",p.Title)==null,"unrelated host");
+        guard(HebrewRows("מילים:\n"+body+"\nעיבוד: דוגמה").Length==20&&HebrewRows("פזמון:\n"+body)==null,"credits and repeat cue");
+        guard(WordSequence("שָׁלוֹם")==WordSequence("שלום"),"Hebrew vowel marks");
+        var good=new Record{artistName="עדנה ושירה לב",trackName=p.Title,duration=84,syncedLyrics=lrc};
+        var broken=new Record{artistName="עדנה ושירה לב",trackName=p.Title,duration=106,syncedLyrics=lrc};
+        var catalog=CloneDraft(p);
+        guard(HebrewCatalog(catalog,ct,(url,t)=>new[]{broken})==null,"different edition");
+        catalog=CloneDraft(p);
+        guard(HebrewCatalog(catalog,ct,(url,t)=>new[]{good})!=null,"timed catalog");
+        var wrong=CloneDraft(p);foreach(var l in wrong.Lines)l.Text="טקסט אחר לגמרי כאן";
+        guard(MatchHebrew(wrong,catalog,native,null,null,null)==null,"unrelated vocals");
+        var shortBody=String.Join("\n",rows.Take(14));
+        guard(MatchHebrew(CloneDraft(p),new Project(),shortBody,null,null,null)==null,"truncated sheet");
+        var plain=CloneDraft(p);
+        guard(MatchHebrew(plain,new Project(),native,null,null,null)!=null,"untimed source");
+        var pending=CloneDraft(p);Hold(pending,"unavailable");
+        guard(OfferTranscript(pending)&&pending.Pending&&pending.TranscriptPreview&&pending.TimingPreview.Count==20&&
+            !Object.ReferenceEquals(pending.TimingPreview[0].Marks,pending.Draft[0].Marks),"independent preview");
+        AcceptTimingPreview(pending);
+        guard(!pending.Pending&&!pending.TranscriptPreview&&pending.LyricSource.Contains("Transcription")&&pending.Lines.All(l=>l.Check=="Review"),"draft accepted");
+        Hold(p,"retry");int count=0;
+        ResolveWithRetries(p,ct,null,null,(work,c,v,replies,budget)=>{
+            count++;replies.Label=native;replies.Catalog=catalog;return replies.Match(work,v);
+        });
+        guard(!p.Pending&&count==1&&p.Lines.Count==20&&p.LyricSource.Contains("Nagnu"),"retry with mixed credits");
+        Console.WriteLine("PASS Hebrew catalog, Hebrew source, mixed credits, repeated sections, wrong song, draft preview and acceptance");
+    
+        using(var timeout=new CancellationTokenSource(21000)){
+            var q=new Project{Title="מחול",Artist="Eden Ben Zaken/ששון איפרם שאולוב",Duration=196};
+            string label=null;Record[] records=null;
+            try{label=HebrewSource(q,timeout.Token,FetchText);
+                records=FetchLyrics("https://lrclib.net/api/search?track_name="+Uri.EscapeDataString(q.Title),timeout.Token);}
+            catch(Exception e){Console.WriteLine("Hebrew provider availability "+e.GetType().Name);}
+            var candidate=(records??new Record[0]).FirstOrDefault(r=>r!=null&&r.duration==196&&!String.IsNullOrEmpty(r.syncedLyrics)&&HebrewCredit("עדן בן זקן",r.artistName));
+            if(label==null||candidate==null)Console.WriteLine("::warning::Hebrew live source unavailable. Synthetic checks passed.");
+            else{
+                q.Lines=Studio.ImportText(candidate.syncedLyrics,196);
+                var live=CloneDraft(q);
+                guard(HebrewCatalog(live,CancellationToken.None,(url,t)=>records)!=null,"catalog retrieval");
+                guard(MatchHebrew(q,live,label,null,null,null)!=null&&q.LyricSource.Contains("Nagnu"),"live source cross-check");
+                Console.WriteLine("PASS Hebrew live provider cross-check, "+q.Lines.Count+" timed lines");
+            }
+        }
     }
     internal static void TestHurricane(string folder){
         var tagged=Directory.CreateDirectory(Path.Combine(folder,"Tagged")).FullName;

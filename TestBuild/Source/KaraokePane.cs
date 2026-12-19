@@ -459,7 +459,8 @@ namespace VoiceRoom {
         Btn("Preview").IsEnabled=path!=null;
         Btn("Choose").Content=has?"Change song":"Choose MP3";
         bool guided=has&&Song.Pending&&Song.TimingPreview!=null;
-        Btn("Go").Content=Busy?"Cancel conversion":syncing?"Apply & render":guided?"Preview timing":has&&Song.Pending?"Retry lyrics":has?"Render Video":"Make karaoke video";
+        bool transcript=guided&&Song.TranscriptPreview;
+        Btn("Go").Content=Busy?"Cancel conversion":syncing?"Apply & render":transcript?"Preview draft":guided?"Preview timing":has&&Song.Pending?"Retry lyrics":has?"Render Video":"Make karaoke video";
         Btn("Go").IsEnabled=!web&&path!=null;
         Choice("VideoMode").IsEnabled=!has;
         if(has)Choice("VideoMode").SelectedIndex=Song.Dual?0:Song.KeepVocals?2:1;
@@ -478,7 +479,7 @@ namespace VoiceRoom {
         Show("Send",movie&&!web&&!syncing);Btn("Send").IsEnabled=idle&&movie&&Song.Duration<=1197;
         Label("Destination").ToolTip=Label("Destination").Text=web?Path.Combine(Singlight.Downloads.Folder(),"Singlight"):has?Song.Folder:destination;
         Label("LyricTitle").Foreground=(Brush)new BrushConverter().ConvertFromString(held&&!Busy?"#FFCD77":"#F4F4FA");
-        Label("LyricTitle").Text=held?(Busy?"Checking lyrics...":guided?"Lyrics found. Check the timing.":"No video created. Lyrics unconfirmed."):has?Song.Lines.Count+" timed lines":lrc==null?"Automatic lyrics":Path.GetFileName(lrc);
+        Label("LyricTitle").Text=held?(Busy?"Checking lyrics...":transcript?"Check the detected words.":guided?"Lyrics found. Check the timing.":"No video created. Lyrics unconfirmed."):has?Song.Lines.Count+" timed lines":lrc==null?"Automatic lyrics":Path.GetFileName(lrc);
         Btn("Lrc").Content=lrc==null?"Use LRC":"Clear LRC";
         if(has){
             Choice("Quality").SelectedIndex=Song.VocalMode==1?1:0;
@@ -551,10 +552,14 @@ namespace VoiceRoom {
         bool guided=Song.Pending&&Song.TimingPreview!=null;
         try{
             using(var d=new Singlight.SongPreview(Song,guided?Song.TimingPreview:Song.Lines,true)){
-                if(guided)d.Text="Estimated studio timing   /   Check this version before rendering";
+                if(guided)d.Text=Song.TranscriptPreview?"Detected lyrics   /   Check the words before rendering":"Estimated studio timing   /   Check this version before rendering";
                 render=d.ShowDialog(this)==Forms.DialogResult.OK;
             }
             if(render&&guided){Singlight.Lyrics.AcceptTimingPreview(Song);stale=true;State();}
+            else if(guided&&Song.TranscriptPreview){
+                Song.TimingPreview=null;Song.TranscriptPreview=false;
+                Progress(0,"Draft retained. Choose Retry lyrics or Review draft to correct the words.");State();
+            }
         }
         catch(Exception ex){Warn(ex.Message);}
         finally{dialog=false;SynchronizationContext.SetSynchronizationContext(ctx);}
@@ -629,7 +634,7 @@ namespace VoiceRoom {
             if(job.Song.Pending){
                 stale=true;
                 offerPreview=job.Song.TimingPreview!=null;
-                if(offerPreview)Progress(0,"Preview the studio timing and choose Render if the words line up.");
+                if(offerPreview)Progress(0,job.Song.TranscriptPreview?"Check the detected words before rendering. Choose Back to edit or retry.":"Preview the studio timing and choose Render if the words line up.");
                 else Progress(0,(retry?"Retry finished. ":"")+"No video created. "+(job.Song.Draft.Exists(Singlight.Editor.Reviewable)?
                     "Choose Review draft to check the words.":"Choose Edit lyrics to import an LRC."));
             }else{

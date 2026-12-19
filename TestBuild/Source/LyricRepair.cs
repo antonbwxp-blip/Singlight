@@ -66,9 +66,9 @@ namespace Singlight {
             (Profile(p)!=null&&p.LyricSource==null&&!p.Lines.Any(x=>x.Check=="Synced"))||
             (p.Duration>=60&&p.Lines.Sum(x=>x.Text.Length)<p.Duration*.55);
     }
-    internal const string LyricsHeader=@"(?im)^[ \t]*(?:(?:official|song)[ \t]+)?lyrics[ \t]*[:\-\u2013\u2014\uff1a]?[ \t]*\r?$";
+    internal const string LyricsHeader=@"(?im)^[ \t]*(?:(?:(?:official|song)[ \t]+)?lyrics|מילים:|מילות השיר)[ \t]*[:\-\u2013\u2014\uff1a]?[ \t]*\r?$";
     static bool SectionCue(string text){
-        return Regex.IsMatch(text??"", @"(?i)^(?:repeat[ \t]+)?(?:chorus|verse|bridge|pre[ -]?chorus|refrain)(?:[ \t]+(?:x[ \t]*)?\d+)?[ \t]*:?$");
+        return Regex.IsMatch(text??"", @"(?i)^(?:repeat[ \t]+)?(?:chorus|verse|bridge|pre[ -]?chorus|refrain|פזמון(?: חוזר)?|בית|גשר)(?:[ \t]+(?:x[ \t]*)?\d+)?[ \t]*:?$");
     }
     internal static string[] CleanSheet(string content){
         string text=content.Replace("\r","").Replace("\u200b","").Trim('\uFEFF',' ','\n');
@@ -78,7 +78,7 @@ namespace Singlight {
         foreach(var raw in text.Split('\n')){
             string row=Regex.Replace(raw,@"\s+"," ").Trim();
             if(row==""||Regex.IsMatch(row,@"^\[[^\]]+\]$"))continue;
-            if(Regex.IsMatch(row,@"(?i)^(#\w|https?://|©|℗|credits:|follow us\b)"))break;
+            if(Regex.IsMatch(row,@"(?i)^(#\w|https?://|©|℗|credits:|(?:מילים ולחן|לחן|עיבוד|ביצוע|הפקה מוזיקלית)\s*:|follow us\b)"))break;
             if(!Regex.IsMatch(row,@"[\p{L}\p{N}]"))continue;
             rows.Add(row);
         }

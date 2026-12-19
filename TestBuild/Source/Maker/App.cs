@@ -37,7 +37,8 @@ namespace Singlight {
    ClientSize=new Size(842,443);Text="Singlight Studio   /   Song preview";
    string path=File.Exists(p.Original)?p.Original:p.PathFor("Instrumental.mp3");
    bool guided=render&&p.Pending&&p.TimingPreview==lines;
-   Lab(guided?"Estimated timing   /   Check the song before rendering":p.Title,30,16,780,36,22,guided?Video.Part(3):paper,true);
+   bool transcript=guided&&p.TranscriptPreview;
+   Lab(transcript?"Unverified words   /   Check the lyrics before rendering":guided?"Estimated timing   /   Check the song before rendering":p.Title,30,16,780,36,22,guided?Video.Part(3):paper,true);
    var clock=Lab("",30,52,780,28,15,grey);
    var current=Lab("",34,90,774,128,30,mint,true);
    var next=Lab("",40,217,762,87,21,grey);
@@ -65,7 +66,7 @@ namespace Singlight {
    bar.Scroll+=delegate{bool resume=output!=null;stop();draw(bar.Value*.01);if(resume)try{start();}catch(Exception ex){Warn(ex.Message);}};
    timer.Tick+=delegate{if(output==null)return;draw(output.Seconds);if(output.Ended){stop();toggle.Text="Replay";draw(0);}};
    Btn("Back",146,370,120,42,Close);
-   if(render)Btn(p.Dual?"Render both videos":"Render video",578,370,230,42,()=>{DialogResult=DialogResult.OK;Close();},true);
+   if(render)Btn(transcript?(p.Dual?"Accept and render both":"Accept and render"):p.Dual?"Render both videos":"Render video",578,370,230,42,()=>{DialogResult=DialogResult.OK;Close();},true);
    toggle.Enabled=bar.Enabled=false;clock.Text="Preparing audio…";
    Shown+=async delegate{
     try{samples=await Task.Run(()=>VoiceRoom.Audio.Decode(path,true));if(IsDisposed||!Visible)return;
@@ -170,7 +171,7 @@ namespace Singlight {
     if(!pasted&&draft.LyricSource==null&&draft.TimingPreview!=null){
      previous=backup;previousReport=before;undo.Enabled=true;
      Refill(draft.TimingPreview);
-     report.Text="Estimated studio timing. Preview before saving or select Undo lookup to restore your edits.";
+     report.Text=(draft.TranscriptPreview?"Unverified detected words.":"Estimated studio timing.")+" Preview before saving or select Undo lookup to restore your edits.";
      changed=true;return;
     }
     if(!pasted&&draft.LyricSource==null){report.Text=message;return;}
@@ -180,7 +181,7 @@ namespace Singlight {
   }
   void Save(){
    var list=ReadGrid();p.Report=reviewing?"Lyrics accepted in the editor. Preview the timing before rendering.":report.Text;
-   p.TimingPreview=null;p.Draft=null;p.LyricSource="Editor";p.Lines=list;p.Title=title.Text.Trim();p.Artist=artist.Text.Trim();p.Save();changed=false;DialogResult=DialogResult.OK;Close();
+   p.TimingPreview=null;p.TranscriptPreview=false;p.Draft=null;p.LyricSource="Editor";p.Lines=list;p.Title=title.Text.Trim();p.Artist=artist.Text.Trim();p.Save();changed=false;DialogResult=DialogResult.OK;Close();
   }
   bool reviewing;
   internal static bool Reviewable(Line l){
@@ -264,4 +265,3 @@ namespace Singlight {
   }
  }
 }
-

@@ -133,7 +133,8 @@ namespace Singlight {
     class Word {public string Raw,Key;public double Time;}
     static IEnumerable<Word> Words(string s,double t){
         foreach(Match m in Regex.Matches(s,@"\S+")){
-            string k=Key(m.Value);if(k!="")yield return new Word{Raw=m.Value,Key=k,Time=t};
+            string k=Key(Regex.Replace(m.Value,@"[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]",""));
+            if(k!="")yield return new Word{Raw=m.Value,Key=k,Time=t};
         }
     }
     // A web timestamp counts only when aligned words in this recording agree.

@@ -302,15 +302,39 @@ namespace Singlight {
         Studio.Check(new Project{Duration=p.Duration,Lines=lines});
         if(automatic){
             p.Lines=lines;p.LyricSource="Hurricane / bilingual lyrics and vocal timing guide";
-        }else p.TimingPreview=lines;
+        }else {p.TimingPreview=lines;p.TranscriptPreview=false;}
+        return true;
+    }
+    // A transcription is never a verified reference. Preview a separate copy
+    // so Back, edits and future lookups still have the original vocal timing.
+    internal static bool OfferTranscript(Project p){
+        if(p==null||p.Lines==null||!p.Pending||p.TimingPreview!=null||p.Draft.Count<4||
+           !(p.Duration>0&&p.Duration<=7200))return false;
+        var lines=new List<Line>();int words=0;
+        foreach(var l in p.Draft){
+            if(l==null||String.IsNullOrWhiteSpace(l.Text)||l.Text.Length>180||Sparse(l)||
+               !(l.A>=0&&l.B-l.A>=.049&&l.B<=p.Duration+.02))continue;
+            int count=Words(l.Text,0).Count();
+            if(count==0)continue;
+            lines.Add(new Line(l.A,l.B,l.Text){Singer=l.Singer,Check="Review",
+                Marks=Timing.Valid(l,count)?(double[])l.Marks.Clone():null});
+            words+=count;
+        }
+        if(lines.Count<4||words<12||lines.Last().B-lines[0].A<p.Duration*.55)return false;
+        try{Studio.Check(new Project{Duration=p.Duration,Lines=lines});}
+        catch(Exception){return false;}
+        p.TimingPreview=lines;p.TranscriptPreview=true;
+        p.Report=lines.Count+" lines detected from the recording. The words are unverified. Check them before rendering.";
         return true;
     }
     internal static void AcceptTimingPreview(Project p){
         if(!p.Pending||p.TimingPreview==null)throw new InvalidOperationException("Preview unavailable.");
         Studio.Check(new Project{Duration=p.Duration,Lines=p.TimingPreview});
         p.Lines=p.TimingPreview;p.TimingPreview=null;p.Draft=null;
-        p.LyricSource="Studio timing accepted in preview";
-        p.Report="You selected the studio timing. Use Sync lyrics to adjust it if needed.";
+        p.LyricSource=p.TranscriptPreview?"Transcription accepted in preview":"Studio timing accepted in preview";
+        p.Report=p.TranscriptPreview?"You accepted the detected words. Use Edit lyrics to correct them.":
+            "You selected the studio timing. Use Sync lyrics to adjust it if needed.";
+        p.TranscriptPreview=false;
     }
     static string CheckHurricane(Project p,string[] candidates,Action mismatch){
         foreach(var body in candidates){

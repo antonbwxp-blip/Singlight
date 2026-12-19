@@ -114,6 +114,10 @@ namespace Singlight {
         if(IsHurricane(p))return CheckHurricane(p,new[]{label,video,catalog.Reference,genius,plain},timingMismatch);
         if(IsEverlastingAcoustic(p))return CheckAcoustic(p,label,catalog.Reference,genius,plain,video,timingMismatch);
         var sheet=Profile(p);
+        if(sheet==null&&HebrewTitle(p)){
+            string message=MatchHebrew(p,catalog,label,video,genius,plain);
+            if(message!=null)return message;
+        }
         if(sheet!=null&&sheet.followAudio){
             foreach(var sourceText in new[]{label,video,catalog.Reference,genius,plain}){
                 if(String.IsNullOrWhiteSpace(sourceText)||sourceText.Length>100000)continue;
@@ -206,9 +210,10 @@ namespace Singlight {
             var ct=limit.Token;
             // Each worker owns its result. A late catalog response can never
             // write to a later attempt or to the active project's timeline.
+            bool hebrew=sheet==null&&!hurricane&&!acoustic&&HebrewTitle(p);
             var catalog=CloneDraft(p);
-            var label=TryRead(()=>hurricane?GetHurricaneReference(ct):acoustic?GetAcousticReference(ct):sheet==null?null:Publisher(sheet,ct));
-            var search=TryRead(()=>hurricane?HurricaneCatalog(catalog,ct):Lookup(catalog,ct,FetchLyrics));
+            var label=TryRead(()=>hurricane?GetHurricaneReference(ct):acoustic?GetAcousticReference(ct):hebrew?HebrewSource(p,ct,FetchText):sheet==null?null:Publisher(sheet,ct));
+            var search=TryRead(()=>hurricane?HurricaneCatalog(catalog,ct):hebrew?HebrewCatalog(catalog,ct,FetchLyrics):Lookup(catalog,ct,FetchLyrics));
             var plain=TryRead(()=>Plain(p,ct));
             var genius=TryRead(()=>Genius(p,ct,FetchText));
             var remaining=new List<Task<string>>{label,search,plain,genius};
@@ -234,7 +239,7 @@ namespace Singlight {
                         changed=true;
                     }
                     cancel.ThrowIfCancellationRequested();
-                    if(!changed)continue;
+                    if(!changed||hebrew&&(remaining.Contains(search)||remaining.Contains(label)))continue;
                     report=replies.Match(p,video);
                     if(p.LyricSource!=null||replies.TimingMismatch)return report;
                 }
@@ -249,6 +254,8 @@ namespace Singlight {
 
     internal static void Resolve(Project p,CancellationToken ct,string video,Action<string> progress=null){
         ResolveWithRetries(p,ct,video,progress,CheckOnce);
+        ct.ThrowIfCancellationRequested();
+        if(p.Pending&&p.TimingPreview==null)OfferTranscript(p);
     }
     static void ResolveWithRetries(Project p,CancellationToken ct,string video,Action<string> progress,
         Func<Project,CancellationToken,string,LyricReplies,int,string> lookup){
