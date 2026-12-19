@@ -1,4 +1,4 @@
-name: Verify anonymous test download
+name: Publish verified Singlight 2.20.15
 on:
   push:
     branches: ['testing/studio-2.20']
@@ -6,6 +6,9 @@ on:
 permissions: {}
 jobs:
   check:
+    permissions:
+      contents: write
+    if: github.repository == 'antonbwxp-blip/Singlight' && github.event.before == '7a58653028ea7ce34385f8ed86d795dc630fd828'
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
@@ -23,3 +26,15 @@ jobs:
           done
           unzip -p preview.zip SinglightStudio/START-HERE.txt | sed -n '1p' | grep -F '2.20.15 TEST'
           unzip -p preview.zip SinglightStudio/Singlight-Test.cer | sha256sum
+
+      - name: Publish checked binaries and source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mv preview.zip Singlight-Studio-2.20.15-Windows-x64.zip
+          unzip -q Singlight-Studio-2.20.15-Windows-x64.zip 'SinglightStudio/Source/*' 'SinglightStudio/LICENSE.txt' 'SinglightStudio/START-HERE.txt'
+          zip -qr Singlight-Studio-2.20.15-Source.zip SinglightStudio
+          sha256sum Singlight*.zip > SHA256SUMS.txt
+          gh release create v2.20.15 Singlight*.zip SHA256SUMS.txt --latest --target e95bcd4590feaed3b88fb7d3bbf6d1791be69b41 --title 'Singlight Studio 2.20.15' --notes 'Windows x64 portable release. Extract All before launching. The package is the unchanged Windows-tested build and retains TEST labels. Its self-signed certificate is not trusted by Windows. No certificate installation is required. Recent projects can be resized. Delete project permanently removes the entire dedicated project folder, including added files. Vocal Director now gives a short whole-take overview. Record shows the original key as a label. Includes lyric recovery, recording loudness improvements and selectable completion sounds.'
