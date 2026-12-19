@@ -2,6 +2,7 @@ name: Singlight Windows test build
 on:
   push:
     branches: ['testing/studio-2.20']
+    paths-ignore: ['.github/workflows/check-download.yml']
 permissions:
   contents: read
 jobs:
