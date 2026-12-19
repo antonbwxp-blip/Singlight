@@ -1,4 +1,4 @@
-name: Publish verified Singlight 2.20.15
+name: Verify anonymous test download
 on:
   push:
     branches: ['testing/studio-2.20']
@@ -6,20 +6,15 @@ on:
 permissions: {}
 jobs:
   check:
-    permissions:
-      contents: write
-      actions: read
-    if: github.repository == 'antonbwxp-blip/Singlight' && github.event.before == 'c21128a31262955c049a36aa74a9633df62d95d8'
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
       - name: Check download without sign-in and compare to original ZIP
-        env:
-          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          gh api repos/antonbwxp-blip/Singlight/actions/artifacts/17317253658/zip > preview.zip
+          curl --proto '=https' --proto-redir '=https' -sSL --retry 2 --max-time 90 -D headers -o preview.zip -w '%{http_code} %{size_download}\n' 'https://nightly.link/antonbwxp-blip/Singlight/suites/136489241329/artifacts/17317253658'
+          grep -Ei '^(HTTP/|content-type:|content-disposition:)' headers
           echo '98c16c3da40d52e9a7d0b1cdf9b3941f429ccc62f3acacd4a61bce020e8b0e89  preview.zip' | sha256sum -c -
           unzip -tq preview.zip
           unzip -Z1 preview.zip > files.txt
@@ -28,15 +23,3 @@ jobs:
           done
           unzip -p preview.zip SinglightStudio/START-HERE.txt | sed -n '1p' | grep -F '2.20.15 TEST'
           unzip -p preview.zip SinglightStudio/Singlight-Test.cer | sha256sum
-
-      - name: Publish checked binaries and source
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          mv preview.zip Singlight-Studio-2.20.15-Windows-x64.zip
-          unzip -q Singlight-Studio-2.20.15-Windows-x64.zip 'SinglightStudio/Source/*' 'SinglightStudio/LICENSE.txt' 'SinglightStudio/START-HERE.txt'
-          zip -qr Singlight-Studio-2.20.15-Source.zip SinglightStudio
-          sha256sum Singlight*.zip > SHA256SUMS.txt
-          gh release create v2.20.15 Singlight*.zip SHA256SUMS.txt --latest --target e95bcd4590feaed3b88fb7d3bbf6d1791be69b41 --title 'Singlight Studio 2.20.15' --notes 'Windows x64 portable release. Extract All before launching. The package is the unchanged Windows-tested build and retains TEST labels. Its self-signed certificate is not trusted by Windows. No certificate installation is required. Recent projects can be resized. Delete project permanently removes the entire dedicated project folder, including added files. Vocal Director now gives a short whole-take overview. Record shows the original key as a label. Includes lyric recovery, recording loudness improvements and selectable completion sounds.'
