@@ -9,31 +9,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
-      - name: Verify Hebrew lyric source formats without logging any song text
-        shell: python
+      - name: Check download without sign-in and compare to original ZIP
+        shell: bash
         run: |
-          import re, urllib.request as u, urllib.parse as p, json, html, hashlib
-          def read(url):
-              return u.urlopen(u.Request(p.quote(url,safe=':/?=&'),headers={'User-Agent':'SinglightStudio/2.20 (https://antonbwxp-blip.github.io/Singlight/)'}),timeout=12).read(3000000).decode('utf-8','replace')
-          import difflib
-          for artist in ['ששון_איפרם_שאולוב','עדן_בן_זקן']:
-              try:
-                  a=read('https://www.nagnu.co.il/אומנים/'+artist)
-                  print('HELINK',[(p.unquote(l),l[:21]) for l in re.findall('href="([^"]+)"',a) if p.unquote(l).endswith('/מחול')][:2])
-              except Exception as e: print('FAIL',type(e).__name__)
-          n=read('https://www.nagnu.co.il/אומנים/עדן_בן_זקן_וששון_איפרם_שאולוב/מחול')
-          h,b=next((a,b) for a,b in re.findall(r'(<section[^>]*>)(.*?)</section>',n,re.S) if len(re.findall('[א-ת]',b))>450 and 'whitespace' in a)
-          def tokens(s):return re.findall('[א-ת]+',s)
-          print('HEPAGE',h,len(b.splitlines()),len(tokens(b)),hashlib.sha256(''.join(tokens(b)).encode()).hexdigest())
-          for item in json.loads(read('https://lrclib.net/api/search?track_name=מחול')):
-              if item['duration']!=196:continue
-              raw=item['plainLyrics'];lines=[s for s in raw.splitlines() if s.strip()]
-              t=tokens(raw); times=re.findall(r'^\[([0-9:.]+)\]',item['syncedLyrics'],re.M)
-              print('HELR',item['artistName'],item['trackName'],item['id'],len(t),len(lines),len(times),difflib.SequenceMatcher(None,t,tokens(b),autojunk=False).ratio())
-              print('HETIMES',','.join(times))
-              print('HEDIFFER',[(k,j-i,l-m,i,m) for k,i,j,m,l in difflib.SequenceMatcher(None,t,tokens(b),autojunk=False).get_opcodes() if k!='equal'])
-              if item['id']==41930059:
-                import itertools
-                print('HECOUNTS', [len(tokens(l)) for l in item['syncedLyrics'].splitlines()])
-                print('HEROWS', [len(tokens(l)) for l in b.splitlines() if l.strip()])
-                print('HEPAIR', [(i,j) for i,j in enumerate(itertools.accumulate([0]+[len(tokens(l)) for l in item['syncedLyrics'].splitlines()]))])
+          set -euo pipefail
+          curl --proto '=https' --proto-redir '=https' -sSL --retry 2 --max-time 90 -D headers -o preview.zip -w '%{http_code} %{size_download}\n' 'https://nightly.link/antonbwxp-blip/Singlight/suites/136437329636/artifacts/17310240412'
+          grep -Ei '^(HTTP/|content-type:|content-disposition:)' headers
+          echo '565f859a336f04cf009355599c77174c6682023a9a568b5821aaf4e9e57c2ee0  preview.zip' | sha256sum -c -
+          unzip -tq preview.zip
+          unzip -Z1 preview.zip > files.txt
+          for item in SinglightStudio.exe Microsoft.Web.WebView2.Core.dll Microsoft.Web.WebView2.WinForms.dll WebView2Loader.dll engine/Separate.exe engine/ffmpeg.exe engine/instrumental.onnx engine/lyrics.bin Source/Studio.rsp Source/App.cs Source/Acoustic.cs Source/Online.cs Source/Sources.cs Source/Maker/Studio.cs Source/RecordingLevel.cs Source/Hebrew.cs Source/HebrewProvider.cs Source/Hurricane.cs Source/Maker/App.cs Singlight-Test.cer Source/SessionTools.cs; do
+            grep -Fxi "SinglightStudio/$item" files.txt
+          done
+          unzip -p preview.zip SinglightStudio/START-HERE.txt | sed -n '1p' | grep -F '2.20.11 TEST'
+          unzip -p preview.zip SinglightStudio/Singlight-Test.cer | sha256sum
