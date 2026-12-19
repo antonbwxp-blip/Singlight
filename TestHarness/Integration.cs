@@ -183,6 +183,7 @@ namespace VoiceRoom {
             gen.FF("-f lavfi -i sine=frequency=220:sample_rate=44100:duration=4 -ac 2 -c:a libmp3lame -b:a 192k -metadata artist=Demo -metadata title=Fixture input.mp3");
             var sample=gen.W("input.mp3");var lrc=gen.W("notes.lrc");
             File.WriteAllText(lrc,"[00:00.40]Silver light\n[00:02.00]Turn to me");
+            Singlight.Lyrics.TestHurricaneProviders();
             CheckRecordingLevels(gen);
             CheckNamedKeys();
             Ensure(MusicalKey.FromFile(sample)==-1,"Single tone incorrectly assigned a key");
@@ -284,6 +285,28 @@ namespace VoiceRoom {
 }
 namespace Singlight {
  public static partial class Lyrics {
+
+    internal static void TestHurricaneProviders(){
+        using(var stop=new CancellationTokenSource(33000)){
+            foreach(string id in new[]{"QV_NQ5F_iXY","u60Ge6klIts"}){
+                try{
+                    string page=FetchText("https://www.youtube.com/watch?v="+id,stop.Token,10000);
+                    var lines=HurricaneDescription(page);
+                    Console.WriteLine("Hurricane artist {0}, page size {1}, description {2}, verified lines {3}",id,page.Length,page.Contains("shortDescription"),lines==null?0:lines.Length);
+                }catch(Exception e){Console.WriteLine("Hurricane artist "+e.Message);}
+            }
+            try{
+                var found=FetchLyrics("https://lrclib.net/api/search?artist_name=Eden%20Golan&track_name=Hurricane",stop.Token);
+                Console.WriteLine("Hurricane records "+found.Length);
+                foreach(var record in found.Where(r=>Same(r.artistName,"Eden Golan")&&Same(r.trackName,"Hurricane")).Take(8)){
+                    Console.WriteLine("Hurricane record {0}, duration {1}, verified {2}",record.id,record.duration,HurricaneRows(record.plainLyrics)!=null);
+                    if(String.IsNullOrWhiteSpace(record.syncedLyrics))continue;
+                    var lines=Studio.ImportText(record.syncedLyrics,200);
+                    Console.WriteLine("Hurricane timing {0}, digest {1}, starts {2}, counts {3}, Hebrew {4}",lines.Count,TokenDigest(Words(String.Join(" ",lines.Select(l=>l.Text)),0)),String.Join(",",lines.Select(l=>l.A)),String.Join(",",lines.Select(l=>Words(l.Text,0).Count())),String.Join(",",lines.Where(l=>System.Text.RegularExpressions.Regex.IsMatch(l.Text,@"[\u05d0-\u05ea]")).Select(l=>l.A)));
+                }
+            }catch(Exception ex){Console.WriteLine("Hurricane catalog "+ex.Message);}
+        }
+    }
     static void RequireEdition(bool ok,string reason){
         if(!ok)throw new InvalidDataException("Acoustic edition: "+reason);
     }

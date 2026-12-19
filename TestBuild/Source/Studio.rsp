@@ -68,6 +68,7 @@ KaraokePane.cs
 Updates.cs
 ArtistAlignment.cs
 Acoustic.cs
+Hurricane.cs
 SessionTools.cs
 MusicalKey.cs
 VoiceRepair.cs
