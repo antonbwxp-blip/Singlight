@@ -404,10 +404,25 @@ namespace VoiceRoom {
             new Line(1,3,"Start"),new Line(3,5,"Reply"),new Line(7,9,"Again") }});
         stage.Reset(song);stage.Paint(1.5);
         PartChecks.Must(stage.mine.Visibility==Visibility.Collapsed&&stage.second.Visibility==Visibility.Collapsed,"solo cues");
+        stage.Paint(.2);
+        PartChecks.Must(stage.solo.Count.Text=="1"&&stage.solo.Count.Visibility==Visibility.Visible,"solo intro");
+        stage.Paint(1);
+        PartChecks.Must(stage.solo.Count.Visibility==Visibility.Collapsed,"solo entry");
+        stage.Paint(5.2);
+        PartChecks.Must(stage.solo.Count.Text=="2","solo rest");
+        stage.Paint(3);
+        PartChecks.Must(stage.solo.Count.Visibility==Visibility.Collapsed,"solo backward seek");
         song.Assign(1,1,PartRole.Backing);stage.Reset(song);stage.Paint(.2);
+        PartChecks.Must(stage.countSlot.Visibility==Visibility.Collapsed,"no center countdown in duet");
         PartChecks.Must(stage.mine.Visibility==Visibility.Visible&&stage.second.Visibility==Visibility.Visible&&
             stage.mine.Opacity==stage.second.Opacity&&stage.mine.Opacity<.7,"instrumental intro");
+        PartChecks.Must(stage.mine.Count.Text=="1"&&stage.second.Count.Text=="3","independent countdowns");
+        stage.Paint(3);
+        PartChecks.Must(stage.second.Count.Visibility==Visibility.Collapsed&&stage.mine.Count.Text=="4","count at handoff");
+        stage.Paint(6.5);
+        PartChecks.Must(stage.mine.Count.Text=="1"&&stage.second.Count.Visibility==Visibility.Collapsed,"last entry");
         stage.Paint(2);
+        PartChecks.Must(stage.mine.Count.Visibility==Visibility.Collapsed&&stage.second.Count.Text=="1","countdown seek");
         PartChecks.Must(stage.mine.Opacity==1&&stage.second.Opacity<.7&&stage.mine.Aura.Opacity==1&&stage.second.Aura.Opacity==0,"your turn");
         song.Words[1].Row=song.Words[0].Row;
         stage.Reset(song);stage.Paint(2.97);
@@ -441,6 +456,14 @@ namespace VoiceRoom {
         }
         song.Assign(0,2,PartRole.Backing);stage.Reset(song);stage.Paint(2);
         PartChecks.Must(stage.mine.Visibility==Visibility.Collapsed&&stage.second.Visibility==Visibility.Collapsed,"single other singer");
+        PartChecks.Must(stage.mine.Count.Visibility==Visibility.Collapsed&&stage.second.Count.Visibility==Visibility.Collapsed,"hide solo countdowns");
+        var late=Arrangement.Create(new Project{Duration=18,Lines=new List<Line>{new Line(10,12,"First"),new Line(15,17,"Next")}});
+        stage.Reset(late);stage.Paint(1.9);
+        PartChecks.Must(stage.solo.Count.Visibility==Visibility.Collapsed,"before eight seconds");
+        stage.Paint(2);
+        PartChecks.Must(stage.solo.Count.Text=="8","eight second solo");
+        late.Assign(1,1,PartRole.Backing);stage.Reset(late);stage.Paint(7);
+        PartChecks.Must(stage.mine.Count.Text=="3"&&stage.second.Count.Text=="8","overlapping duet count-ins");
         Console.WriteLine("PASS solo, duet, instrumental, fade, seek and cue placement");
     }
     internal static void CheckRecordPosition(){
@@ -457,7 +480,7 @@ namespace VoiceRoom {
                     stage.Measure(size);stage.Arrange(new Rect(size));stage.UpdateLayout();
                     var disc=stage.cover;
                     double cy=disc.TranslatePoint(new Point(0,disc.ActualHeight*.5),stage).Y;
-                    double cue=stage.lyrics.TranslatePoint(new Point(),stage).Y;
+                    double cue=stage.lyricBlock.TranslatePoint(new Point(),stage).Y;
                     double clearance=(live&&size.Width<1050?57:0)+disc.ActualHeight*.62;
                     PartChecks.Must(Math.Abs(cy-Math.Max(clearance,cue/2))<1,"record centered above cue "+size+" / "+position+" at "+cy+" cue "+cue);
                     PartChecks.Must(cy+disc.ActualHeight*.61<=cue+1,"record clears lyric block "+size);

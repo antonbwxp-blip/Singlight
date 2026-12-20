@@ -22,6 +22,32 @@ namespace VoiceRoom {
     static readonly Brush White=Ink("#F8FAFF");
     sealed class Cue:TextBlock {
         readonly DropShadowEffect halo=new DropShadowEffect{ShadowDepth=0};
+        internal readonly TextBlock Count=new TextBlock{
+            FontWeight=FontWeights.ExtraBold,HorizontalAlignment=HorizontalAlignment.Center,
+            VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false};
+        double[] entries=new double[0];
+        int displayed;
+        internal void Prepare(Arrangement song,PartRole role,bool enabled){
+            Count.Visibility=Visibility.Collapsed;displayed=0;
+            // Only count into a new turn or a real rest, never every word.
+            var words=song.Words;
+            entries=enabled?words.Where((w,i)=>Arrangement.RoleFor(w.Role)==role&&
+                (i==0||Arrangement.RoleFor(words[i-1].Role)!=role||w.Start-words[i-1].End>=2))
+                .Select(w=>w.Start).ToArray():new double[0];
+        }
+        internal void Countdown(double time,bool singing){
+            int n=0;
+            if(!singing){
+                int i=Array.BinarySearch(entries,time);
+                i=i<0?~i:i+1;
+                if(i<entries.Length&&entries[i]-time<=8)n=(int)Math.Ceiling(entries[i]-time);
+            }
+            if(n==displayed)return;
+            displayed=n;
+            Count.Text=n>0?n.ToString():"";
+            Count.Opacity=1;
+            Count.Visibility=n>0?Visibility.Visible:Visibility.Collapsed;
+        }
         internal Cue(){
             FontWeight=FontWeights.Bold;
             TextAlignment=TextAlignment.Center;
@@ -41,7 +67,13 @@ namespace VoiceRoom {
             wash.GradientStops.Add(new GradientStop(Color.FromArgb(lightTheme?(byte)30:(byte)55,tint.R,tint.G,tint.B),.48));
             wash.GradientStops.Add(new GradientStop(Color.FromArgb(0,tint.R,tint.G,tint.B),1));
             wash.Freeze();Aura.Background=wash;
+            SetCountColor(color,lightTheme);
             Foreground=color;halo.Color=tint;
+        }
+        internal void SetCountColor(Brush color,bool paper){
+            Count.Foreground=color;
+            Count.Effect=new DropShadowEffect{ShadowDepth=0,Color=((SolidColorBrush)color).Color,
+                BlurRadius=Count.FontSize*.42,Opacity=paper?.28:.85};
         }
         internal void Light(double amount){
             if(Aura.Opacity==amount&&Opacity==.46+.54*amount&&halo.Opacity==intensity*amount)return;
@@ -51,12 +83,17 @@ namespace VoiceRoom {
         }
         internal void Fit(string label,double size){
             Text=label;FontSize=size;halo.BlurRadius=Math.Min(31,size*.52);
+            Count.FontSize=size*1.75;
+            if(Count.Effect!=null)((DropShadowEffect)Count.Effect).BlurRadius=Count.FontSize*.42;
+            Count.RenderTransform=new TranslateTransform(0,(label.Contains("\n")?2.65:1.95)*size);
             Aura.Height=size*3.7;
             Aura.Width=size*(label.Contains("\n")?6:10.8);
         }
     }
     readonly Grid band=new Grid{VerticalAlignment=VerticalAlignment.Top,IsHitTestVisible=false};
-    readonly Cue mine=new Cue(),second=new Cue();
+    readonly Cue mine=new Cue(),second=new Cue(),solo=new Cue();
+    readonly StackPanel lyricBlock=new StackPanel{Width=WidthUnits};
+    readonly Grid countSlot=new Grid{Height=62,IsHitTestVisible=false};
     bool duet;
     // Use audio time, including on seeks. Bridge short breaths without
     // pulsing between words. Longer pauses leave both singers dim.
@@ -64,7 +101,11 @@ namespace VoiceRoom {
         x=Math.Max(0,Math.Min(1,x));return x*x*(3-2*x);
     }
     void Illuminate(int id,double time){
-        if(!duet)return;
+        if(!duet){
+            var word=score.Words[id];
+            solo.Countdown(time,time>=word.Start&&time<word.End);
+            return;
+        }
         var words=score.Words;
         var w=words[id];
         var prev=id>0?words[id-1]:null;
@@ -74,6 +115,9 @@ namespace VoiceRoom {
         const double phraseGap=5,hold=1.5,release=.45;
         double a=0,b=0;
         bool me=Arrangement.RoleFor(w.Role)==PartRole.Me;
+        bool singing=time>=w.Start&&time<w.End;
+        mine.Countdown(time,singing&&me);
+        second.Countdown(time,singing&&!me);
         double attack=Math.Min(.12,(w.End-w.Start)*.45);
         if(prev!=null&&w.Start-prev.End<=phraseGap){
             bool same=Arrangement.RoleFor(prev.Role)==Arrangement.RoleFor(w.Role);
@@ -136,7 +180,12 @@ namespace VoiceRoom {
         mask.GradientStops.Add(new GradientStop(Colors.Black,.955));
         mask.GradientStops.Add(new GradientStop(Colors.Transparent,1));
         mask.Freeze();
-        holder.Child=lyrics;Background=bg;
+        // Reserve the solo count-in even while hidden so the lyrics never jump.
+        solo.Count.FontSize=46;
+        solo.Count.FontWeight=FontWeights.ExtraBold;
+        countSlot.Children.Add(solo.Count);
+        lyricBlock.Children.Add(countSlot);lyricBlock.Children.Add(lyrics);
+        holder.Child=lyricBlock;Background=bg;
         body.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         body.RowDefinitions.Add(new RowDefinition());
         band.ColumnDefinitions.Add(new ColumnDefinition());
@@ -146,6 +195,8 @@ namespace VoiceRoom {
         Grid.SetColumn(cover,1);Grid.SetColumn(second,2);
         Grid.SetColumn(second.Aura,2);
         band.Children.Add(mine.Aura);band.Children.Add(second.Aura);
+        Grid.SetColumn(second.Count,2);
+        band.Children.Add(mine.Count);band.Children.Add(second.Count);
         band.Children.Add(mine);band.Children.Add(cover);band.Children.Add(second);
         body.Children.Add(band);Grid.SetRow(holder,1);body.Children.Add(holder);Child=body;
         holder.Margin=new Thickness(14,0,14,0);
@@ -177,7 +228,7 @@ namespace VoiceRoom {
         if(score!=null&&band.Visibility==Visibility.Visible&&cover.RenderSize.Height>0){
             // Measure the lyric block after the Viewbox has scaled and centered
             // the text. Moving only the drawing keeps the lyric layout unchanged.
-            double cue=lyrics.TranslatePoint(new Point(),body).Y;
+            double cue=lyricBlock.TranslatePoint(new Point(),body).Y;
             double diameter=cover.RenderSize.Height;
             double center=band.Margin.Top+diameter/2;
             double safeTop=LiveControls&&body.RenderSize.Width<1050?57:0;
@@ -230,8 +281,14 @@ namespace VoiceRoom {
         family=new FontFamily(Fonts[Math.Max(0,Math.Min(Fonts.Length-1,a.Font))]);
         duet=a.Words.Any(w=>Arrangement.RoleFor(w.Role)==PartRole.Me)&&
              a.Words.Any(w=>Arrangement.RoleFor(w.Role)==PartRole.Backing);
+        mine.Prepare(a,PartRole.Me,duet);second.Prepare(a,PartRole.Backing,duet);
+        countSlot.Visibility=duet?Visibility.Collapsed:Visibility.Visible;
+        var only=a.Words.Length>0?Arrangement.RoleFor(a.Words[0].Role):PartRole.Me;
+        solo.Prepare(a,only,!duet);
+        
         mine.Aura.Visibility=second.Aura.Visibility=mine.Visibility=second.Visibility=duet?Visibility.Visible:Visibility.Collapsed;
         bool paper=a.Color==0&&StudioColors.Get("Panel").Color.R>145;
+        solo.SetCountColor(RoleInk(only),paper);
         mine.Tint(RoleInk(PartRole.Me),paper);second.Tint(RoleInk(PartRole.Backing),paper);
         mine.Light(0);second.Light(0);
         bool themed=a.Color==0;

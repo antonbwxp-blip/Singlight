@@ -1,4 +1,4 @@
-Singlight Studio 3.0.15 TEST
+Singlight Studio 3.0.19 TEST
 
 Extract the entire ZIP and open SinglightStudio.exe. Keep the engine and DLLs together. This build is self-signed. Windows may show an unknown publisher warning. No certificate installation is required.
 
@@ -21,7 +21,9 @@ Click a word to jump to its start. Playback continues if the song is playing and
 - Me (1) plays the instrumental while you sing.
 - Second singer (2) keeps the recorded vocals with the music. On a shared track you hear the original mix for that part, including voices that overlap. Projects with separate vocal tracks use the second singer and music.
 
-When both parts are assigned, Your turn appears to the left of the record and Second singer to the right. The active part glows in its lyric color. The glow stays on between lines until the next singer starts. Both labels dim during instrumental breaks longer than five seconds and disappear in solo arrangements.
+In a solo arrangement, an eight-second countdown appears below the record before the first line and after rests of two seconds or longer. Both singer labels stay hidden.
+
+When both parts are assigned, Your turn appears to the left of the record and Second singer to the right. The active part glows in its lyric color. A countdown under each label shows the last eight seconds before that singer comes in. The glow stays on between lines until the next singer starts. Both labels dim during instrumental breaks longer than five seconds and disappear in solo arrangements.
 
 When you switch singers, the second singer fades in or out while the music continues at the same level. Singlight adjusts both fades to the sound and the length of the phrase. If a held note from the previous singer overlaps a new voice on a shared track, Singlight can soften the continuing note. Voices that share the same pitch may still be audible. When your own voice carries into the same handoff, the mix gently reduces the overlap. Your original take and separate mastered vocal stay intact.
 

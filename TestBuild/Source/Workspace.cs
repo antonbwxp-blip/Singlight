@@ -89,7 +89,7 @@ namespace VoiceRoom {
     public static readonly Preferences Data=Load();
     internal static Preferences Load(){
         try{
-            string input=FilePath;
+            string input=Singlight.SafeFiles.SettingsInput(FilePath);
 #if !PREVIEW && !VERIFYAUDIO && !PARTCHECK
             if(!File.Exists(input))input=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preferences-live-preview.json");
             if(!File.Exists(input))input=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Singlight Studio","preferences-2.20-test.json");
@@ -106,7 +106,7 @@ namespace VoiceRoom {
     public static bool Save(){
         try{
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
-            Singlight.SafeFiles.Write(FilePath,Singlight.Studio.Json().Serialize(Data));return true;
+            Singlight.SafeFiles.WriteSettings(FilePath,Singlight.Studio.Json().Serialize(Data));return true;
         }catch{return false;}
     }
  }
