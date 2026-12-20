@@ -9,7 +9,6 @@
    <Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition Height="48"/><RowDefinition Height="28"/></Grid.RowDefinitions>
     <TextBlock Text="Spotify or YouTube" FontSize="17" FontWeight="SemiBold"/>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-     <CheckBox x:Name="Backups" Margin="0,0,18,0" ToolTip="If an import fails, share only the song link with backup sites in order. Spotify uses SpotMate then SpotiDown. YouTube uses ClipToMP3 then LinkToKeep. This includes auto-downloaded links.">Auto-switch sites</CheckBox>
      <CheckBox x:Name="Auto" HorizontalAlignment="Right" IsChecked="True" ToolTip="While the video tab is active, import one YouTube video directly or send a Spotify track to SpotiSaver. Turn off to disable clipboard detection. Pasting a YouTube link starts a verified import.">Auto-download copied links</CheckBox>
     </StackPanel>
    <Grid Grid.Row="1">

@@ -2,7 +2,7 @@ name: Check Singlight converter alternatives
 on:
   push:
     branches: ['testing/studio-2.20']
-    paths: ['TestHarness/SiteChecks.cs', '.github/workflows/converter-check.yml']
+    paths: ['TestHarness/SiteChecks.cs', 'TestBuild/Source/SpotiSaver.js', '.github/workflows/converter-check.yml']
 permissions:
   contents: read
 jobs:
@@ -24,7 +24,7 @@ jobs:
             if ($path.EndsWith('vtt') -and !(Get-Content $path -Raw).StartsWith('WEBVTT')) {throw 'Bad captions'}
           }
           if ((git hash-object Singlight-3.mp4) -ne 'a1c73db3db33b6544512a21b87e67f85221dd5e9') {throw 'Video mismatch'}
-      - if: always()
+      - if: success()
         name: Verify public CC BY example in private browser sessions
         shell: powershell
         run: |
@@ -40,7 +40,7 @@ jobs:
           Copy-Item "$env:GITHUB_WORKSPACE\TestHarness\SiteChecks.cs" .
           $opts=(Get-Content Studio.rsp) -replace '^/out:.*','/out:..\SiteChecks.exe' -replace '^/target:.*','/target:exe' -replace '^/main:.*','/main:Singlight.SiteChecks'
           Set-Content Checks.rsp -Value ($opts+@('SiteChecks.cs')) -Encoding ASCII
-          & "$fx\csc.exe" "/lib:$fx\WPF" '@Checks.rsp'
+          & "$fx\csc.exe" "/lib:$fx\WPF" '@Checks.rsp' /define:CONVERTER_CHECK
           if ($LASTEXITCODE) {throw 'Test compile failed'}
           Pop-Location
           Set-Location $app

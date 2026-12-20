@@ -72,7 +72,7 @@ namespace VoiceRoom {
     public bool HideRecents,RecentsInitialized,MuteCompletion,EnhancedRemoval;
     public Snapshot Last;
     public SingerProfile Singer;
-    public bool BackupSites,UseSinger,AutoMic=true,SkipLongIntros;
+    public bool UseSinger,AutoMic=true,SkipLongIntros;
     public MicCalibration Calibration;
     public int FontPercent=100;
     public string Appearance="Studio",VideoColors="Aurora";

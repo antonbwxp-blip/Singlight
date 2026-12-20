@@ -44,7 +44,7 @@
       return 'result';
     }
     if(stage!=='result')return 'manual';
-    if(site==='https://spotidown.com' && !document.documentElement.dataset.singlightRequest && /monkeys spinning monkeys/i.test(document.body.innerText)){
+    if(site==='https://spotidown.com' && !document.documentElement.dataset.singlightRequest && ((field&&field.value.trim()===url)||items('a[href]').some(a=>a.href===url))){
       const links=buttons.filter(b=>/^get download link$/i.test(label(b)));
       if(links.length===1){document.documentElement.dataset.singlightRequest='1';links[0].click();return 'result';}
     }

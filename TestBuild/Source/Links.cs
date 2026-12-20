@@ -17,6 +17,7 @@ namespace Singlight {
         if(current==null)return null;
         var clean=Parse(current.Source);
         if(clean==null||clean.Source!=current.Source)return null;
+#if CONVERTER_CHECK
         string name,home;
         if(clean.Site=="YouTube"){
             if(current.Site=="YouTube"){name="ClipToMP3";home="https://cliptomp3.app/en/youtube-to-mp3/";}
@@ -28,6 +29,11 @@ namespace Singlight {
             else return null;
         }
         return new TrackLink{Source=clean.Source,Site=name,Home=home,Destination=home};
+#else
+        // Never promote a converter solely because its page loads. The live
+        // check must complete an unattended import and verify the audio.
+        return null;
+#endif
     }
     public static TrackLink Parse(string raw){
         string s=(raw??"").Trim();

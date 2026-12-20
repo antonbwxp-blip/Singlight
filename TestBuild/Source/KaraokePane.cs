@@ -335,12 +335,6 @@ namespace VoiceRoom {
         });
         Bind("Paste",()=>Paste(TrackLink.Parse(Clipboard.GetText())));
         Bind("Fetch",()=>{if(active!=null)Finish(null);else Begin(TrackLink.Parse(address.Text),true);});
-        var backups=Get<CheckBox>("Backups");backups.IsChecked=Preferences.Data.BackupSites;
-        backups.Click+=delegate{
-            Preferences.Data.BackupSites=backups.IsChecked==true;
-            Preferences.Save();
-            LinkNote(Preferences.Data.BackupSites?"Backup links go to SpotMate or SpotiDown for Spotify, ClipToMP3 or LinkToKeep for YouTube.":"Automatic backup sites off.");
-        };
         Bind("EnableDirect",Direct);
         Bind("HelpImport",()=>ImportDetails(true));
         Bind("HideImport",()=>ImportDetails(false));
@@ -364,7 +358,7 @@ namespace VoiceRoom {
         motion.Tick+=delegate{MoveGlow();};timer.Tick+=delegate{
             if(playing&&Player.Status("mode")!="playing")Stop();
             if(active!=null&&active.Site!="YouTube"&&waiting.Elapsed.TotalSeconds>=12){
-                Show("HelpImport",true);
+                if(TrackLink.Backup(active)==null)Show("HelpImport",true);
                 if(waiting.Elapsed.TotalSeconds>=55&&converter!=null&&converter.MaySwitch&&!detailsShown&&outside==null)
                     Unavailable(active,"The converter timed out.");
             }
@@ -454,10 +448,10 @@ namespace VoiceRoom {
         }
         Label("Domain").Text=new Uri(t.Launch).Host;
         Label("BrowserMessage").Text="Opening "+t.Site+"...";
-        LinkNote("Opening "+t.Site+" for one MP3. Cancel to return to your settings.");
+        LinkNote("Getting audio… Cancel to return to your settings.");
         Say(@"Verified MP3 downloads will load automatically from Downloads\Singlight.");
 #if PREVIEW
-        if(fixture!=null){t.Home="https://singlight.test/";Label("Domain").Text="singlight.test";}
+        if(fixture!=null){Unavailable(t,"Simulated primary outage");if(active==t)throw new Exception("No automatic failover");return;}
 #endif
         OpenSite(t);
     }
@@ -489,10 +483,15 @@ namespace VoiceRoom {
     }
     bool NextProvider(TrackLink failed){
         if(disposed||active!=failed||failed==null||detailsShown||outside!=null||
-           !Preferences.Data.BackupSites||direct!=null||converter!=null&&converter.InTransfer)return false;
+           direct!=null||converter!=null&&converter.InTransfer)return false;
         var next=TrackLink.Backup(failed);
+#if PREVIEW
+        if(fixture!=null && failed.Site=="SpotiSaver")
+            next=new TrackLink{Source=failed.Source,Site="Fixture",Home="https://singlight.test/"};
+#endif
         if(next==null)return false;
         active=next;waiting.Restart();
+        Show("HelpImport",false);Label("DirectInfo").Text="Getting audio…";
         // Queue disposal outside the WebView2 event that reported failure.
         owner.Dispatcher.BeginInvoke((Action)(()=>{
             if(disposed||active!=next)return;
@@ -516,7 +515,7 @@ namespace VoiceRoom {
         Label("Domain").Text=new Uri(t.Launch).Host;
         Label("BrowserMessage").Text="Opening "+t.Site+"...";
         Label("DirectTitle").Text="Preparing your MP3";
-        Label("DirectInfo").Text=t.Site+" · Getting audio…";
+        Label("DirectInfo").Text="Getting audio…";
         Loading(true);LinkNote("Cancel to keep your previous song.");
 #if PREVIEW
         if(simulated)return;
@@ -1088,7 +1087,7 @@ namespace VoiceRoom {
             throw new Exception("Local browser download did not complete.");
         }
         if(Pipeline.Hash(path)!=Pipeline.Hash(Path.GetFullPath("check.mp3")))throw new Exception("Browser file mismatch");
-        Console.WriteLine("Local WebView2 download passed");
+        Console.WriteLine("Local WebView2 download passed after automatic failover");
     }
     internal void TestLinks(){
         if(auto.IsChecked!=true)throw new Exception("Auto option should default to on");
@@ -1121,6 +1120,10 @@ namespace VoiceRoom {
         if(active!=null)throw new Exception("Duplicate launched");
         ReadOnce(15,()=>"spotify:track:4uLU6hMCjMI75M1A2tKUQD",()=>15);
         if(active==null||active.Site!="SpotiSaver")throw new Exception("Spotify launch");
+        var previous=active;
+        if(NextProvider(previous))throw new Exception("Untested backup enabled");
+        Unavailable(spotify,"Late failure");
+        if(active!=previous)throw new Exception("Stale failure replaced current song");
         string downloaded=Path.GetFullPath("check.mp3");
         if(!Singlight.BrowserRules.ValidMP3(downloaded))throw new Exception("Test audio missing");
         Finish(downloaded);
