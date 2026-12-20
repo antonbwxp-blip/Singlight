@@ -10,10 +10,10 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 [assembly: AssemblyTitle("Singlight Studio")]
 [assembly: AssemblyDescription("Extract and open Singlight Studio")]
-[assembly: AssemblyVersion("3.0.12.0")]
+[assembly: AssemblyVersion("3.0.13.0")]
 namespace SinglightPackage {
     internal static class StartStudio {
-        const string version="3.0.12";
+        const string version="3.0.13";
         static string Target(string home,string relative){
             if(String.IsNullOrWhiteSpace(relative)||Path.IsPathRooted(relative)||relative.Contains(":"))
                 throw new InvalidDataException("Invalid package entry");

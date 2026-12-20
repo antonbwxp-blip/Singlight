@@ -17,7 +17,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("3.0.12.0")]
+[assembly:AssemblyVersion("3.0.13.0")]
 namespace VoiceRoom {
  internal partial class Studio {
     public Window Win;
@@ -168,7 +168,7 @@ namespace VoiceRoom {
                 Say("Open "+url+" in your browser to send feedback.");
             }
         };
-        Label("CaptionVersion").Text="3.0.12";
+        Label("CaptionVersion").Text="3.0.13";
 #if !PARTCHECK
         Updates.Attach(Win,Btn("UpdateMenu"));
 #endif
@@ -1157,6 +1157,37 @@ namespace VoiceRoom {
         try{player.Stop();player.Dispose();}catch(Exception){}player=null;
     }
  }
+ internal static class RuntimeCheck {
+    const string Link="https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip";
+    static int Probe(){
+        try{
+            string engine=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"engine");
+            var worker=Path.Combine(engine,"Separate.exe");
+            if(!File.Exists(worker))return -1;
+            using(var proc=Process.Start(new ProcessStartInfo(worker,"--check-onnx"){
+                UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=engine
+            })){
+                if(!proc.WaitForExit(10000)){proc.Kill();return -2;}
+                return proc.ExitCode;
+            }
+        }catch{return -2;}
+    }
+    internal static async void OnLoaded(object sender,RoutedEventArgs args){
+        var win=(Window)sender;
+        win.Loaded-=OnLoaded;
+        int result=await Task.Run(()=>Probe());
+        if(result==0||!win.IsVisible)return;
+        if(result<14||result>17){
+            MessageBox.Show(win,result==-1?"The audio worker is missing. Extract the complete Singlight ZIP, including the engine folder.":"Singlight could not check the audio worker. Try restarting the app. You can keep using the recorder.","Audio setup",MessageBoxButton.OK,MessageBoxImage.Information);
+            return;
+        }
+        string note=result==14?"Windows ONNX Runtime is missing.":result==15?"Your Windows ONNX Runtime is too old.":result==17?"The local ONNX Runtime does not match the supported download.":"Windows could not load ONNX Runtime. Check the Microsoft Visual C++ x64 runtime as well.";
+        string message=note+"\n\nVocal separation needs ONNX Runtime 1.14 or newer. You can still record and play existing projects.\n\nDownload Microsoft’s ONNX Runtime 1.32.0 for Windows x64 (92 MB)?\n\nExtract the ZIP, copy lib\\onnxruntime.dll into SinglightStudio\\engine and restart Singlight. Leave Windows system files untouched.";
+        if(MessageBox.Show(win,message,"Vocal separation setup",MessageBoxButton.YesNo,MessageBoxImage.Information,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        try{Process.Start(new ProcessStartInfo(Link){UseShellExecute=true});}
+        catch{MessageBox.Show(win,"Open this link in your browser. You can also find it in START-HERE.txt.\n\n"+Link,"ONNX Runtime download");}
+    }
+ }
  internal static class Program {
     [STAThread] public static void Main(string[] args){
         if(args.Length==1&&args[0]=="--verify-build"){
@@ -1180,6 +1211,7 @@ namespace VoiceRoom {
             CrashReports.Mark(Activity.CreateKaraoke);
             if(args.Length>0&&File.Exists(args[0]))ui.Make(Path.GetFullPath(args[0]));
             else if(args.Length==0||args[0]=="--live")ui.ShowPlayerOnStart();
+            ui.Win.Loaded+=RuntimeCheck.OnLoaded;
             app.Run(ui.Win);
         }
         catch(Exception e){

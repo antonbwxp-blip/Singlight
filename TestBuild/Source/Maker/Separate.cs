@@ -7,7 +7,6 @@ using P=System.IntPtr;
 // Streaming overlap-add for the 6144-point UVR-MDX-NET Inst HQ 3 model.
 // This worker has an independent process lifetime, including its ONNX session.
 class Separate {
- [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern P LoadLibraryW(string name);
  [DllImport("kernel32.dll",CharSet=CharSet.Ansi,ExactSpelling=true)] static extern P GetProcAddress(P lib,string name);
  delegate P GetBase();
  delegate P GetApi(int ver);
@@ -27,14 +26,38 @@ class Separate {
  static float[] X=new float[4*B*T], Y=new float[4*B*T], A=new float[4*B*T];
  static float[] c=new float[N],s=new float[N],w=new float[N],norm=new float[L+N];
  static int[] rev=new int[M];
- static void Setup(string path,int threads){
-  P lib=LoadLibraryW(Path.Combine(Environment.SystemDirectory,"onnxruntime.dll"));
-  if(lib==P.Zero)throw new Exception("Windows ONNX Runtime is missing. Update Windows 11 to use vocal removal.");
-  P func=GetProcAddress(lib,"OrtGetApiBase");
-  if(func==P.Zero)throw new Exception("This Windows ONNX Runtime is unsupported.");
+ // Ask for the API used by the actual separator. Windows file versions
+ // can include OS build suffixes, so don't parse the file name or version.
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+ static extern P LoadLibraryExW(string file,P reserved,uint flags);
+ static bool Supports(int level){
+  P func=GetProcAddress(module,"OrtGetApiBase");
+  if(func==P.Zero)return false;
   P table=((GetBase)Marshal.GetDelegateForFunctionPointer(func,typeof(GetBase)))();
-  api=((GetApi)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(table),typeof(GetApi)))(14);
-  if(api==P.Zero)throw new Exception("ONNX Runtime 1.14 or later is required. Update Windows 11.");
+  if(table==P.Zero||Marshal.ReadIntPtr(table)==P.Zero)return false;
+  api=((GetApi)Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(table),typeof(GetApi)))(level);
+  return api!=P.Zero;
+ }
+ static P module;
+ static int Runtime(){
+  string system=Path.Combine(Environment.SystemDirectory,"onnxruntime.dll");
+#if TEST_MISSING_RUNTIME
+  system=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"missing-for-test.dll");
+#endif
+  module=LoadLibraryExW(system,P.Zero,0x800); // system dependencies only
+  if(module!=P.Zero&&Supports(14))return 0;
+  int reason=module!=P.Zero?15:File.Exists(system)?16:14;
+  string local=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"onnxruntime.dll");
+  if(!File.Exists(local))return reason;
+  using(var stream=File.Open(local,FileMode.Open,FileAccess.Read,FileShare.Read))
+  using(var hash=System.Security.Cryptography.SHA256.Create()){
+   if(stream.Length!=20602168||BitConverter.ToString(hash.ComputeHash(stream)).Replace("-","")!="348C3D29D6995EEE37E3451825EADDB7EA7400BE3AFDA6CA2286B12BC775F042")return 17;
+   module=LoadLibraryExW(local,P.Zero,0x800);
+   return module!=P.Zero&&Supports(14)?0:16;
+  }
+ }
+ static void Setup(string path,int threads){
+  if(Runtime()!=0)throw new Exception("Vocal separation needs ONNX Runtime 1.14 or newer. Restart Singlight for setup help.");
   P env,opt,mem;
   Check(Fn<EnvironmentFn>(3)(3,"Singlight",out env));
   Check(Fn<OptionsFn>(10)(out opt));
@@ -120,6 +143,7 @@ class Separate {
  }
  public static int Main(string[] args){
   try{
+   if(args.Length==1&&args[0]=="--check-onnx")return Runtime();
    int threads=Math.Min(6,Math.Max(1,Environment.ProcessorCount-2)),wanted;
    if(args.Length>2&&int.TryParse(args[2],out wanted)&&wanted>0)threads=Math.Min(threads,wanted);
    Process(args[0],args.Length>1 && args[1]=="hq",threads);return 0;

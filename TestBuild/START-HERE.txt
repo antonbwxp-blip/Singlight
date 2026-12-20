@@ -1,4 +1,4 @@
-Singlight Studio 3.0.12 TEST
+Singlight Studio 3.0.13 TEST
 
 Extract the entire ZIP and open SinglightStudio.exe. Keep the engine and DLLs together. This build is self-signed. Windows may show an unknown publisher warning. No certificate installation is required.
 
@@ -62,3 +62,8 @@ After a recoverable playback error, Singlight pauses and tries to save the arran
 Select Settings > Crash reports > Open folder. The last 12 reports stay on this PC. They show technical details such as activity, playback position, time since the interface last responded, memory use, Windows job status at startup and any captured error type. Reports exclude audio, lyrics, track titles and file paths. Singlight sends nothing automatically from this folder. An unexpected exit report alone cannot identify what ended the process.
 
 Use Updates to check for releases or turn off automatic downloads. Preferences and arrangements are stored in your Windows user profile. Deleting a project permanently deletes its dedicated folder and all its contents.
+
+Vocal separation on Windows x64
+Singlight checks ONNX Runtime at startup. If the Windows version supports API 14 (1.14) or newer, no setup is needed. Otherwise, install Windows updates or use this official Microsoft archive.
+https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip
+Extract the ZIP. Copy only lib\onnxruntime.dll into SinglightStudio\engine and restart Singlight. Do not replace files in Windows. The app checks this optional DLL against the supported 1.32.0 download. Recording remains available without it.
