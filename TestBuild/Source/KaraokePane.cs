@@ -729,7 +729,7 @@ namespace VoiceRoom {
         bool has=Song!=null,web=active!=null,idle=!web&&!Busy;
         if(Busy||web)CloseColorPreview();
         Show("Options",!web&&!showingColors);Show("WebPane",web);Show("MakerFooter",!web);
-        Get<CheckBox>("Backups").IsEnabled=idle;
+
         openProject.IsEnabled=address.IsEnabled=Btn("Paste").IsEnabled=idle;
         Get<Viewbox>("Options").IsEnabled=!Busy;
         Btn("Change").IsEnabled=idle&&!has;
