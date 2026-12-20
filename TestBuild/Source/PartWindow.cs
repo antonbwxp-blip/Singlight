@@ -61,7 +61,7 @@ namespace VoiceRoom {
         timer.Tick+=delegate{PlaybackTick();};saveLater.Tick+=delegate{saveLater.Stop();Save();};
         Pick("Songs").ItemsSource=titles;
         Pick("Songs").SelectionChanged+=delegate{if(!updating&&Pick("Songs").SelectedIndex>=0)SelectSong(Pick("Songs").SelectedIndex);};
-        Pick("Mode").ItemsSource=new[]{"My arrangement","Full vocals","Instrumental","Backing only","Lead only"};
+        Pick("Mode").ItemsSource=new[]{"My arrangement","Full vocals","Instrumental","Second singer only","Lead only"};
         Pick("Mode").ToolTip="Listen to your arrangement or a reference track. Recording always uses your word choices.";
         Pick("Mode").SelectedIndex=0;
         Pick("Mode").SelectionChanged+=delegate{if(!updating&&book!=null){Plan();Paint();}};
@@ -311,7 +311,7 @@ namespace VoiceRoom {
                 int id=count++;
                 var chip=new Border{Child=new TextBlock{Text=w.Text,FontWeight=FontWeights.Normal,FontSize=wordSize,Foreground=LyricStage.ColorsByRole[(int)w.Role]},
                     Margin=new Thickness(0,1,1,1),Padding=new Thickness(4,3,4,4),Cursor=Cursors.Hand,CornerRadius=new CornerRadius(6),BorderThickness=new Thickness(0,0,0,2),
-                    ToolTip=w.Label()+"   /   "+w.Role+"    "+Fine(w.Start)+" to "+Fine(w.End)+(w.Estimate?"   ·   Estimated timing":"")};
+                    ToolTip=w.Label()+"   /   "+RoleName(w.Role)+"    "+Fine(w.Start)+" to "+Fine(w.End)+(w.Estimate?"   ·   Estimated timing":"")};
                 chip.Tag=id;
                 chips.Add(chip);wrap.Children.Add(chip);
             }
@@ -338,14 +338,15 @@ namespace VoiceRoom {
         Reveal(first);
         Status(word.BreakBefore?"Paragraph added. Word timing is unchanged.":"Paragraph break removed.");
     }
+    static string RoleName(PartRole role){return Arrangement.RoleFor(role)==PartRole.Me?"Me":"Second singer";}
     void Assign(PartRole role){
         Remember();int n=A.Assign(L,R,role);Custom();
         for(int i=0;i<chips.Count;i++){
             ((TextBlock)chips[i].Child).Foreground=LyricStage.ColorsByRole[(int)A.Words[i].Role];
-            var w=A.Words[i];chips[i].ToolTip=w.Label()+"   /   "+w.Role+"    "+Fine(w.Start)+" to "+Fine(w.End);PaintChip(i);
+            var w=A.Words[i];chips[i].ToolTip=w.Label()+"   /   "+RoleName(w.Role)+"    "+Fine(w.Start)+" to "+Fine(w.End);PaintChip(i);
         }
         stage.Reset(A);Paint();
-        Status(n+(n==1?" word":" words")+" assigned to "+role+".");
+        Status(n+(n==1?" word":" words")+" assigned to "+RoleName(role)+".");
         Change(true);
     }
     float Gain{get{return (float)(Slide("Volume").Value*.01);}}
@@ -384,8 +385,6 @@ namespace VoiceRoom {
         if(book==null)return;
         bool old=updating;updating=true;
         try{Slide("Timeline").Value=now;}finally{updating=old;}
-        var mode=Pick("Mode");
-        stage.ReferenceName=tracking||mode.SelectedIndex<=0?null:mode.SelectedItem+" preview";
         int idx=A.At(now);
         if(shown&&(speaker!=null||tracking))CrashReports.Mark(tracking?Activity.RecordingLyrics:Activity.PlayingLyrics,now,
             now<A.Words[idx].Start||now>=A.Words[idx].End?-1:idx,A.Words.Length,full);

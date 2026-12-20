@@ -266,7 +266,7 @@
         <Slider Grid.Row="1" Margin="96,0,50,0" x:Name="VoiceGain" Minimum="0" Maximum="160" Value="100" ToolTip="Your recorded vocal in the mix"/>
         <TextBlock Grid.Row="1" HorizontalAlignment="Right" x:Name="VoiceGainText" Foreground="{DynamicResource SlSecond}" Text="100%"/>
                <TextBlock Grid.Row="2" Text="Instrumental"/>
-       <Slider Grid.Row="2" Margin="96,0,50,0" x:Name="Music" Minimum="0" Maximum="120" Value="65" ToolTip="Music and assigned backing vocals together in the final mix"/>
+       <Slider Grid.Row="2" Margin="96,0,50,0" x:Name="Music" Minimum="0" Maximum="120" Value="65" ToolTip="Music and the second singer together in the final mix"/>
        <TextBlock Grid.Row="2" HorizontalAlignment="Right" x:Name="MusicText" Text="65%" Foreground="{DynamicResource SlSecond}"/>
        </Grid>
        <Border Height="1" Background="{DynamicResource SlLine}" Margin="0,12,0,18"/>

@@ -1,4 +1,4 @@
-Singlight Studio 3.0.13 TEST
+Singlight Studio 3.0.14 TEST
 
 Extract the entire ZIP and open SinglightStudio.exe. Keep the engine and DLLs together. This build is self-signed. Windows may show an unknown publisher warning. No certificate installation is required.
 
@@ -19,9 +19,11 @@ Choose your part
 Click a word to jump to its start. Playback continues if the song is playing and stays paused otherwise. Drag across several lines or Shift-click to extend a selection. Drag to the top or bottom of the list to scroll. Click a section heading to select a section. Click a timestamp to hear that line. Double-click a word to edit its spelling or timing.
 
 - Me (1) plays the instrumental while you sing.
-- Backing (2) keeps the recorded vocals with the music. On a shared track you hear the original mix for that part, including voices that overlap. Projects with separate backing vocals use the backing singer and music.
+- Second singer (2) keeps the recorded vocals with the music. On a shared track you hear the original mix for that part, including voices that overlap. Projects with separate vocal tracks use the second singer and music.
 
-When you switch singers, the backing voice fades in or out while the music continues at the same level. Singlight adjusts both fades to the sound and the length of the phrase. If a held note from the previous singer overlaps a new voice on a shared track, Singlight can soften the continuing note. Voices that share the same pitch may still be audible. When your own voice carries into the same handoff, the mix gently reduces the overlap. Your original take and separate mastered vocal stay intact.
+When both parts are assigned, Your turn appears to the left of the record and Second singer to the right. The active part glows in its lyric color. Both labels dim during instrumental breaks and disappear in solo arrangements.
+
+When you switch singers, the second singer fades in or out while the music continues at the same level. Singlight adjusts both fades to the sound and the length of the phrase. If a held note from the previous singer overlaps a new voice on a shared track, Singlight can soften the continuing note. Voices that share the same pitch may still be audible. When your own voice carries into the same handoff, the mix gently reduces the overlap. Your original take and separate mastered vocal stay intact.
 
 Each repeat can have a different assignment. Saved appears once a change is written to disk. Ctrl+Z undoes an edit and Ctrl+Y redoes it. Both save automatically. Keep the song in its original folder. Arrangements are stored beside the app in the Arrangements folder. Your original song and videos stay unchanged.
 
@@ -35,7 +37,7 @@ Click Auto recognize in Who sings? to listen for different voices on this PC. Si
 
 Unclear phrases keep their existing assignment. If you already assigned every word, you can review how many words would change before deciding whether to apply the result. Use Undo to restore your previous arrangement.
 
-My arrangement plays the parts you assigned. The other dropdown options let you listen to reference mixes. Lead only and Backing only are estimates when voices share a track. Record and Use in Record always take your arrangement from the editor.
+My arrangement plays the parts you assigned. The other dropdown options let you listen to reference mixes. Lead only and Second singer only are estimates when voices share a track. Record and Use in Record always take your arrangement from the editor.
 
 Adjust the display
 
@@ -53,7 +55,7 @@ In Live lyrics, press Record beside Play or use Ctrl+R to record with your arran
 
 In Record, press Preview to listen before recording. The track menu offers My arrangement for live songs, With vocals, A cappella and Instrumental. Choose the track you want before recording. Monitor controls listening volume. An imported audio file is separated locally when you first request an isolated part.
 
-Use Your vocal to adjust your recorded voice and Instrumental to adjust the music and its assigned backing vocals together. Singlight trims edge clicks and silence automatically, and checks for consistent timing offsets when a melody guide is available. Adjust trim lets you keep the full take, change either edge or adjust vocal timing for this take. Choose Auto to restore automatic timing. The original microphone take stays intact.
+Use Your vocal to adjust your recorded voice and Instrumental to adjust the music and the second singer together. Singlight trims edge clicks and silence automatically, and checks for consistent timing offsets when a melody guide is available. Adjust trim lets you keep the full take, change either edge or adjust vocal timing for this take. Choose Auto to restore automatic timing. The original microphone take stays intact.
 
 If playback stops
 

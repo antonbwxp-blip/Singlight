@@ -398,8 +398,45 @@ namespace VoiceRoom {
         PartChecks.Must(turn.SequenceEqual(frame(6))&&start.SequenceEqual(frame(0)),"pause and seek restore record");
         Console.WriteLine("PASS upright picture with spinning vinyl, pause and seek");
     }
+    internal static void CheckCues(){
+        var stage=new LyricStage();
+        var song=Arrangement.Create(new Project{Duration=10,Lines=new List<Line>{
+            new Line(1,3,"Start"),new Line(3,5,"Reply"),new Line(7,9,"Again") }});
+        stage.Reset(song);stage.Paint(1.5);
+        PartChecks.Must(stage.mine.Visibility==Visibility.Collapsed&&stage.second.Visibility==Visibility.Collapsed,"solo cues");
+        song.Assign(1,1,PartRole.Backing);stage.Reset(song);stage.Paint(.2);
+        PartChecks.Must(stage.mine.Visibility==Visibility.Visible&&stage.second.Visibility==Visibility.Visible&&
+            stage.mine.Opacity==stage.second.Opacity&&stage.mine.Opacity<.7,"instrumental intro");
+        stage.Paint(2);
+        PartChecks.Must(stage.mine.Opacity==1&&stage.second.Opacity<.7,"your turn");
+        song.Words[1].Row=song.Words[0].Row;
+        stage.Reset(song);stage.Paint(2.97);
+        PartChecks.Must(stage.mine.Opacity>stage.second.Opacity&&stage.second.Opacity>.56,"lead into word change");
+        stage.Paint(3);
+        PartChecks.Must(Math.Abs(stage.mine.Opacity-stage.second.Opacity)<.001&&stage.mine.Opacity>.7,"smooth handoff");
+        stage.Paint(4);
+        PartChecks.Must(stage.mine.Opacity<.7&&stage.second.Opacity==1,"second singer");
+        stage.Paint(9.5);
+        PartChecks.Must(stage.mine.Opacity==stage.second.Opacity&&stage.mine.Opacity<.7,"duet outro");
+        stage.Paint(6);
+        PartChecks.Must(stage.mine.Opacity==stage.second.Opacity&&stage.mine.Opacity<.7,"instrumental gap");
+        stage.Paint(2);
+        PartChecks.Must(stage.mine.Opacity==1,"seek to first singer");
+        foreach(var size in new[]{new Size(378,740),new Size(650,435),new Size(1720,900),new Size(2524,1290)}){
+            stage.Measure(size);stage.Arrange(new Rect(size));stage.UpdateLayout();
+            double mid=stage.cover.TranslatePoint(new Point(0,stage.cover.ActualHeight/2),stage).Y;
+            foreach(var cue in new[]{stage.mine,stage.second}){
+                var pos=cue.TranslatePoint(new Point(cue.ActualWidth/2,cue.ActualHeight/2),stage);
+                PartChecks.Must(Math.Abs(mid-pos.Y)<1&&Math.Abs(pos.X-size.Width/2)>stage.cover.ActualWidth*.62+cue.ActualWidth/2-1,"singer cue clearance "+size);
+            }
+        }
+        song.Assign(0,2,PartRole.Backing);stage.Reset(song);stage.Paint(2);
+        PartChecks.Must(stage.mine.Visibility==Visibility.Collapsed&&stage.second.Visibility==Visibility.Collapsed,"single other singer");
+        Console.WriteLine("PASS solo, duet, instrumental, fade, seek and cue placement");
+    }
     internal static void CheckRecordPosition(){
         CheckRecordSpin();
+        CheckCues();
         var stage=new LyricStage();
         var song=Arrangement.Create(new Project{Duration=5,Lines=new List<Line>{new Line(0,5,"First verse")}});
         foreach(bool live in new[]{true,false}){
@@ -411,7 +448,7 @@ namespace VoiceRoom {
                     stage.Measure(size);stage.Arrange(new Rect(size));stage.UpdateLayout();
                     var disc=stage.cover;
                     double cy=disc.TranslatePoint(new Point(0,disc.ActualHeight*.5),stage).Y;
-                    double cue=stage.role.TranslatePoint(new Point(),stage).Y;
+                    double cue=stage.lyrics.TranslatePoint(new Point(),stage).Y;
                     double clearance=(live&&size.Width<1050?57:0)+disc.ActualHeight*.62;
                     PartChecks.Must(Math.Abs(cy-Math.Max(clearance,cue/2))<1,"record centered above cue "+size+" / "+position+" at "+cy+" cue "+cue);
                     PartChecks.Must(cy+disc.ActualHeight*.61<=cue+1,"record clears lyric block "+size);

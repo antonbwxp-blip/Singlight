@@ -30,7 +30,7 @@ namespace VoiceRoom {
         bool explicitLead=!String.IsNullOrEmpty(book.LeadFile),explicitBack=!String.IsNullOrEmpty(book.BackingFile);
         if(explicitLead&&explicitBack){
             result.Lead=Read(book.LeadFile,size,key);result.Backing=Read(book.BackingFile,size,key);
-            result.Info="Separate lead and backing tracks";return result;
+            result.Info="Separate lead and second singer tracks";return result;
         }
         // On a shared track keep the original PCM for the Backing passages.
         // The vocal estimate is only for listening to isolated channels.
@@ -49,7 +49,7 @@ namespace VoiceRoom {
         }else throw new IOException("The original mix and vocal MP3 are missing. Open a project that includes vocals.");
         token.ThrowIfCancellationRequested();
         if(explicitBack){
-            result.Backing=Read(book.BackingFile,size,key);result.Info="Imported backing vocals";
+            result.Backing=Read(book.BackingFile,size,key);result.Info="Imported second singer vocals";
         }else if(explicitLead){
             result.Lead=Read(book.LeadFile,size,key);result.Backing=voices;
             for(int i=0;i<size;i++)voices[i]-=result.Lead[i];

@@ -121,7 +121,7 @@ namespace VoiceRoom {
         if(save&&!Preferences.Save())Say("Could not save the recording lyric size. It will last for this session.");
     }
     void UseParts(PartRequest r,int key){
-        recordParts=r;recordDisplay=new LyricStage{ReferenceName=r.Mode>0?PartRequest.Modes[r.Mode]:null};
+        recordParts=r;recordDisplay=new LyricStage();
         recordDisplay.Artwork(r.Song);
         recordDisplay.SetScale(Preferences.Data.RecordLyricPercent);recordDisplay.Reset(r.Score);recordDisplay.Paint(0);
         var dock=Get<ContentControl>("VideoDock");dock.Content=recordDisplay;dock.Visibility=Visibility.Visible;

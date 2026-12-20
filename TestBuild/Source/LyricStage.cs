@@ -11,7 +11,6 @@ using System.Windows.Documents;
 
 namespace VoiceRoom {
  internal sealed partial class LyricStage:Border {
-    internal string ReferenceName;
     internal static Brush Ink(string color){
         var paint=(SolidColorBrush)new BrushConverter().ConvertFromString(color);paint.Freeze();return paint;
     }
@@ -21,8 +20,67 @@ namespace VoiceRoom {
     internal void ThemeChanged(){if(score!=null){Reset(score);Paint(lastTime);}}
     internal static readonly string[] Fonts={"Segoe UI","Georgia","Trebuchet MS","Arial"};
     static readonly Brush White=Ink("#F8FAFF");
-    readonly TextBlock role=new TextBlock{FontSize=16,FontWeight=FontWeights.SemiBold,HorizontalAlignment=HorizontalAlignment.Center};
-    // Keep the cover and singer cue still. Four rows cover the outgoing
+    sealed class Cue:TextBlock {
+        readonly DropShadowEffect halo=new DropShadowEffect{ShadowDepth=0};
+        internal Cue(){
+            FontWeight=FontWeights.SemiBold;
+            TextAlignment=TextAlignment.Center;
+            HorizontalAlignment=HorizontalAlignment.Center;
+            VerticalAlignment=VerticalAlignment.Center;
+            IsHitTestVisible=false;
+            Effect=halo;
+        }
+        double intensity;
+        internal void Tint(Brush color,bool lightTheme){
+            intensity=lightTheme?.35:.86;
+            Foreground=color;halo.Color=((SolidColorBrush)color).Color;
+        }
+        internal void Light(double amount){
+            Opacity=.56+.44*amount;
+            halo.Opacity=intensity*amount;
+        }
+        internal void Fit(string label,double size){
+            Text=label;FontSize=size;halo.BlurRadius=Math.Min(30,size*.65);
+        }
+    }
+    readonly Grid band=new Grid{VerticalAlignment=VerticalAlignment.Top,IsHitTestVisible=false};
+    readonly Cue mine=new Cue(),second=new Cue();
+    bool duet;
+    // Use audio time, including on seeks. Bridge short breaths without
+    // pulsing between words. Longer pauses leave both singers dim.
+    static double Fade(double x){
+        x=Math.Max(0,Math.Min(1,x));return x*x*(3-2*x);
+    }
+    void Illuminate(int id,double time){
+        if(!duet)return;
+        var words=score.Words;
+        var w=words[id];
+        var prev=id>0?words[id-1]:null;
+        var next=id+1<words.Length?words[id+1]:null;
+        const double breath=.32;
+        double a=0,b=0;
+        bool me=Arrangement.RoleFor(w.Role)==PartRole.Me;
+        double attack=Math.Min(.12,(w.End-w.Start)*.45);
+        if(prev!=null&&w.Start-prev.End<=breath){
+            bool same=Arrangement.RoleFor(prev.Role)==Arrangement.RoleFor(w.Role);
+            a=same?1:Fade((time-w.Start+attack*.5)/Math.Max(.001,attack));
+            b=1-a;
+        }else{
+            a=Fade((time-w.Start+attack*.5)/Math.Max(.001,attack));
+            if(prev!=null&&time<w.Start&&time<prev.End+.14){
+                double tail=1-Fade((time-prev.End)/.14);
+                if(Arrangement.RoleFor(prev.Role)==Arrangement.RoleFor(w.Role))a=tail;else b=tail;
+            }
+        }
+        if(next!=null&&next.Start-w.End<=breath&&Arrangement.RoleFor(next.Role)!=Arrangement.RoleFor(w.Role)){
+            double span=Math.Min(.12,(next.End-next.Start)*.45);
+            double incoming=Fade((time-next.Start+span*.5)/Math.Max(.001,span));
+            if(incoming>0){b=incoming;a=1-b;}
+        }
+        if(time>=w.End)a=1-Fade((time-w.End)/.14);
+        mine.Light(me?a:b);second.Light(me?b:a);
+    }
+    // Keep the record and singer cues stationary. Four rows cover the outgoing
     // line, the completed line, the current line and the next preview.
     const double WidthUnits=646;
     readonly Canvas lyrics=new Canvas{Width=WidthUnits,Height=180,ClipToBounds=true};
@@ -57,9 +115,6 @@ namespace VoiceRoom {
     internal static FlowDirection Flow(string line){return Regex.IsMatch(line??"",@"^[^\p{L}]*[\u0590-\u08FF]")?FlowDirection.RightToLeft:FlowDirection.LeftToRight;}
     public LyricStage(){
         CornerRadius=new CornerRadius(14);
-        var stack=new StackPanel{Width=WidthUnits};
-        role.Margin=new Thickness(0,0,0,6);
-        stack.Children.Add(role);stack.Children.Add(lyrics);
         // Feather only the two edges where rows enter and leave the clip.
         var mask=edges;
         mask.GradientStops.Add(new GradientStop(Colors.Transparent,0));
@@ -67,11 +122,16 @@ namespace VoiceRoom {
         mask.GradientStops.Add(new GradientStop(Colors.Black,.955));
         mask.GradientStops.Add(new GradientStop(Colors.Transparent,1));
         mask.Freeze();
-        holder.Child=stack;Background=bg;
+        holder.Child=lyrics;Background=bg;
         body.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         body.RowDefinitions.Add(new RowDefinition());
-        cover.RenderTransform=recordOffset;
-        body.Children.Add(cover);Grid.SetRow(holder,1);body.Children.Add(holder);Child=body;
+        band.ColumnDefinitions.Add(new ColumnDefinition());
+        band.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+        band.ColumnDefinitions.Add(new ColumnDefinition());
+        band.RenderTransform=recordOffset;
+        Grid.SetColumn(cover,1);Grid.SetColumn(second,2);
+        band.Children.Add(mine);band.Children.Add(cover);band.Children.Add(second);
+        body.Children.Add(band);Grid.SetRow(holder,1);body.Children.Add(holder);Child=body;
         holder.Margin=new Thickness(14,0,14,0);
         sweep.GradientStops.Add(sung);sweep.GradientStops.Add(pending);
         RenderOptions.SetBitmapScalingMode(cover,BitmapScalingMode.HighQuality);
@@ -98,12 +158,12 @@ namespace VoiceRoom {
     }
     protected override Size ArrangeOverride(Size finalSize){
         Size result=base.ArrangeOverride(finalSize);
-        if(score!=null&&cover.Visibility==Visibility.Visible&&cover.RenderSize.Height>0){
-            // Measure the stationary cue after the Viewbox has scaled and centered
+        if(score!=null&&band.Visibility==Visibility.Visible&&cover.RenderSize.Height>0){
+            // Measure the lyric block after the Viewbox has scaled and centered
             // the text. Moving only the drawing keeps the lyric layout unchanged.
-            double cue=role.TranslatePoint(new Point(),body).Y;
+            double cue=lyrics.TranslatePoint(new Point(),body).Y;
             double diameter=cover.RenderSize.Height;
-            double center=cover.Margin.Top+diameter/2;
+            double center=band.Margin.Top+diameter/2;
             double safeTop=LiveControls&&body.RenderSize.Width<1050?57:0;
             // The outer tips of the spectrum can reach 62% of the diameter.
             double target=Math.Max(safeTop+diameter*.62,cue*.5);
@@ -114,7 +174,6 @@ namespace VoiceRoom {
     void Place(){
         if(score==null)return;
         double w=ActualWidth,h=ActualHeight;
-        role.FontSize=Math.Max(16*Math.Sqrt(scale),Math.Min(23,13*WidthUnits/Math.Max(1,w-28)));
         body.Clip=new RectangleGeometry(new Rect(0,0,w,h),14,14);
         // Leave the upper-right controls clear in a narrow split pane.
         // On wider stages use the top margin for the spectrum itself.
@@ -128,24 +187,39 @@ namespace VoiceRoom {
         double bottom=Math.Max(6,h*.014)+slack*.57+Math.Max(0,-shift);
         double limit=Math.Max(0,(h-top-gap-bottom)*.53);
         side=Math.Floor(Math.Min(side,limit));
-        cover.Visibility=side>=62?Visibility.Visible:Visibility.Collapsed;
+        band.Visibility=side>=62?Visibility.Visible:Visibility.Collapsed;
+        band.Margin=new Thickness(0,top,0,gap);
+        band.Height=side;
         cover.Width=cover.Height=side;
-        cover.Margin=new Thickness(0,top,0,gap);
+        // Reserve the spectrum tips on both sides, then center each cue
+        // in the remaining space. The labels share one font size.
+        double pad=Math.Ceiling(side*.13);
+        cover.Margin=new Thickness(pad,0,pad,0);
+        double width=Math.Max(1,(w-side-2*pad)*.5-16);
+        bool split=width<95;
+        double font=Math.Max(1,Math.Min(Math.Max(15,side*.094*Math.Sqrt(scale)),width/(split?3.9:7.5)));
+        mine.Fit(split?"Your\nturn":"Your turn",font);
+        second.Fit(split?"Second\nsinger":"Second singer",font);
         holder.Margin=new Thickness(14,side>=62?0:buttons,14,bottom);
     }
     double scale=1;
     internal int DisplayPercent{get{return (int)Math.Round(scale*100);}}
     internal void SetScale(int percent){
         scale=Math.Max(.50,Math.Min(1.8,percent*.01));
-        role.FontSize=16*Math.Sqrt(scale);
         if(score!=null){Reset(score);Paint(lastTime);}
     }
     internal void Reset(Arrangement a){
         score=a;previous=-1;runs=null;
         family=new FontFamily(Fonts[Math.Max(0,Math.Min(Fonts.Length-1,a.Font))]);
+        duet=a.Words.Any(w=>Arrangement.RoleFor(w.Role)==PartRole.Me)&&
+             a.Words.Any(w=>Arrangement.RoleFor(w.Role)==PartRole.Backing);
+        mine.Visibility=second.Visibility=duet?Visibility.Visible:Visibility.Collapsed;
+        bool paper=a.Color==0&&StudioColors.Get("Panel").Color.R>145;
+        mine.Tint(RoleInk(PartRole.Me),paper);second.Tint(RoleInk(PartRole.Backing),paper);
+        mine.Light(0);second.Light(0);
         bool themed=a.Color==0;
         var glow=themed?StudioColors.Get("Accent").Color:Colors.Lavender;
-        cover.Palette(glow,themed?StudioColors.Get("Second").Color:Color.FromRgb(105,236,225),themed&&StudioColors.Get("Panel").Color.R>145);
+        cover.Palette(glow,themed?StudioColors.Get("Second").Color:Color.FromRgb(105,236,225),paper);
         glowEffect=a.Glow?new DropShadowEffect{Color=glow,Opacity=themed?.2:.32,ShadowDepth=0,BlurRadius=16}:null;
         if(glowEffect!=null)glowEffect.Freeze();
         lyrics.Children.Clear();leaving=finished=active=coming=null;
@@ -250,10 +324,7 @@ namespace VoiceRoom {
             sung.Offset=Math.Max(0,part-.009);
             pending.Offset=Math.Min(1,part+.009);
         }
-        string label=current.Role==PartRole.Me?"Your turn":current.Cast??current.Voice??"Backing singer";
-        if(!String.IsNullOrEmpty(ReferenceName))label=ReferenceName;
-        if(before&&current.Start-seconds>=.4)label+="   ·   in "+Math.Ceiling(current.Start-seconds)+" s";
-        role.Text=after?"Outro":label;role.Foreground=RoleInk(current.Role);
+        Illuminate(id,seconds);
     }
  }
 }
