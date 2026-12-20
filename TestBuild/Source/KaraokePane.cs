@@ -335,6 +335,12 @@ namespace VoiceRoom {
         });
         Bind("Paste",()=>Paste(TrackLink.Parse(Clipboard.GetText())));
         Bind("Fetch",()=>{if(active!=null)Finish(null);else Begin(TrackLink.Parse(address.Text),true);});
+        var backups=Get<CheckBox>("Backups");backups.IsChecked=Preferences.Data.BackupSites;
+        backups.Click+=delegate{
+            Preferences.Data.BackupSites=backups.IsChecked==true;
+            Preferences.Save();
+            LinkNote(Preferences.Data.BackupSites?"Backup links go to SpotMate or SpotiDown for Spotify, ClipToMP3 or LinkToKeep for YouTube.":"Automatic backup sites off.");
+        };
         Bind("EnableDirect",Direct);
         Bind("HelpImport",()=>ImportDetails(true));
         Bind("HideImport",()=>ImportDetails(false));
@@ -357,7 +363,11 @@ namespace VoiceRoom {
         Bind("GlowPreview",()=>{if(!Busy)RenderLight(!lightTime.IsRunning);});
         motion.Tick+=delegate{MoveGlow();};timer.Tick+=delegate{
             if(playing&&Player.Status("mode")!="playing")Stop();
-            if(active!=null&&active.Site!="YouTube"&&waiting.Elapsed.TotalSeconds>=12)Show("HelpImport",true);
+            if(active!=null&&active.Site!="YouTube"&&waiting.Elapsed.TotalSeconds>=12){
+                Show("HelpImport",true);
+                if(waiting.Elapsed.TotalSeconds>=55&&converter!=null&&converter.MaySwitch&&!detailsShown&&outside==null)
+                    Unavailable(active,"The converter timed out.");
+            }
             if(outside!=null&&++ticks%3==0&&View.IsVisible&&owner.IsActive)CheckExternal();
             Detect();
         };
@@ -469,18 +479,44 @@ namespace VoiceRoom {
             if(!disposed&&direct==cts){direct=null;Finish(file,true);if(path==file)videoSheet=link.LyricsText;}
         }catch(Exception e){
             if(disposed||direct!=cts)return;
-            direct=null;Loading(false);Label("DirectTitle").Text="YouTube import paused";
+            direct=null;
+            if((cts.IsCancellationRequested||e is System.Net.WebException||e.Message.StartsWith("YouTube could not supply the audio."))&&NextProvider(link))return;
+            Loading(false);Label("DirectTitle").Text="YouTube import paused";
             Label("DirectInfo").Text=cts.IsCancellationRequested?"The download timed out. Retry or choose a local MP3.":e.Message;
             Show("EnableDirect",true);Btn("EnableDirect").Content="Retry import";
             LinkNote("Retry this video or choose Cancel to go back. Your previous song is unchanged.");
         }finally{cts.Dispose();}
+    }
+    bool NextProvider(TrackLink failed){
+        if(disposed||active!=failed||failed==null||detailsShown||outside!=null||
+           !Preferences.Data.BackupSites||direct!=null||converter!=null&&converter.InTransfer)return false;
+        var next=TrackLink.Backup(failed);
+        if(next==null)return false;
+        active=next;waiting.Restart();
+        // Queue disposal outside the WebView2 event that reported failure.
+        owner.Dispatcher.BeginInvoke((Action)(()=>{
+            if(disposed||active!=next)return;
+            if(converter!=null)converter.Dispose();
+            converter=null;
+            Show("EnableDirect",false);Show("HelpImport",false);
+            OpenSite(next);
+        }));
+        return true;
+    }
+    void Unavailable(TrackLink failed,string reason){
+        if(active!=failed||disposed||NextProvider(failed))return;
+        Loading(false);waiting.Reset();
+        Show("HelpImport",converter!=null);
+        Label("DirectTitle").Text="Import paused";
+        Label("DirectInfo").Text=reason+" Cancel to return to your song or choose a local MP3.";
+        LinkNote(reason);
     }
     async void OpenSite(TrackLink t){
         foreach(string name in new[]{"Home","Outside","BrowserMessage","BrowserSlot"})Show(name,true);
         Label("Domain").Text=new Uri(t.Launch).Host;
         Label("BrowserMessage").Text="Opening "+t.Site+"...";
         Label("DirectTitle").Text="Preparing your MP3";
-        Label("DirectInfo").Text="Spotify · Getting audio…";
+        Label("DirectInfo").Text=t.Site+" · Getting audio…";
         Loading(true);LinkNote("Cancel to keep your previous song.");
 #if PREVIEW
         if(simulated)return;
@@ -494,16 +530,17 @@ namespace VoiceRoom {
                     Show("HelpImport",true);
             };
             var current=converter=new Singlight.Converter(t,Get<ContentControl>("BrowserSlot"),update,
-                update,file=>{if(!disposed&&active==t)Finish(file,true);},host=>{if(active==t)Label("Domain").Text=host;});
+                message=>Unavailable(t,message),file=>{if(!disposed&&active==t)Finish(file,true);},host=>{if(active==t)Label("Domain").Text=host;});
 #if PREVIEW
             converter.LocalFixture=fixture;
 #endif
             await current.Open();
-        }catch(Exception ex){if(!disposed&&active==t){Finish(null);Say(ex.Message);}}
+        }catch(Exception ex){Unavailable(t,ex.Message);}
     }
     void Launch(string file){Process.Start(new ProcessStartInfo(file){UseShellExecute=true});}
     void External(){
         if(outside!=null&&externalFile!=null){ImportExternal();return;}
+        if(converter==null||active==null)return;
         converter.Manual();
         outside=new Singlight.Downloads(Singlight.Downloads.Folder());
         Launch(active.Destination);
@@ -693,6 +730,7 @@ namespace VoiceRoom {
         bool has=Song!=null,web=active!=null,idle=!web&&!Busy;
         if(Busy||web)CloseColorPreview();
         Show("Options",!web&&!showingColors);Show("WebPane",web);Show("MakerFooter",!web);
+        Get<CheckBox>("Backups").IsEnabled=idle;
         openProject.IsEnabled=address.IsEnabled=Btn("Paste").IsEnabled=idle;
         Get<Viewbox>("Options").IsEnabled=!Busy;
         Btn("Change").IsEnabled=idle&&!has;

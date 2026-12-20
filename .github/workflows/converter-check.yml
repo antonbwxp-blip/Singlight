@@ -1,0 +1,36 @@
+name: Check Singlight converter alternatives
+on:
+  push:
+    branches: ['testing/studio-2.20']
+    paths: ['TestHarness/SiteChecks.cs', '.github/workflows/converter-check.yml']
+permissions:
+  contents: read
+jobs:
+  converters:
+    runs-on: windows-2025
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify public CC BY example in private browser sessions
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -UseBasicParsing 'https://github.com/antonbwxp-blip/Singlight/releases/download/v2.19/Singlight-Studio-2.19-Windows-x64.zip' -OutFile windows.zip
+          if ((Get-FileHash windows.zip -Algorithm SHA256).Hash -ne '441775ca53a5bf7b0bd45032446664868e258706c42973cad90a0d2cad77c8ed') { throw 'Runtime archive mismatch' }
+          Expand-Archive -LiteralPath windows.zip -DestinationPath output
+          $app = Resolve-Path output\SinglightStudio
+          Copy-Item -Path 'TestBuild\*' -Destination $app -Recurse -Force
+          Push-Location "$app\Source"
+          $fx="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
+          Copy-Item "$env:GITHUB_WORKSPACE\TestHarness\SiteChecks.cs" .
+          $opts=(Get-Content Studio.rsp) -replace '^/out:.*','/out:..\SiteChecks.exe' -replace '^/target:.*','/target:exe' -replace '^/main:.*','/main:Singlight.SiteChecks'
+          Set-Content Checks.rsp -Value ($opts+@('SiteChecks.cs')) -Encoding ASCII
+          & "$fx\csc.exe" "/lib:$fx\WPF" '@Checks.rsp'
+          if ($LASTEXITCODE) {throw 'Test compile failed'}
+          Pop-Location
+          Set-Location $app
+          & .\SiteChecks.exe
+          if ($LASTEXITCODE) {throw 'Do not enable candidates that failed the automatic MP3 check.'}

@@ -13,6 +13,22 @@ namespace Singlight {
     internal string Source,Site,Home,Destination;
     public string LyricsText;
     public string Launch{get{return Home;}}
+    internal static TrackLink Backup(TrackLink current){
+        if(current==null)return null;
+        var clean=Parse(current.Source);
+        if(clean==null||clean.Source!=current.Source)return null;
+        string name,home;
+        if(clean.Site=="YouTube"){
+            if(current.Site=="YouTube"){name="ClipToMP3";home="https://cliptomp3.app/en/youtube-to-mp3/";}
+            else if(current.Site=="ClipToMP3"){name="LinkToKeep";home="https://linktokeep.com/youtube-to-mp3/";}
+            else return null;
+        }else{
+            if(current.Site=="SpotiSaver"){name="SpotMate";home="https://spotmate.online/";}
+            else if(current.Site=="SpotMate"){name="SpotiDown";home="https://spotidown.com/spotify-track-downloader/";}
+            else return null;
+        }
+        return new TrackLink{Source=clean.Source,Site=name,Home=home,Destination=home};
+    }
     public static TrackLink Parse(string raw){
         string s=(raw??"").Trim();
         if(s.Length==0||s.Length>2048||s.Contains("\\")||Regex.IsMatch(s,@"\s"))return null;

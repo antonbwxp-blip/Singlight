@@ -71,6 +71,8 @@ namespace Singlight {
     readonly TrackLink active;
     WebView2 browser;
     CoreWebView2DownloadOperation pending;
+    internal bool InTransfer{get{return pending!=null||checking;}}
+    internal bool MaySwitch{get{return !closed&&!InTransfer&&phase!="manual";}}
     bool closed,checking,running;
     string phase="fill",script;
     int checks,document;
@@ -158,7 +160,8 @@ namespace Singlight {
             if(!e.IsSuccess){if(e.WebErrorStatus!=CoreWebView2WebErrorStatus.OperationCanceled)Failed("Unable to load the converter. Try Site home or your default browser.");return;}
             if(!BrowserRules.Site(core.Source,active))return;
             if(phase=="manual"||phase=="requested")return;
-            Say("Looking for the selected track on SpotiSaver...");pulse.Start();
+            if(e.HttpStatusCode>=500||e.HttpStatusCode==404){Failed("The converter is temporarily unavailable.");return;}
+            Say("Looking for the selected track on "+active.Site+"...");pulse.Start();
         };
         core.DownloadStarting+=Download;
     }
@@ -166,7 +169,8 @@ namespace Singlight {
         if(closed||running||checking||pending!=null)return;
         int version=document;running=true;
         try{
-            if(++checks>70||!BrowserRules.Site(browser.CoreWebView2.Source,active)){FinishStep("manual");return;}
+            if(++checks>70){Failed("The converter did not respond.");return;}
+            if(!BrowserRules.Site(browser.CoreWebView2.Source,active)){FinishStep("manual");return;}
             var json=Studio.Json();
             string js="("+script+"\n)("+json.Serialize(active.Source)+","+json.Serialize(phase)+")";
             string next=await browser.CoreWebView2.ExecuteScriptAsync(js);
@@ -208,7 +212,7 @@ namespace Singlight {
                 }
                 pending=null;job.StateChanged-=change;job.BytesReceivedChanged-=change;
                 if(job.State==CoreWebView2DownloadState.Completed)Validate(path);
-                else Say("Download stopped. "+job.InterruptReason.ToString());
+                else Failed("Download stopped. "+job.InterruptReason.ToString());
             };
             job.StateChanged+=change;job.BytesReceivedChanged+=change;
             slot.Dispatcher.BeginInvoke((Action)(()=>change(null,null)));
@@ -224,7 +228,7 @@ namespace Singlight {
             return false;
         });
         if(closed)return;
-        if(!valid){checking=false;Say("The file did not pass the MP3 check. Choose another recording.");return;}
+        if(!valid){checking=false;Failed("The file did not pass the MP3 check. Choose another recording.");return;}
         await slot.Dispatcher.InvokeAsync(()=>{if(!closed)ready(path);});
     }
     public void Dispose(){
