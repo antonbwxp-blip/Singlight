@@ -419,7 +419,16 @@ namespace VoiceRoom {
         stage.Paint(9.5);
         PartChecks.Must(stage.mine.Opacity==stage.second.Opacity&&stage.mine.Opacity<.7,"duet outro");
         stage.Paint(6);
+        PartChecks.Must(stage.second.Opacity==1&&stage.mine.Opacity<.7,"hold second singer until handoff");
+        stage.Paint(7.2);
+        PartChecks.Must(stage.mine.Opacity==1,"next singer enters");
+        song.Assign(2,2,PartRole.Backing);stage.Reset(song);
+        stage.Paint(6.98);
+        PartChecks.Must(stage.second.Opacity==1,"hold same singer between sentences");
+        song.Words[2].Start=11;song.Words[2].End=13;stage.Reset(song);
+        stage.Paint(8);
         PartChecks.Must(stage.mine.Opacity==stage.second.Opacity&&stage.mine.Opacity<.7,"instrumental gap");
+        song.Words[2].Start=7;song.Words[2].End=9;song.Assign(2,2,PartRole.Me);stage.Reset(song);
         stage.Paint(2);
         PartChecks.Must(stage.mine.Opacity==1,"seek to first singer");
         foreach(var size in new[]{new Size(378,740),new Size(650,435),new Size(1720,900),new Size(2524,1290)}){

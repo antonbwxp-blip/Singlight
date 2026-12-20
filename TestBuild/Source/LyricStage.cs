@@ -57,22 +57,24 @@ namespace VoiceRoom {
         var w=words[id];
         var prev=id>0?words[id-1]:null;
         var next=id+1<words.Length?words[id+1]:null;
-        const double breath=.32;
+        // Hold the last singer until the next phrase, including across
+        // changes of singer. Only longer gaps count as instrumental.
+        const double phraseGap=5,hold=1.5,release=.45;
         double a=0,b=0;
         bool me=Arrangement.RoleFor(w.Role)==PartRole.Me;
         double attack=Math.Min(.12,(w.End-w.Start)*.45);
-        if(prev!=null&&w.Start-prev.End<=breath){
+        if(prev!=null&&w.Start-prev.End<=phraseGap){
             bool same=Arrangement.RoleFor(prev.Role)==Arrangement.RoleFor(w.Role);
             a=same?1:Fade((time-w.Start+attack*.5)/Math.Max(.001,attack));
             b=1-a;
         }else{
             a=Fade((time-w.Start+attack*.5)/Math.Max(.001,attack));
-            if(prev!=null&&time<w.Start&&time<prev.End+.14){
-                double tail=1-Fade((time-prev.End)/.14);
+            if(prev!=null&&time<w.Start&&time<prev.End+hold+release){
+                double tail=1-Fade((time-prev.End-hold)/release);
                 if(Arrangement.RoleFor(prev.Role)==Arrangement.RoleFor(w.Role))a=tail;else b=tail;
             }
         }
-        if(next!=null&&next.Start-w.End<=breath&&Arrangement.RoleFor(next.Role)!=Arrangement.RoleFor(w.Role)){
+        if(next!=null&&next.Start-w.End<=phraseGap&&Arrangement.RoleFor(next.Role)!=Arrangement.RoleFor(w.Role)){
             double span=Math.Min(.12,(next.End-next.Start)*.45);
             double incoming=Fade((time-next.Start+span*.5)/Math.Max(.001,span));
             if(incoming>0){b=incoming;a=1-b;}

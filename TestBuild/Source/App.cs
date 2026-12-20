@@ -17,7 +17,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("3.0.14.0")]
+[assembly:AssemblyVersion("3.0.15.0")]
 namespace VoiceRoom {
  internal partial class Studio {
     public Window Win;
@@ -168,7 +168,7 @@ namespace VoiceRoom {
                 Say("Open "+url+" in your browser to send feedback.");
             }
         };
-        Label("CaptionVersion").Text="3.0.14";
+        Label("CaptionVersion").Text="3.0.15";
 #if !PARTCHECK
         Updates.Attach(Win,Btn("UpdateMenu"));
 #endif
