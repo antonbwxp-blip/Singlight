@@ -1,12 +1,14 @@
-# Singlight Studio 2.20.15
+# Singlight Studio
 
 Free, open-source karaoke video maker and vocal recording studio for Windows.
 
-[Website](https://antonbwxp-blip.github.io/Singlight/) · [Download Windows x64](https://github.com/antonbwxp-blip/Singlight/releases/download/v2.20.15/Singlight-Studio-2.20.15-Windows-x64.zip) · [Release details](https://github.com/antonbwxp-blip/Singlight/releases/tag/v2.20.15) · [2.20.15 source archive](https://github.com/antonbwxp-blip/Singlight/releases/download/v2.20.15/Singlight-Studio-2.20.15-Source.zip) · [User guide](studio-guide.txt)
+[Website](https://antonbwxp-blip.github.io/Singlight/) · [Latest Windows download and release notes](https://github.com/antonbwxp-blip/Singlight/releases/latest) · [User guide](studio-guide.txt)
 
-![Singlight Studio on Windows showing the karaoke video maker](studio-maker.png?v=212)
+![Singlight Studio on Windows showing the karaoke video maker](studio-maker.png?v=22035)
 
 ## Tutorials
+
+- [How to isolate vocals and practice a song on Windows](https://antonbwxp-blip.github.io/Singlight/practice-with-isolated-vocals.html)
 
 - [Learn Singlight in 43 steps with a narrated video and English or Hebrew captions](https://antonbwxp-blip.github.io/Singlight/#learn)
 
@@ -17,16 +19,19 @@ Free, open-source karaoke video maker and vocal recording studio for Windows.
 ## Features
 
 - Two tabs in one app for making karaoke videos and recording vocals.
-- Instrumental, original-vocal or dual MP4 export with a choice of singing key, a synchronized song preview and an embedded or detachable video player.
+- Export Instrumental, With vocals and A cappella in any combination. A cappella also saves a vocal MP3.
+- Ten app themes including six light modes, plus 14 independent video palettes with animated previews.
+- Smart AI calibration, AI Vocal Director suggestions, automatic mic level and three-tone microphone delay calibration.
+- Choose your singing key in Record and follow the lyrics in the embedded or detachable video player.
 - Local lyric transcription, optional multi-source lyric matching, copied-text repair, LRC import, sync adjustment and suggested duet colors.
 - 720p and 1080p karaoke video rendering with editable project files.
 - Record with a karaoke video or backing audio, or record a solo take.
 - AI Voice Fixer, Vocal Blend, Dry/Wet controls, custom presets, optional singer replacement for the mix and adjustable automatic trim.
 - Manual export of original, mastered or mixed takes, with playback volume controls and optional song identification.
 
-![Singlight Studio Record tab with waveform, trimming and vocal effects](studio-record.png?v=212)
+![Singlight Studio Record tab with waveform, trimming and vocal effects](studio-record.png?v=22035)
 
-**Deletion warning**. Delete project permanently removes the entire dedicated project folder, including files you added. Review the path before confirming.
+**Before you use the trash icon**, review the folder path. Confirming deletion permanently removes the entire dedicated project folder, including files you added.
 
 ## Getting started
 
@@ -34,13 +39,11 @@ Extract the complete Windows ZIP into a writable folder. Run SinglightStudio.exe
 
 The app uses an optional online lyrics check. Other optional internet features include link import and song identification. Use material you have permission to process and share.
 
-The Windows package retains its TEST labels. Its self-signed certificate is not trusted by default, so Windows may show an unknown publisher warning. No certificate installation is required. The SHA-256 checksum follows.
-
-`98c16c3da40d52e9a7d0b1cdf9b3941f429ccc62f3acacd4a61bce020e8b0e89`
+The Windows package retains its TEST labels. Its self-signed certificate is not trusted by default, so Windows may show an unknown publisher warning. No certificate installation is required. Check the release details for the matching archive checksum.
 
 ## Source and building
 
-The Windows ZIP has the matching 2.20.15 source in its Source folder. The separate 2.20.15 source archive is provided for convenient inspection. Use the bundled engine and DLLs when building with Source/Build.ps1. The project code uses the MIT license. Third-party runtime components and models have separate terms; see the included licenses and credits. Earlier standalone source files remain in the repository for historical purposes.
+The Windows ZIP includes matching code in its Source folder. See the latest release for the source archive. Use the bundled engine and DLLs when building with Source/Build.ps1. The project code uses the MIT license. Third-party runtime components and models have separate terms; see the included licenses and credits. Earlier standalone source files remain in the repository for historical purposes.
 
 ## Legacy releases
 

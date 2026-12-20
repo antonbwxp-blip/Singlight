@@ -1,5 +1,5 @@
 """Promote a tested Windows artifact without running code from the build."""
-import  hashlib, html, json, os, re, subprocess, sys, zipfile
+import hashlib, html, json, os, re, subprocess, sys, time, zipfile
 from pathlib import Path
 
 repo = os.environ['GITHUB_REPOSITORY']
@@ -16,6 +16,9 @@ def gh(*args):
 
 def api(path):
     return json.loads(gh('api', root + path))
+
+def post(path,data):
+    return json.loads(subprocess.check_output(['gh','api',root+path,'--input','-'],input=json.dumps(data).encode()))
 
 def digest(file):
     with open(file, 'rb') as stream:
@@ -81,8 +84,8 @@ existing = next((r for r in api('releases?per_page=100') if r['tag_name']==tag),
 if not existing:
     check(tuple(map(int,version.split('.'))) > tuple(map(int,api('releases/latest')['tag_name'].lstrip('v').split('.'))), 'Refusing to replace a newer release')
     body = f'{notes}\n\nDownload **{binary}**, choose **Extract All**, then open SinglightStudio.exe. Keep the engine and DLLs together.\n\n**Signing notice** · Self-signed build with TEST labels. Windows may show an unknown publisher warning. No certificate installation is required.\n\nDelete project permanently removes the dedicated project folder and all its contents.\n\nWindows SHA-256\n\n'+asset['digest'][7:]
-    gh('release','create',tag,'--target',sha,'--draft','--title','Singlight Studio '+version,'--notes',body)
-    existing = next(r for r in api('releases?per_page=100') if r['tag_name']==tag)
+    existing = post('releases',dict(tag_name=tag,target_commitish=sha,draft=True,
+                                    name='Singlight Studio '+version,body=body))
 if existing['draft']:
     check(tuple(map(int,version.split('.'))) > tuple(map(int,api('releases/latest')['tag_name'].lstrip('v').split('.'))), 'Newer release already exists')
     check(existing['target_commitish']==sha,'Different draft target')
@@ -92,7 +95,13 @@ if existing['draft']:
     uploaded = api('releases/'+str(existing['id']))['assets']
     check({a['name']:a['digest'] for a in uploaded}=={f.name:digest(f) for f in (binary,source)},'Draft assets mismatch')
     gh('release','edit',tag,'--draft=false','--latest')
-latest = api('releases/latest')
+# GitHub may briefly serve the previous release after a draft is published.
+for delay in (0, 2, 4, 8, 16):
+    if delay:
+        time.sleep(delay)
+    latest = api('releases/latest')
+    if latest['tag_name']==tag:
+        break
 check(latest['tag_name']==tag and api('commits/'+tag)['sha']==sha, 'Latest release mismatch')
 for f in (binary,source):
     item, = [a for a in latest['assets'] if a['name']==f.name]
@@ -101,8 +110,6 @@ for f in (binary,source):
     check(digest('public.zip')==digest(f),'Public download mismatch')
 base = os.environ['GITHUB_SHA']
 tree = api('git/commits/'+base)['tree']['sha']
-def post(path,data):
-    return json.loads(subprocess.check_output(['gh','api',root+path,'--input','-'],input=json.dumps(data).encode()))
 entries = [dict(path=name,mode='100644',type='blob',content=body) for name,body in [('index.html',page),('studio-guide.txt',guide)]]
 new = post('git/trees',dict(base_tree=tree,tree=entries))['sha']
 if new!=tree:

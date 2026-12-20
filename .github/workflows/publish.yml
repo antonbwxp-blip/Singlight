@@ -23,17 +23,20 @@ concurrency:
 permissions: {}
 jobs:
   check:
-    if: github.ref == 'refs/heads/main'
+    # publish.py --publish already validates the archive before creating a release.
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || !inputs.publish)
     runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read
-    outputs:
-      run: ${{ steps.check.outputs.run }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/publish.py
+            /index.html
       - id: check
         run: python3 .github/publish.py
         env:
@@ -41,7 +44,6 @@ jobs:
           BUILD_ID: ${{ inputs.run }}
           NOTES: ${{ inputs.notes }}
   release:
-    needs: check
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
     permissions:
       contents: write
@@ -52,8 +54,12 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/publish.py
+            /index.html
       - run: python3 .github/publish.py --publish
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD_ID: ${{ needs.check.outputs.run }}
+          BUILD_ID: ${{ inputs.run }}
           NOTES: ${{ inputs.notes }}
