@@ -16,7 +16,7 @@ on:
         default: false
   push:
     branches: [main]
-    paths: ['.github/workflows/publish.yml', '.github/publish.py']
+    paths: ['.github/workflows/publish.yml', '.github/publish.py', '.github/singlight-release.json']
 concurrency:
   group: singlight-publish
   cancel-in-progress: false
@@ -24,7 +24,7 @@ permissions: {}
 jobs:
   check:
     # publish.py --publish already validates the archive before creating a release.
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || !inputs.publish)
+    if: github.ref == 'refs/heads/main' && !(github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publish verified Singlight ')) && (github.event_name != 'workflow_dispatch' || !inputs.publish)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -36,6 +36,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /.github/publish.py
+            /.github/singlight-release.json
             /index.html
       - id: check
         run: python3 .github/publish.py
@@ -44,7 +45,7 @@ jobs:
           BUILD_ID: ${{ inputs.run }}
           NOTES: ${{ inputs.notes }}
   release:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publish verified Singlight '))) && github.ref == 'refs/heads/main'
     permissions:
       contents: write
       actions: read
@@ -57,6 +58,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /.github/publish.py
+            /.github/singlight-release.json
             /index.html
       - run: python3 .github/publish.py --publish
         env:

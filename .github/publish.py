@@ -25,7 +25,13 @@ def digest(file):
         return 'sha256:' + hashlib.file_digest(stream, 'sha256').hexdigest()
 
 rid = os.getenv('BUILD_ID')
-if not os.getenv('BUILD_ID'):
+pinned = publish and os.environ['GITHUB_EVENT_NAME']=='push'
+if pinned:
+    spec = json.loads(Path('.github/singlight-release.json').read_text())
+    event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+    check(event['head_commit']['message'].strip()=='Publish verified Singlight '+spec['version'], 'Release request mismatch')
+    rid, notes = spec['run'], spec['notes'].strip()
+if not rid:
     rid = str(next(x['id'] for x in api('actions/runs?status=success&branch=testing%2Fstudio-2.20&per_page=100')['workflow_runs'] if x['path']=='.github/workflows/studio-test.yml'))
 check(rid.isdecimal(), 'Use the numeric Actions run ID')
 run = api('actions/runs/' + rid)
@@ -37,6 +43,8 @@ assets = api('actions/runs/'+rid+'/artifacts')['artifacts']
 pattern = r'Singlight-Studio-(\d+\.\d+\.\d+)-Windows-x64-Test'
 asset, = [a for a in assets if re.fullmatch(pattern,a['name']) and not a['expired']]
 version = re.fullmatch(pattern,asset['name'])[1]
+if pinned:
+    check((version,sha,asset['digest'])==(spec['version'],spec['sha'],spec['digest']), 'Unexpected build')
 tag = 'v'+version
 prefix = 'Singlight-Studio-'+version
 binary = Path(prefix+'-Windows-x64.zip')
@@ -78,7 +86,7 @@ with open(os.environ['GITHUB_OUTPUT'],'a') as output:
 if not publish:
     print('Dry run passed for',tag,sha)
     sys.exit(0)
-check(notes and len(notes)<=1200 and os.environ['GITHUB_EVENT_NAME']=='workflow_dispatch', 'Enter a short release note')
+check(notes and len(notes)<=1200 and (pinned or os.environ['GITHUB_EVENT_NAME']=='workflow_dispatch'), 'Enter a short release note')
 check(api('branches/main')['commit']['sha']==os.environ['GITHUB_SHA'], 'Site changed. Rerun from main.')
 existing = next((r for r in api('releases?per_page=100') if r['tag_name']==tag),None)
 if not existing:
