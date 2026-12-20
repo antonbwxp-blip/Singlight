@@ -30,6 +30,9 @@
 /out:..\SinglightStudio.exe
 Audio.cs
 RecordingLevel.cs
+MicLevel.cs
+Calibration.cs
+SmartMix.cs
 VoiceMask.cs
 Master.cs
 Video.cs
@@ -37,6 +40,8 @@ App.cs
 Effects.cs
 EffectsPanel.cs
 Workspace.cs
+StudioColors.cs
+VideoColors.cs
 Smart.cs
 Insights.cs
 Live.cs

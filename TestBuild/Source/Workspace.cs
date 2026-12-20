@@ -5,6 +5,8 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -53,14 +55,26 @@ namespace VoiceRoom {
     }
  }
  internal sealed class Preferences {
-    public string Destination,AudioFolder;
+    public string Destination,AudioFolder,DataRoot;
+    // This preference belongs to the current Windows user. A portable copy
+    // on another PC continues to use that PC's folders.
+    internal static string DataPath(string name,string fallback){
+        string folder=Data.DataRoot;
+        if(String.IsNullOrEmpty(folder)||!System.Text.RegularExpressions.Regex.IsMatch(folder,@"^[A-Za-z]:\\")||!Directory.Exists(folder))return fallback;
+        string path=Path.Combine(folder,name);
+        if(!Directory.Exists(path))return fallback;
+        return path;
+    }
     public int RecentHeight,SessionWidth=292;
-    public int AudioFormat=1,TimelineHeight=200,ExportMode,CompletionStyle;
+    public int AudioFormat=1,TimelineHeight=200,ExportMode=0,VideoVersions;
     public string[] RecentVideos=new string[0];
     public bool HideRecents,RecentsInitialized,MuteCompletion,EnhancedRemoval;
     public Snapshot Last;
     public SingerProfile Singer;
-    public bool UseSinger;
+    public bool UseSinger,AutoMic=true;
+    public MicCalibration Calibration;
+    public int FontPercent=100;
+    public string Appearance="Studio",VideoColors="Aurora";
     public Dictionary<string,Snapshot> Custom=new Dictionary<string,Snapshot>();
     static string FilePath{
         get{
@@ -95,12 +109,114 @@ namespace VoiceRoom {
  }
  internal partial class Studio {
     [DllImport("dwmapi.dll")]static extern int DwmSetWindowAttribute(IntPtr hwnd,int key,ref int value,int size);
-    internal static void DarkCaption(Window w){
-        try{var window=new System.Windows.Interop.WindowInteropHelper(w).Handle;
-            int dark=1,color=0x181110,white=0xF6F3F0;
+    internal static void ThemeCaption(Window w){
+        ThemeCaption(new System.Windows.Interop.WindowInteropHelper(w).Handle);
+    }
+    internal static void ThemeCaption(IntPtr window){
+        if(window==IntPtr.Zero)return;
+        try{
+            var canvas=StudioColors.Drawing("Canvas");var text=StudioColors.Drawing("Text");
+            int dark=canvas.GetBrightness()<.5?1:0;
+            int color=System.Drawing.ColorTranslator.ToWin32(canvas),foreground=System.Drawing.ColorTranslator.ToWin32(text);
             if(DwmSetWindowAttribute(window,20,ref dark,4)!=0)DwmSetWindowAttribute(window,19,ref dark,4);
-            DwmSetWindowAttribute(window,35,ref color,4);DwmSetWindowAttribute(window,36,ref white,4);
+            DwmSetWindowAttribute(window,35,ref color,4);DwmSetWindowAttribute(window,36,ref foreground,4);
         }catch(EntryPointNotFoundException){}
+    }
+    void InitCaption(Version version){
+        var icon=Get<Image>("CaptionIcon");icon.Source=Win.Icon;
+        Label("CaptionVersion").Text=version.ToString(3);
+        icon.MouseLeftButtonDown+=(s,e)=>{
+            if(e.ClickCount==2)SystemCommands.CloseWindow(Win);
+            else SystemCommands.ShowSystemMenu(Win,icon.PointToScreen(new Point(0,icon.ActualHeight)));
+        };
+        Btn("MinWindow").Click+=delegate{SystemCommands.MinimizeWindow(Win);};
+        Btn("MaxWindow").Click+=delegate{
+            if(Win.WindowState==WindowState.Maximized)SystemCommands.RestoreWindow(Win);
+            else SystemCommands.MaximizeWindow(Win);
+        };
+        Btn("CloseWindow").Click+=delegate{SystemCommands.CloseWindow(Win);};
+        Action resize=delegate{
+            bool max=Win.WindowState==WindowState.Maximized;
+            var button=Btn("MaxWindow");button.Content=max?"\uE923":"\uE922";
+            string text=max?"Restore down":"Maximize";
+            button.ToolTip=text;
+            System.Windows.Automation.AutomationProperties.SetName(button,text);
+            Get<DockPanel>("WindowBody").Margin=max?SystemParameters.WindowResizeBorderThickness:new Thickness(0);
+        };
+        Win.StateChanged+=delegate{resize();};Win.Loaded+=delegate{resize();};resize();
+    }
+    void InitSettings(){
+        var button=Btn("SettingsButton");
+        var popup=Get<Popup>("SettingsPopup");
+        var card=Get<Border>("SettingsCard");
+        popup.CustomPopupPlacementCallback=(size,target,offset)=>new[]{
+            new CustomPopupPlacement(new Point(target.Width-size.Width-32,target.Height-14),PopupPrimaryAxis.Horizontal)};
+        button.Click+=delegate{popup.IsOpen=!popup.IsOpen;};
+        popup.Opened+=delegate{
+            button.Background=BrushFor("AccentWash");
+        };
+        popup.Closed+=delegate{button.Background=BrushFor("Tray");};
+        Action close=delegate{popup.IsOpen=false;button.Focus();};
+        Btn("CloseSettings").Click+=delegate{close();};
+        card.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&!Pick("AppColors").IsDropDownOpen){close();e.Handled=true;}};
+        Win.PreviewMouseDown+=delegate{
+            if(popup.IsOpen&&!card.IsMouseOver&&!button.IsMouseOver&&!Pick("AppColors").IsDropDownOpen)popup.IsOpen=false;
+        };
+        Win.Deactivated+=delegate{popup.IsOpen=false;};
+        Win.LocationChanged+=delegate{popup.IsOpen=false;};
+        Win.SizeChanged+=delegate{popup.IsOpen=false;};
+        Btn("SmallerFont").Click+=delegate{ApplyFontSize(Preferences.Data.FontPercent-10,true);};
+        Btn("LargerFont").Click+=delegate{ApplyFontSize(Preferences.Data.FontPercent+10,true);};
+        Btn("DefaultFont").Click+=delegate{ApplyFontSize(100,true);};
+        Get<ScrollViewer>("PageScroll").SizeChanged+=delegate{LayoutWorkspace();};
+        ApplyFontSize(Preferences.Data.FontPercent,false);
+        InitMic();
+        InitCalibration(popup);
+    }
+    void ApplyFontSize(int percent,bool save){
+        if(percent<90||percent>140||percent%10!=0)percent=100;
+        Preferences.Data.FontPercent=percent;
+        Btn("DefaultFont").Content=percent+"%";
+        Btn("SmallerFont").IsEnabled=percent>90;
+        Btn("LargerFont").IsEnabled=percent<140;
+        // Scale the labels and their controls together. Keep the title bar and
+        // toolbar fixed so the gear stays accessible even at the largest size.
+        double zoom=percent/100.0;
+        var transform=new ScaleTransform(zoom,zoom);transform.Freeze();
+        Get<Grid>("Workspace").LayoutTransform=transform;
+        Get<Border>("SettingsCard").LayoutTransform=transform;
+        LayoutWorkspace();
+        if(save&&!Preferences.Save())Say("Font size changed for this session only.");
+    }
+    void LayoutWorkspace(){
+        var scroll=Get<ScrollViewer>("PageScroll");
+        double width=scroll.ActualWidth,height=scroll.ActualHeight;
+        if(width<=0||height<=0)return;
+        var area=Get<Grid>("Workspace");
+        double zoom=Preferences.Data.FontPercent/100.0;
+        const double minWidth=940;
+        double minHeight=550;
+        if(!OnRecord){
+            // The two centre panels are in a Viewbox. Preserve the space they
+            // normally have or the Viewbox would shrink as the font grows.
+            // Maker.xaml reserves 311 units for the header, footer and
+            // margins around its 976 by 451 centre panel.
+            double available=Math.Max(minWidth,width/Math.Max(1,zoom))-44;
+            double centre=Math.Min(Math.Min(1270,available)*451.0/976,Math.Max(0,height-311));
+            if(zoom>1)minHeight=Math.Max(minHeight,311+centre);
+            foreach(string name in new[]{"Options","ColorPreview","SyncPanel"})
+                ((Viewbox)maker.View.FindName(name)).MaxHeight=zoom<1?centre:Double.PositiveInfinity;
+        }
+        // A ScrollViewer measures without limits. Give its content a finite
+        // layout area and allow scrolling only if the controls can no longer fit.
+        bool vertical=height<minHeight*zoom;
+        bool horizontal=width-(vertical?SystemParameters.VerticalScrollBarWidth:0)<minWidth*zoom;
+        if(horizontal&&height-SystemParameters.HorizontalScrollBarHeight<minHeight*zoom)vertical=true;
+        scroll.VerticalScrollBarVisibility=vertical?ScrollBarVisibility.Visible:ScrollBarVisibility.Disabled;
+        scroll.HorizontalScrollBarVisibility=horizontal?ScrollBarVisibility.Visible:ScrollBarVisibility.Disabled;
+        area.Width=horizontal?minWidth:Math.Floor((width-(vertical?SystemParameters.VerticalScrollBarWidth:0))/zoom);
+        area.Height=vertical?minHeight:Math.Floor((height-(horizontal?SystemParameters.HorizontalScrollBarHeight:0))/zoom);
+        LayoutSession();
     }
     Singlight.Project pair;
     bool versionChange,ready;
@@ -155,16 +271,45 @@ namespace VoiceRoom {
         reflect.Add(()=>{slider.Value=(int)info.GetValue(fx);display();});
         line.Children.Add(title);line.Children.Add(slider);line.Children.Add(label);parent.Children.Add(line);
     }
-    StackPanel Group(string name,bool open){
-        var group=new StackPanel();
-        var pane=new Expander{Header=name,IsExpanded=open,Foreground=BrushFor("#EEEAFD"),FontWeight=FontWeights.SemiBold,FontSize=15,Content=group,Margin=new Thickness(0,11,0,4)};
-        group.Margin=new Thickness(0,6,0,3);Get<StackPanel>("RackRows").Children.Add(pane);return group;
+    readonly List<Action> syncGroups=new List<Action>();
+    void WireGroup(string title,CheckBox box,StackPanel rows,Func<bool> enabled,Action<bool> toggle){
+        System.Windows.Automation.AutomationProperties.SetName(box,title+" filters");
+        box.ToolTip="Bypass "+title+" without losing its settings.";
+        box.Click+=delegate{toggle(box.IsChecked==true);Change();};
+        syncGroups.Add(delegate{
+            bool on=enabled();
+            box.IsChecked=on;box.Content=on?"On":"Off";
+            box.Foreground=on?mint:BrushFor("Subtle");
+            rows.IsEnabled=on;rows.Opacity=on?1:.36;
+        });
+    }
+    StackPanel Group(string title,Func<bool> enabled,Action<bool> toggle){
+        var group=new StackPanel{Margin=new Thickness(0,6,0,3)};
+        var pane=new Expander{Header=title,Foreground=BrushFor("Text"),FontWeight=FontWeights.SemiBold,FontSize=15,Content=group};
+        var box=new CheckBox{HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,
+            VerticalContentAlignment=VerticalAlignment.Center,FontSize=13,Height=23};
+        // Sibling controls keep expansion independent of audio bypass.
+        var holder=new Grid{Margin=new Thickness(0,11,0,4)};
+        holder.Children.Add(pane);holder.Children.Add(box);
+        Get<StackPanel>("RackRows").Children.Add(holder);
+        WireGroup(title,box,group,enabled,toggle);
+        return group;
+    }
+    void RefreshRack(bool idle,bool filters){
+        foreach(string name in new[]{"Rack","PresetRow","PresetEditor"}){
+            var panel=Get<Panel>(name);
+            panel.IsEnabled=idle&&filters;
+            panel.Opacity=filters?1:.36;
+        }
+        foreach(var update in syncGroups)update();
+        Btn("ResetFx").IsEnabled=idle&&filters;
+        RefreshSmart(idle,filters);
     }
     void LayoutSession(){
         ApplyRecentSize();
         var left=Get<ScrollViewer>("ChannelScroll");var slim=Get<Expander>("SmallSession");
         var sidebar=Get<Border>("ChannelSidebar");var controls=Get<StackPanel>("SessionControls");
-        bool narrow=Win.ActualWidth<1260;
+        bool narrow=Get<Grid>("Workspace").Width<1260;
         if(narrow&&left.Content!=null){
             left.Content=null;slim.Content=controls;slim.IsExpanded=true;
         }else if(!narrow&&slim.Content!=null){
@@ -174,23 +319,25 @@ namespace VoiceRoom {
         slim.Visibility=narrow?Visibility.Visible:Visibility.Collapsed;
     }
     void InitRack(){
-        Win.SizeChanged+=delegate{LayoutSession();};
-        Win.Loaded+=delegate{LayoutSession();};
-        var rows=Get<StackPanel>("RackRows");
+        Win.Loaded+=delegate{LayoutWorkspace();};
+        var rows=Get<StackPanel>("EssentialsRows");
+        WireGroup("Essentials",Get<CheckBox>("EssentialsOn"),rows,()=>fx.EssentialsOn,on=>fx.EssentialsOn=on);
+        InitSmart();
+        InitSettings();
         ControlRow(rows,"Dry / Wet","Wet",0,100,"%","All vocal effects together. 0% is your dry voice. 100% is the full effect chain. Backing level stays independent.");
         ControlRow(rows,"AI Voice Fixer","Fix",0,100,"%","Neural cleanup, pitch and dynamics. With a melody guide, checks consistent timing drift when manual timing is zero.");
         ControlRow(rows,"AI Reconstruct","Rebuild",0,100,"%","AI Vocal Reconstruction. Repair brief dropouts, even out held notes and align phrase entries to the song guide. Start near 25%. Use Original to compare.");
         ControlRow(rows,"Vocal Blend","Blend",0,100,"%","Adapts vocal level, low frequencies and ambience to the backing music in the mix.");
         InitCoach(rows);
-        var smart=Group("Microphone & EQ",false);
+        var smart=Group("Microphone & EQ",()=>fx.MicrophoneOn,on=>fx.MicrophoneOn=on);
         ControlRow(smart,"AI Auto EQ","AutoEq",0,100,"%","Estimate a gentle seven-band correction from the vocal tone across the take. Set to zero to keep the mic colour.");
         ControlRow(smart,"Smart EQ","SmartEq",0,100,"%","Ease low boom, harsh high notes and sharp consonants only while they stand out.");
         ControlRow(smart,"Adapt to input","Adapt",0,100,"%","Adjust compression, leveling, de-essing and cleanup for this take. Controls set to zero stay off.");
         ControlRow(smart,"Clip repair","Declip",0,100,"%","Round off short, flat peaks before EQ. Severe clipping needs a quieter retake.");
         micNote=new TextBlock{TextWrapping=TextWrapping.Wrap,FontSize=12,LineHeight=17,Foreground=mint,FontWeight=FontWeights.Normal,Margin=new Thickness(0,5,0,4)};
         smart.Children.Add(micNote);
-        var dyn=Group("Tone & dynamics",false);
-        var space=Group("Space & colour",false);
+        var dyn=Group("Tone & dynamics",()=>fx.DynamicsOn,on=>fx.DynamicsOn=on);
+        var space=Group("Space & colour",()=>fx.SpaceOn,on=>fx.SpaceOn=on);
         ControlRow(dyn,"Body","Body",-6,6," dB","At 175 Hz, add fullness to a thin voice or cut boom from close miking.");
         ControlRow(dyn,"Presence","Clarity",-6,6," dB","Around 3 kHz, add definition to lyrics. Reduce this if high notes sound harsh.");
         ControlRow(dyn,"Air","Air",-6,6," dB","Lift or soften the top end above 9 kHz. Too much can emphasize hiss.");
@@ -229,20 +376,37 @@ namespace VoiceRoom {
         var last=data.Last;ListPresets(last==null?null:last.Name);
         Pick("Tone").SelectionChanged+=delegate{Recall();};
         ShowPreset(last!=null&&last.Fx!=null?last:CapturePreset());
-        Pick("BackingMode").ItemsSource=new[]{"Instrumental","With vocals"};
         Pick("BackingMode").SelectionChanged+=async delegate{
             if(versionChange||pair==null||Locked||Pick("BackingMode").SelectedIndex<0)return;
-            var chosen=pair;var full=Pick("BackingMode").SelectedIndex==1;
-            await LoadTrack(chosen.PathFor(full?"WithVocals.mp4":"Karaoke.mp4"),chosen,false,sessionKey);
+            var chosen=pair;int mode=Pick("BackingMode").SelectedIndex;
+            await LoadTrack(versionsForSong[mode],chosen,false,sessionKey);
+            if(pair==chosen)SetPair(chosen,backingPath);
             if(!Locked&&Have&&dirty)Apply();
         };
         ready=true;
     }
+    readonly List<string> versionsForSong=new List<string>();
     void SetPair(Singlight.Project song,string path){
-        pair=song!=null&&song.Dual&&File.Exists(song.PathFor("WithVocals.mp4"))&&File.Exists(song.PathFor("Karaoke.mp4"))?song:null;
-        versionChange=true;Pick("BackingMode").Visibility=pair==null?Visibility.Collapsed:Visibility.Visible;
-        Pick("BackingMode").SelectedIndex=pair==null?-1:SongKey.SameFile(path,pair.PathFor("WithVocals.mp4"))?1:0;
-        versionChange=false;
+        var items=new List<string>();versionsForSong.Clear();
+        if(song!=null&&song.Multiple){
+            Action<string,string> add=(title,file)=>{
+                string full=song.PathFor(file);
+                if(File.Exists(full)){items.Add(title);versionsForSong.Add(full);}
+            };
+            add(song.KeepVocals?"With vocals":"Instrumental","Karaoke.mp4");
+            if(song.Dual)add("With vocals","WithVocals.mp4");
+            if(song.ACappella)add("A cappella","ACappella.mp4");
+        }
+        pair=items.Count>=2?song:null;
+        versionChange=true;
+        try{
+            var mode=Pick("BackingMode");
+            mode.Visibility=pair==null?Visibility.Collapsed:Visibility.Visible;
+            mode.ItemsSource=items;
+            int index=versionsForSong.FindIndex(file=>SongKey.SameFile(file,path));
+            if(index<0&&pair!=null&&song.ACappella&&SongKey.SameFile(path,song.PathFor("ACappella.mp3")))index=items.IndexOf("A cappella");
+            mode.SelectedIndex=pair==null?-1:Math.Max(0,index);
+        }finally{versionChange=false;}
     }
  }
 }

@@ -110,7 +110,7 @@ namespace VoiceRoom {
     }
  }
  internal sealed class KeyChoice {
-    readonly ComboBox origin,target;
+    readonly ComboBox target;
     readonly TextBlock originalLabel;
     int savedKey=-1;
     internal KeyChoice(TextBlock label,ComboBox to){
@@ -120,18 +120,8 @@ namespace VoiceRoom {
     bool updating;
     internal bool Updating{get{return updating;}}
     internal int Detected=-1;
-    internal int Manual{get{return origin==null?savedKey:MusicalKey.Valid(origin.SelectedIndex-1);}}
+    internal int Manual{get{return savedKey;}}
     internal int Original{get{return Manual<0?Detected:Manual;}}
-    internal Action Changed;
-    internal KeyChoice(ComboBox from,ComboBox to){
-        origin=from;target=to;
-        origin.SelectionChanged+=delegate{
-            if(updating||origin.SelectedIndex<0)return;
-            SetTargets(target.SelectedIndex-6);
-            if(Changed!=null)Changed();
-        };
-        Reset(-1,-1,0,false);
-    }
     void SetTargets(int offset){
         updating=true;
         try{
@@ -139,20 +129,10 @@ namespace VoiceRoom {
             target.SelectedIndex=SongKey.Clamp(offset)+6;
         }finally{updating=false;}
     }
-    internal void Reset(int guess,int manual,int offset,bool pending=false){
+    internal void Reset(int guess,int manual,int offset){
         Detected=MusicalKey.Valid(guess);
-        if(originalLabel!=null){
-            savedKey=MusicalKey.Valid(manual);
-            originalLabel.Text=Original<0?"Unknown":MusicalKey.Name(Original);
-            SetTargets(offset);
-            return;
-        }
-        string auto=pending?"Checking…":Detected<0?"Set key":"Auto · "+MusicalKey.Name(Detected);
-        updating=true;
-        try{
-            origin.ItemsSource=new[]{auto}.Concat(Enumerable.Range(0,24).Select(MusicalKey.Name)).ToArray();
-            origin.SelectedIndex=MusicalKey.Valid(manual)+1;
-        }finally{updating=false;}
+        savedKey=MusicalKey.Valid(manual);
+        originalLabel.Text=Original<0?"Unknown":MusicalKey.Name(Original);
         SetTargets(offset);
     }
  }

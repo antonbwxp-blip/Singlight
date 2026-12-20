@@ -10,16 +10,37 @@ namespace VoiceRoom {
  // preferences, networking or saved takes are used by these checks.
  internal static class StartupCheck {
     static void Check(bool pass,string name){if(!pass)throw new InvalidDataException("Check failed: "+name);}
+    static void CheckCalibration(int rate){
+        var probe=MicCalibration.Signal();var heard=new float[rate*3];
+        var cancel=System.Threading.CancellationToken.None;
+        Check(MicCalibration.Estimate(probe,heard,cancel)<0,"reject silent calibration");
+        const int lag=4817;
+        var noise=new Random(810);
+        for(int i=lag;i<heard.Length;i++){
+            heard[i]=(float)(.006*(noise.NextDouble()-.5)-.38*probe[2*(i-lag)]);
+            if(i>=lag+960)heard[i]+=.11f*probe[2*(i-lag-960)];
+        }
+        Check(Math.Abs(MicCalibration.Estimate(probe,heard,cancel)-lag)<=2,"round trip with noise and echo");
+        var route=new MicCalibration{Input="mic",Output="speakers",Rate=rate,Frames=lag};
+        Check(route.Matches("mic","speakers",rate)&&!route.Matches("mic","other",rate)&&!route.Matches("other","speakers",rate)&&!route.Matches("mic","speakers",44100),"device-specific correction");
+        var pulse=new float[rate*3];pulse[rate+lag]=.25f;
+        var silence=new float[2*pulse.Length];
+        var timingCfg=new Settings{Bypass=true,Trim=false,MicDelay=lag};
+        var aligned=Master.Render(pulse,silence,timingCfg,i=>{});
+        Check(aligned.Shift==-lag&&aligned.Mix[rate*2]>.2&&aligned.Vocal.SequenceEqual(pulse),"delay correction preserves original");
+        var preview=new LiveFeed(pulse,silence,aligned,true,rate);
+        var page=preview.Process(rate,timingCfg,aligned);preview.Close();
+        Check(page.At(rate,0)>.2&&page.At(rate+lag,0)==0,"live correction once");
+        timingCfg.Delay=25;
+        var manual=Master.Render(pulse,silence,timingCfg,i=>{});
+        Check(manual.Shift==1200-lag&&manual.Mix[2*(rate+1200)]>.2,"manual timing on top of calibration");
+    }
     internal static void Run(){
         var asm=Assembly.GetExecutingAssembly();
-        byte[] previousTone=null;
-        for(int style=0;style<3;style++){
-            var tone=FinishTone.Wave(style);
-            Check(tone.Length==105884&&BitConverter.ToInt16(tone,44)==0&&BitConverter.ToInt16(tone,tone.Length-2)==0&&
-                tone.Skip(44).Any(v=>v!=0)&&(previousTone==null||!tone.SequenceEqual(previousTone)),"completion sound");
-            using(var player=new System.Media.SoundPlayer(new MemoryStream(tone)))player.Load();
-            previousTone=tone;
-        }
+        var tone=FinishTone.Sunrise();
+        Check(tone.Length==105884&&BitConverter.ToInt16(tone,44)==0&&BitConverter.ToInt16(tone,tone.Length-2)==0&&
+            tone.Skip(44).Any(v=>v!=0),"Sunrise completion sound");
+        using(var player=new System.Media.SoundPlayer(new MemoryStream(tone)))player.Load();
         Singlight.Lyrics.VerifyArtist();
         Check(KaraokePane.ImportNow(true,false)&&KaraokePane.ImportNow(false,true)&&!KaraokePane.ImportNow(false,false),"authorized imports");
         var recent=SongKey.Remember(new[]{"C","B","A"},"b");
@@ -35,19 +56,40 @@ namespace VoiceRoom {
         Check(MusicalKey.Estimate(new float[96000],1)==-1&&MusicalKey.Move(-1,-3)==-1,"unknown original key");
         var voice=new SingerProfile{Count=3,Center=55,LowNote=50,HighNote=60};
         var notes=Enumerable.Repeat((byte)120,200).ToArray();
-        Check(SongKey.Recommend(voice,notes)==-3&&SongKey.Recommend(null,notes)==null,"key suggestion");
+        var fit=SongKey.Recommend(voice,notes);
+        Check(fit.Backing==-3&&fit.Octaves==0&&SongKey.Recommend(null,notes)==null,"key suggestion");
+        Check(SongKey.Recommend(voice,new byte[500])==null&&SongKey.Recommend(voice,notes.Take(99).ToArray())==null,"insufficient pitched audio");
+        var low=new SingerProfile{Count=3,Center=46,LowNote=40,HighNote=52};
+        var down=SongKey.Recommend(low,notes);
+        Check(down.Backing==0&&down.Octaves==-1&&down.Hint(1,0,low).Contains("one octave below"),"low voice in original key");
+        var across=SongKey.Recommend(low,Enumerable.Repeat((byte)104,200).ToArray());
+        Check(across.Backing==4&&across.Octaves==-1&&across.Hint(1,4,low).Contains("one octave below"),"separate backing and octave");
+        var high=new SingerProfile{Count=3,Center=70,LowNote=64,HighNote=76};
+        Check(SongKey.Recommend(high,notes).Octaves==1,"higher octave");
+        var spread=Enumerable.Repeat((byte)56,30).Concat(notes).Concat(Enumerable.Repeat((byte)175,30)).ToArray();
+        var robust=SongKey.Recommend(low,spread);
+        Check(robust.Backing==0&&robust.Octaves==-1,"sustained melody outweighs extreme notes");
         Check(SongKey.Guide(new byte[]{0,120},-3).SequenceEqual(new byte[]{0,108}),"transposed guide");
         using(var stream=asm.GetManifestResourceStream("Maker.xaml")){
             var panel=(FrameworkElement)XamlReader.Load(stream);
-            Check(panel.FindName("VideoOriginal")!=null&&panel.FindName("VideoKey")!=null&&panel.FindName("VideoMode")!=null,"video options");
+            Check(panel.FindName("ReadySound") is System.Windows.Controls.CheckBox,"ready sound checkbox");
+            foreach(string name in new[]{"Theme","PreviewColors","ColorPreview","PreviewStage","ColorList","ColorsDone"})
+                Check(panel.FindName(name)!=null,name);
+            Check(panel.FindName("LightColors")!=null&&panel.FindName("DarkColors")!=null,"palette tabs");
+            Check(Singlight.Video.Palettes.Count(c=>c.Paper)>=6&&Singlight.Video.Palette(null).Name=="Aurora","video palettes");
+            Check(panel.FindName("MakeBacking")!=null&&panel.FindName("MakeFull")!=null&&panel.FindName("MakeSolo")!=null,"video options");
         }
         using(var stream=asm.GetManifestResourceStream("Studio.xaml")){
             var window=(Window)XamlReader.Load(stream);
-            foreach(string name in new[]{"Feedback","RecentItems","RecentGroup","BackingOriginal","BackingKey","SuggestKey","ProfileOn","DirectorStatus","LearnVoice","ForgetVoice","PhraseList","RackRows"})
+            Check(window.FindName("AppColors")!=null&&StudioColors.All.Length>=10,"studio colors");
+            foreach(string name in new[]{"SettingsButton","SettingsPopup","CloseSettings","SmallerFont","DefaultFont","LargerFont","Workspace","PageScroll","OpenCalibration","CalibratePanel","StartCalibration","TestResult","BackSettings","ClearCalibration"})
+                Check(window.FindName(name)!=null,name);
+            foreach(string name in new[]{"Feedback","RecentItems","RecentGroup","BackingOriginal","BackingKey","SuggestKey","ProfileOn","DirectorStatus","LearnVoice","ForgetVoice","PhraseList","RackRows","EssentialsOn","SmartAI","UndoSmart","UseAdvice","AutoMic","CaptionVersion"})
                 Check(window.FindName(name)!=null,name);
             window.Close();
         }
         const int rate=48000;
+        CheckCalibration(rate);
         var raw=new float[rate*3];var music=new float[raw.Length*2];
         for(int j=0;j<raw.Length;j++){
             raw[j]=(float)(.22*Math.Sin(j*2*Math.PI*220/rate));
@@ -98,6 +140,24 @@ namespace VoiceRoom {
         var choir=Master.Render(raw,music,cfg,i=>{});
         Check(!choir.Vocal.SequenceEqual(half.Vocal)&&raw.SequenceEqual(unchanged),"harmony output and source");
         Check(Performance.Third(60,0,false)==4&&Performance.Third(60,0,true)==-3,"intervals");
+        var masked=cfg.Copy();
+        masked.Fx.EssentialsOn=masked.Fx.MicrophoneOn=masked.Fx.HarmoniesOn=masked.Fx.DynamicsOn=masked.Fx.SpaceOn=false;
+        Check(Master.Render(raw,music,masked,i=>{}).Vocal.SequenceEqual(raw),"all groups bypass");
+        masked.Fx.EssentialsOn=true;masked.Fx.Rebuild=75;
+        var rendered=Master.Render(raw,music,masked,i=>{});
+        Check(!rendered.Analysis.AutoOn&&!rendered.Analysis.Adjusted&&rendered.Analysis.PeakCut==0&&masked.Fx.AutoEq>0,"rebuild respects disabled EQ");
+        masked.Fx.EssentialsOn=false;masked.Fx.MicrophoneOn=true;
+        var effective=masked.ForPlayback();
+        Check(!effective.Bypass&&effective.Tune==0&&effective.Reduction==0&&effective.Fx.Harmony==0&&effective.Fx.Comp==0&&effective.Fx.Echo==0&&effective.Fx.Reverb==0&&effective.Fx.AutoEq>0&&effective.Fx.Rebuild==0,"independent filter bypasses");
+        var old=Singlight.Studio.Json().Deserialize<Effects>("{\"Fix\":9}");
+        Check(old.EssentialsOn&&old.MicrophoneOn&&old.HarmoniesOn&&old.DynamicsOn&&old.SpaceOn,"old preset compatibility");
+        var pulse=SongSound.Measure(music);
+        Check(pulse!=null&&SongSound.Measure(new float[96000])==null,"music and silence");
+        var changes=new Snapshot{Fx=Effects.Preset(0)};
+        var practice=new Performance{Guided=true,SteadyOffset=true,EntryMs=140,PitchDrift=true,Uneven=true,LevelRange=20};
+        changes.Fx.DynamicsOn=false;int level=changes.Fx.Level;
+        MixAdvice.Correct(changes,practice,-6720,true,false);
+        Check(changes.Delay==-140&&changes.Tune==58&&changes.Fx.Level==level&&MixAdvice.Timing(practice,-6720,5)==0&&MixAdvice.Timing(practice,6720,0)==0,"selective Director and manual timing");
         var example=new TakeAnalysis{Measured=true,HasCurve=true,Spread=10};
         example.FullEq[2]=2;
         var profile=new SingerProfile().Learn(example,dry.Study);

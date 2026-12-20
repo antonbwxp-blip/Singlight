@@ -13,21 +13,13 @@ namespace VoiceRoom {
     internal async Task ExerciseSession(Project p,Project other){
         File.Copy(Path.Combine(Environment.CurrentDirectory,"Fixtures","input.mp3"),"check.mp3",true);
         pages.SelectedIndex=0;
-        var sounds=(ComboBox)maker.View.FindName("Chime");
-        var listen=(Button)maker.View.FindName("HearTone");
-        var original=maker.CompletedSound;
-        int calls=0;
-        maker.CompletedSound=()=>calls++;
-        if(sounds.SelectedIndex!=0||!listen.IsEnabled)throw new Exception("Default piano");
-        for(int style=0;style<3;style++){
-            sounds.SelectedIndex=style;
-            listen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if(calls!=style+1||Preferences.Load().CompletionStyle!=style)throw new Exception("Sound preview");
+        var sound=(CheckBox)maker.View.FindName("ReadySound");
+        foreach(bool enabled in new[]{false,true}){
+            sound.IsChecked=enabled;
+            sound.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(Preferences.Load().MuteCompletion==enabled)throw new Exception("Ready sound setting");
         }
-        sounds.SelectedIndex=3;
-        if(listen.IsEnabled||!Preferences.Load().MuteCompletion)throw new Exception("Silent mode");
-        sounds.SelectedIndex=0;maker.CompletedSound=original;
-        Console.WriteLine("PASS ready sound previews, remembered choice and silent mode");
+        Console.WriteLine("PASS remembered ready sound setting");
         var quality=(ComboBox)maker.View.FindName("Quality");
         quality.SelectedIndex=1;
         if(!Preferences.Load().EnhancedRemoval)throw new Exception("Enhanced not saved");
@@ -63,7 +55,7 @@ namespace VoiceRoom {
         NoteProject(pending);
         var recentItems=Get<StackPanel>("RecentItems");
         Func<bool> hasDelete=()=>recentItems.Children.OfType<DockPanel>().SelectMany(x=>x.Children.OfType<Button>())
-            .Any(x=>Object.Equals(x.Content,"Delete project")&&Convert.ToString(x.ToolTip).Contains(pendingFile));
+            .Any(x=>x.Content is System.Windows.Shapes.Path && System.Windows.Automation.AutomationProperties.GetName(x).StartsWith("Delete project ")&&Convert.ToString(x.ToolTip).Contains(pendingFile));
         for(int i=0;i<80&&!hasDelete();i++)await Task.Delay(25);
         if(!hasDelete())throw new Exception("Missing project delete button");
         var selection=InspectProject(recent);

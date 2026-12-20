@@ -40,7 +40,7 @@ namespace Singlight {
    bool guided=render&&p.Pending&&p.TimingPreview==lines;
    bool transcript=guided&&p.TranscriptPreview;
    bool partial=transcript&&p.PartialTranscript;
-   Lab(partial?"Partial draft   /   Some lyrics may be missing":transcript?"Unverified words   /   Check the lyrics before rendering":guided?"Estimated timing   /   Check the song before rendering":p.Title,30,16,780,36,22,guided?Video.Part(3):paper,true);
+   Lab(partial?"Partial draft   /   Some lyrics may be missing":transcript?"Unverified words   /   Check the lyrics before rendering":guided?"Estimated timing   /   Check the song before rendering":p.Title,30,16,780,36,22,guided?VoiceColor(3):paper,true);
    var clock=Lab("",30,52,465,28,15,grey);
    var current=Lab("",34,90,774,128,30,mint,true);
    var next=Lab("",40,217,762,87,21,grey);
@@ -62,7 +62,7 @@ namespace Singlight {
     int i=lines.FindIndex(l=>l.B>t);
     bool active=i>=0&&lines[i].A<=t;
     current.Text=active?lines[i].Text:i<0?"":Studio.Clock(lines[i].A-t);
-    current.ForeColor=!active?grey:lines[i].Singer==2?Color.Plum:lines[i].Singer==3?Color.PeachPuff:mint;
+    current.ForeColor=!active?grey:VoiceColor(lines[i].Singer);
     int j=i+(active?1:0);next.Text=j>=0&&j<lines.Count?lines[j].Text:"";
     clock.Text=Studio.Clock(t)+"   /   "+Studio.Clock(p.Duration)+"     "+(guided?"Back to edit the lyrics":p.Artist);
     bar.Value=Math.Min(bar.Maximum,(int)(100*t));
@@ -88,7 +88,7 @@ namespace Singlight {
    }
    timer.Tick+=delegate{if(output==null)return;draw(output.Seconds);if(output.Ended){stop();toggle.Text="Replay";draw(0);}};
    Btn("Back",146,370,120,42,Close);
-   if(render)Btn(partial?(p.Dual?"Render both with gaps":"Render with gaps"):transcript?(p.Dual?"Accept and render both":"Accept and render"):p.Dual?"Render both videos":"Render video",578,370,230,42,()=>{DialogResult=DialogResult.OK;Close();},true);
+   if(render)Btn(partial?"Render with gaps":transcript?"Accept and render":p.Multiple?(p.ACappella&&p.Dual?"Render all three":"Render both videos"):"Render video",578,370,230,42,()=>{DialogResult=DialogResult.OK;Close();},true);
    toggle.Enabled=bar.Enabled=false;clock.Text="Preparing audio…";
    Shown+=async delegate{
     try{samples=await Task.Run(()=>VoiceRoom.Audio.Decode(path,true));if(IsDisposed||!Visible)return;
@@ -101,26 +101,35 @@ namespace Singlight {
   }
  }
   class UI : Form {
-  public static Color ink=Color.FromArgb(14,17,27),card=Color.FromArgb(25,30,45),field=Color.FromArgb(38,45,64),mint=Color.FromArgb(100,243,208),paper=Color.FromArgb(245,248,255),grey=Color.FromArgb(172,182,205);
+  static Color Tone(string role){return VoiceRoom.StudioColors.Drawing(role);}
+  public static Color ink{get{return Tone("Canvas");}}
+  public static Color card{get{return Tone("Panel");}}
+  public static Color field{get{return Tone("Control");}}
+  public static Color mint{get{return Tone("Accent");}}
+  public static Color paper{get{return Tone("Text");}}
+  public static Color grey{get{return Tone("Subtle");}}
+  protected static Color VoiceColor(int singer){return Tone(singer==2?"Second":singer==3?"Coral":"Accent");}
+  protected static Color Selection{get{return Tone("AccentWash");}}
   public static Font Face(float size,bool bold=false){return new Font("Segoe UI",size,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);}
   public UI(){
    Font=Face(14);BackColor=ink;ForeColor=paper;AutoScaleMode=AutoScaleMode.None;DoubleBuffered=true;StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
    Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+   HandleCreated+=delegate{VoiceRoom.Studio.ThemeCaption(Handle);};
   }
   protected Label Lab(string txt,int x,int y,int w,int h,float size,Color color,bool bold=false){
    var c=new Label{Text=txt,ForeColor=color,BackColor=Color.Transparent,UseMnemonic=false,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,Font=Face(size,bold)};
    c.SetBounds(x,y,w,h);Controls.Add(c);return c;
   }
   protected Button Btn(string txt,int x,int y,int w,int h,Action a,bool main=false){
-   var c=new Button{Text=txt,BackColor=main?mint:field,ForeColor=main?ink:paper,Font=Face(main?16:14,true),FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,UseMnemonic=false,UseVisualStyleBackColor=false};
-   c.FlatAppearance.BorderSize=0;c.FlatAppearance.MouseOverBackColor=main?Color.FromArgb(142,255,225):Color.FromArgb(58,68,94);
+   var c=new Button{Text=txt,BackColor=main?mint:field,ForeColor=main?Tone("OnAccent"):paper,Font=Face(main?16:14,true),FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,UseMnemonic=false,UseVisualStyleBackColor=false};
+   c.FlatAppearance.BorderSize=0;c.FlatAppearance.MouseOverBackColor=main?Tone("Second"):Tone("SecondWash");
    c.SetBounds(x,y,w,h);c.Click+=(o,e)=>{try{a();}catch(Exception ex){Warn(ex.Message);}};Controls.Add(c);return c;
   }
   protected ComboBox Choice(int x,int y,int w,string[] opts){
    var c=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,FlatStyle=FlatStyle.Flat,BackColor=field,ForeColor=paper,Font=Face(16),IntegralHeight=true};
    c.DrawMode=DrawMode.OwnerDrawFixed;c.ItemHeight=24;
    c.DrawItem+=(o,e)=>{if(e.Index<0)return;var use=(e.State&DrawItemState.Selected)!=0 && (e.State&DrawItemState.ComboBoxEdit)==0;
-    using(var b=new SolidBrush(use?Color.FromArgb(44,85,89):field))e.Graphics.FillRectangle(b,e.Bounds);
+    using(var b=new SolidBrush(use?Selection:field))e.Graphics.FillRectangle(b,e.Bounds);
     TextRenderer.DrawText(e.Graphics,c.Items[e.Index].ToString(),c.Font,new Rectangle(e.Bounds.X+5,e.Bounds.Y,e.Bounds.Width-6,e.Bounds.Height),c.Enabled?paper:grey,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);};
    c.Items.AddRange(opts);c.SelectedIndex=0;c.SetBounds(x,y,w,32);Controls.Add(c);return c;
   }
@@ -219,7 +228,7 @@ namespace Singlight {
    report=Lab(p.Report??"Edit times and words. Choose A, B or Both for each line.",26,75,870,29,14,grey);
    grid=new DataGridView{BackgroundColor=card,BorderStyle=BorderStyle.None,GridColor=field,AutoGenerateColumns=false,RowHeadersVisible=false,AllowUserToAddRows=false,AllowUserToDeleteRows=false,AllowUserToResizeRows=false,EnableHeadersVisualStyles=false,MultiSelect=false,SelectionMode=DataGridViewSelectionMode.CellSelect,ClipboardCopyMode=DataGridViewClipboardCopyMode.EnableWithoutHeaderText,ColumnHeadersHeight=33,EditMode=DataGridViewEditMode.EditOnKeystrokeOrF2};
    grid.SetBounds(26,110,873,334);grid.RowTemplate.Height=32;
-   grid.DefaultCellStyle=new DataGridViewCellStyle{BackColor=card,ForeColor=paper,SelectionBackColor=Color.FromArgb(41,94,96),SelectionForeColor=paper,Font=Face(16),Padding=new Padding(5,0,0,0)};
+   grid.DefaultCellStyle=new DataGridViewCellStyle{BackColor=card,ForeColor=paper,SelectionBackColor=Selection,SelectionForeColor=paper,Font=Face(16),Padding=new Padding(5,0,0,0)};
    grid.ColumnHeadersDefaultCellStyle=new DataGridViewCellStyle{BackColor=field,ForeColor=mint,Font=Face(14,true),SelectionBackColor=field,Padding=new Padding(4)};
    grid.Columns.Add("a","Start");grid.Columns.Add("b","End");grid.Columns.Add("text","Lyrics");
    var parts=new DataGridViewComboBoxColumn{HeaderText="Voice",Width=90,FlatStyle=FlatStyle.Flat,DisplayStyle=DataGridViewComboBoxDisplayStyle.DropDownButton};
@@ -230,9 +239,9 @@ namespace Singlight {
     if(e.RowIndex<0)return;
     if(e.ColumnIndex==2||e.ColumnIndex==3){
      string voice=Convert.ToString(grid.Rows[e.RowIndex].Cells[3].Value);
-     e.CellStyle.ForeColor=Video.Part(voice=="Both"?3:voice=="B"?2:1);
+     e.CellStyle.ForeColor=VoiceColor(voice=="Both"?3:voice=="B"?2:1);
     }
-    if(e.ColumnIndex==4&&(Convert.ToString(e.Value)=="Review"||Convert.ToString(e.Value)=="Gap"))e.CellStyle.ForeColor=Video.Part(3);
+    if(e.ColumnIndex==4&&(Convert.ToString(e.Value)=="Review"||Convert.ToString(e.Value)=="Gap"))e.CellStyle.ForeColor=VoiceColor(3);
    };
    grid.CurrentCellDirtyStateChanged+=(o,e)=>{if(grid.IsCurrentCellDirty&&grid.CurrentCell.ColumnIndex==3)grid.CommitEdit(DataGridViewDataErrorContexts.Commit);};
    grid.CellMouseClick+=(o,e)=>{
@@ -250,8 +259,8 @@ namespace Singlight {
     if(e.ColumnIndex==2)grid.Rows[e.RowIndex].Cells[4].Value="Edited";
    };grid.RowsAdded+=(o,e)=>changed=true;grid.RowsRemoved+=(o,e)=>changed=true;
    title.TextChanged+=(o,e)=>changed=true;artist.TextChanged+=(o,e)=>changed=true;
-   Lab("A   Mint",26,446,88,30,14,Video.Part(1),true);Lab("B   Pink",114,446,90,30,14,Video.Part(2),true);
-   Lab("Both   Gold",207,446,120,30,14,Video.Part(3),true);
+   Lab("Voice A",26,446,88,30,14,VoiceColor(1),true);Lab("Voice B",114,446,90,30,14,VoiceColor(2),true);
+   Lab("Both",207,446,120,30,14,VoiceColor(3),true);
    Btn("All A",312,446,74,30,()=>{
     grid.EndEdit();foreach(DataGridViewRow row in grid.Rows)row.Cells[3].Value="A";
    });

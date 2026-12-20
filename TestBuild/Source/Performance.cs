@@ -35,7 +35,9 @@ namespace VoiceRoom {
     }
  }
  internal sealed class Performance {
-    public string Summary="Sing a little longer for useful feedback.";
+    public string Summary="I need a few more clear notes. Sing one line on your own, then hold the last word for two seconds so I can check the pitch.";
+    public bool PitchDrift,Uneven,SteadyOffset,EnoughPitch;
+    public double PitchError,LevelRange,EntryMs;
     public int Key,Voiced;
     public double Center,LowNote,HighNote;
     public bool Guided;
@@ -103,13 +105,13 @@ namespace VoiceRoom {
         var errors=new List<double>();
         var levelsDb=new List<double>();
         var starts=new List<double>();
-        int last=-100,longest=0,run=0;
+        int last=-100,longest=0,run=0,blocks=(int)Math.Round(offset/960.0);
         for(int j=0;j<n;j++){
             if(pitch[j]==0)continue;
             if(j-last>13){
                 run=0;
                 if(song.Guided&&j>3){
-                    int at=j+offset/960,entry=Entry(guide,at);
+                    int at=j+blocks,entry=Entry(guide,at);
                     if(entry>=0)starts.Add(20*(at-entry));
                 }
             }
@@ -121,7 +123,7 @@ namespace VoiceRoom {
             if(hi-lo>.84)continue;
             double target=Math.Round(mean);
             if(song.Guided){
-                int t=j+offset/960;
+                int t=j+blocks;
                 if(t<0||t>=guide.Length||guide[t]==0)continue;
                 target=Note(guide[t]);target+=Math.Round((mean-target)/12)*12;
                 if(Math.Abs(mean-target)>3)continue;
@@ -130,17 +132,32 @@ namespace VoiceRoom {
         }
         var tips=new List<string>();
         double cents=Quantile(errors,.5),delay=Quantile(starts,.5);
-        bool enough=errors.Count>=Math.Max(40,song.Voiced/6);
-        if(enough&&song.Guided&&Math.Abs(cents)>35)
-            tips.Add(cents>0?"Pitch tends high. Match a guide note softly before singing.":"Pitch tends low. Hum along with the guide before singing.");
-        else if(enough&&errors.Count(x=>Math.Abs(x)>(song.Guided?55:38))>errors.Count*.45)
-            tips.Add("Try holding a steady pitch before adding vibrato.");
-        if(starts.Count>=5&&Math.Abs(delay)>=120)
-            tips.Add("Entries sound "+(delay>0?"late":"early")+" against the guide. Check recording sync first.");
-        if(Quantile(levelsDb,.9)-Quantile(levelsDb,.1)>16)
-            tips.Add("Volume varies widely. Keep your mic distance steady.");
-        if(longest>=450)tips.Add("Plan a quick breath before long stretches of singing.");
-        if(tips.Count==0)tips.Add(enough?"No major pitch or volume issues stood out.":"Hold notes a little longer for clearer pitch feedback.");
+        song.EnoughPitch=errors.Count>=Math.Max(40,song.Voiced/6);
+        song.PitchError=Quantile(errors.Select(x=>Math.Abs(x)).ToList(),.5);
+        song.LevelRange=Quantile(levelsDb,.9)-Quantile(levelsDb,.1);
+        song.EntryMs=delay;
+        if(song.EnoughPitch&&song.Guided&&Math.Abs(cents)>35){
+            song.PitchDrift=true;
+            tips.Add("Your held notes often sit a little "+(cents>0?"higher":"lower")+" than the singer’s. Play the first note of a line, hum it back, then sing the words at that same height.");
+        }else if(song.EnoughPitch&&errors.Count(x=>Math.Abs(x)>(song.Guided?55:38))>errors.Count*.45){
+            song.PitchDrift=true;
+            tips.Add(song.Guided?
+                "Some notes land between the notes in the song. Slow down one line and sing it on “ah” first. Once it feels steady, add the words.":
+                "Some long notes sit between piano keys. That can be a style choice. Try singing one clear “ah” for a few seconds before adding a wobble.");
+        }
+        if(starts.Count>=5&&Math.Abs(delay)>=120){
+            song.SteadyOffset=starts.Count(x=>Math.Abs(x-delay)<=60)>=starts.Count*.7;
+            tips.Add("Your voice comes in "+(delay>0?"after":"before")+" the guide on several lines. Headphones can add a delay. Tap along to the beat, then try just the first word of each line.");
+        }
+        if(song.LevelRange>16){
+            song.Uneven=true;
+            tips.Add("Some words are much quieter than others. Keep the mic about a hand’s width away. Move back a little for the loudest notes so the soft words stay easy to hear.");
+        }
+        if(longest>=450)tips.Add("You sang a long stretch in one go. Pick a gap between words for a quick breath so the end of the line feels as easy as the start.");
+        if(tips.Count==0)tips.Add(song.EnoughPitch?
+            (song.Guided?"Your held notes are close to the guide and the volume is fairly even.":"Your notes sound steady and the volume is fairly even. I don’t have the original melody to compare.")+
+            " Play the quietest line once. Can you hear the last word as clearly as the first?":
+            "I heard your voice, but few notes lasted long enough to check. Try holding the last vowel of each line for two beats.");
         song.Summary=String.Join("\n\n",tips.Take(3));
         return song;
     }

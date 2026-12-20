@@ -1,8 +1,105 @@
-SINGLIGHT STUDIO 2.20.22 TEST   |   WINDOWS x64
+SINGLIGHT STUDIO 2.20.35 TEST   |   WINDOWS x64
 Karaoke videos, recording and vocal mastering in one Windows app
 
-Choose Preview glow next to Lyric highlight to see the animated background
-and disc light before conversion. Choose Stop glow to turn the preview off.
+NEW IN THIS VERSION
+
+Recent projects show the song and artist on one line. Hover to see the
+full title and file path. The trash icon opens a confirmation dialog.
+On the Record tab, press Ctrl+O to open a project from another folder.
+
+Karaoke export now reuses the background and record rim between frames.
+The video keeps the same resolution, 24 fps animation and encoder settings.
+Singlight gives other Windows tasks priority during heavy processing and
+uses fewer analysis threads on smaller PCs. Minimize the app to pause its
+background animation while the conversion continues.
+
+With Check lyrics online enabled, Singlight can start searching by artist
+and title while it transcribes the isolated vocals locally. It still checks
+the words against your recording before choosing a match. Using a timed
+LRC skips the online lookup and transcription.
+
+To change the video colors or fix a line later, reopen Song.singlight
+with Open project. A finished project already has the audio and lyric
+timing, so you can render again without repeating separation or detection.
+
+COLOR SCHEMES AND SETTINGS
+
+Choose Color scheme in Settings to change the whole workspace instantly.
+Try Daylight, Linen, Bloom, Seafoam, Wisteria or Sorbet for a light theme.
+Studio is the original dark theme.
+Try Lagoon, Mulberry or Grove for a different evening look.
+
+On Make Karaoke Video, choose Preview colors to compare 14 palettes
+on the same animated sample. Switch between Dark and Light to see
+eight dark and six light options. Pick one and click Done. The Video colors
+menu also changes this setting. You can preview without loading a song.
+Singlight remembers the last palette you chose for new songs. Opening
+an existing project restores its own video colors. Your workspace colors
+never change the colors of an export.
+
+Open Settings with the gear in the upper right of either tab. Use minus
+or plus to adjust the size of text and controls from 90% to 140%. Click
+the percentage to return to 100%. Exported lyrics keep their own size.
+Settings are saved automatically. Press Esc or click outside to close.
+
+MICROPHONE CALIBRATION
+
+You can leave Windows default microphone selected. Singlight checks
+which mic and playback device are active before each calibration and
+recording. If you change either device, run the test again.
+
+If a new vocal sounds late over the backing, choose your microphone on
+Record. Open Settings, then Microphone calibration and Set up. Keep the
+same Windows playback device you use for singing. Place a headphone next
+to the mic or use your usual speakers. Set a comfortable listening volume.
+Choose Start test and stay quiet for three seconds. Singlight measures
+how long the three tones take to reach your mic. It discards the test
+audio and saves the last successful delay and device information locally.
+
+New takes recorded with backing on the same mic, input sample rate and
+output use this correction automatically. It moves the voice earlier in
+the mix and adjusts comparisons with the melody guide. Original audio,
+imports, solo takes and earlier recordings stay unchanged. Vocal timing
+is an additional adjustment. If you previously used that slider for
+equipment delay, return it to 0 ms before singing.
+
+Use Review to retest after changing devices or audio settings. Reset
+clears the delay for future takes. An interrupted or unclear test keeps
+the last good result. The test measures a fixed delay of up to 650 ms.
+Variable Bluetooth lag or drifting clocks can still affect timing.
+
+In Make Karaoke Video, tick any combination of Instrumental, With vocals
+and A cappella. A cappella saves a vocal MP3 and a lyric video. Listen
+for where the singer breathes, how a line starts and where the last word
+ends. Backing voices, reverb and traces of instruments may remain.
+The glow moves about 15% faster than in 2.20.24 during preview and conversion.
+
+In Record, the Vocal filters switch dims and bypasses all five groups.
+Use the switch beside a group to hear just that change. Each keeps its
+settings. Opening or closing a group only shows or hides its controls.
+
+Choose Smart AI calibration after adding a track, recording or importing
+a vocal. The button grays out after calibration. Change a mix setting,
+choose Undo or load another song or take to use it again.
+It measures the music's rhythm, brightness and changes in loudness. With
+a vocal take, it also checks your pitch, volume and microphone tone using
+local analysis and the bundled EQ model. It adjusts the enabled groups.
+It leaves a silent harmony part at zero. Use Undo before making another
+edit to get your previous settings back. Your recording stays unchanged.
+
+Open AI Vocal Director to read tips on your original performance. When
+there is a correction to try, choose Apply advice. It can steady held
+notes, smooth volume changes and soften brief overloads. Timing moves
+only when repeated phrases and the melody guide agree on a delay and
+Vocal timing is still at zero. Compare Original and Mastered or Mix.
+
+In Settings, Auto mic level is on by default. If you previously turned it
+off, your choice is kept. While recording, this lowers the selected Windows
+microphone on loud notes. It affects other apps using that mic during the take.
+Singlight restores the starting level on Stop unless you change the level
+yourself. It never raises the gain above where you started. Some devices
+do not offer Windows gain control. A sudden peak or an overloaded mic can
+still distort. Test a loud line first and lower the hardware gain if needed.
 
 In the song preview, Volume adjusts playback only. Choose 0% to mute.
 It stays at your setting during this session, including after seeking.
@@ -42,23 +139,20 @@ A partial draft can have gaps. You can edit and render again later.
 
 SINGING IN YOUR KEY
 
-Original key shows an estimate made on your computer. In Make Karaoke
-Video, the estimate uses up to the first 90 seconds. If you see Set key,
-or the estimate seems wrong, choose the song's original major or minor
-key. This labels the music without shifting it. Sing in chooses the
-destination key. For example, C major to B flat major (-2) lowers the
-song two semitones. Select (0) for the original. The two choices at
--6 and +6 have the same key name but are an octave apart.
-
-The MP4 uses the selected key. The original MP3 and lyric previews stay
-in the original key. In Record, Original is read-only. Sing in shifts the backing and
-guide for this session. It never moves the pitch of your recorded voice.
-A profile and a melody guide enable a suggested singing key. A song
-that modulates can only show one main key. Confirm it by ear.
+New videos use the original key. Re-rendering a project keeps its saved
+key. In Record, Original shows the saved key or a local estimate. Sing In
+shifts the backing and guide for this session. Your recorded voice stays
+at its original pitch. Choose (0) to return to the original key.
+With a voice profile and a melody guide, Singlight suggests a backing
+key and an octave for your voice. It counts how much time the melody
+spends near your usual notes. The original key wins close calls.
+If it says to sing an octave below the guide, follow the same melody
+in your lower register. The Sing In setting only changes the backing
+and guide. Try a verse and chorus to see how the high and low notes feel.
 
 PROJECT FILES AND DOWNLOADS
 
-Delete project in the Record list permanently removes the entire dedicated
+The trash button in Recent projects permanently removes the entire dedicated
 project folder, including added files, recordings and subfolders. Review
 the path before confirming. Shared folders retain other projects' files.
 Switch away from an open project before deleting it.
@@ -140,9 +234,9 @@ back to your previous song. If Spotify import stalls, Show import details
 lets you finish a step manually. Standard or Enhanced (slower) is saved
 on this PC. Opening a project does not change your default.
 
-* Choose Warm piano, Soft marimba, Sunrise or Off under Ready sound in
-  Make Karaoke Video. Press the play button beside it to listen. Singlight
-  remembers your choice and plays it once after a successful export.
+* In Make Karaoke Video, leave Ready sound checked to hear Sunrise once
+  when all selected videos are ready. Uncheck it for silent exports.
+  Singlight remembers your choice.
 
 * To try Ninth Key's Dark Time Sunshine again, open a copy of the old
   Song.singlight file and choose Retry lyrics. The new matcher checks the
@@ -151,9 +245,8 @@ on this PC. Opening a project does not change your default.
   the complete word sequence matches the artist's verified description.
   Use the studio version, about 3 minutes 46 seconds long. Keep internet
   access on. If the words cannot be verified the project stays on hold.
-* In Make Karaoke Video, choose Both versions, Instrumental only or
-  With vocals only before starting a new song. Change the key by up to
-  six semitones either way. Key changes affect MP4 audio and keep tempo.
+* In Make Karaoke Video, tick the versions to save for your new song.
+  In Record, you can change the key by up to six semitones either way.
 * In Record, open Recent projects on the left. The list remembers up to
   12 projects on this PC. Save an unsaved take before changing songs.
   The Singing key menu changes the backing and melody guide. It leaves
@@ -192,7 +285,7 @@ TRY THE NEW RECORDING TOOLS
    key changes, screams and complex chords can produce wrong notes.
    Try this with an isolated voice, not a whole song in the mic channel.
 
-3. Open AI Vocal Director for up to three short observations about the
+3. Open AI Vocal Director for up to three practice tips about the
    whole take before pitch correction. A melody guide enables pitch and
    timing comparisons. Device latency can affect timing.
 
@@ -222,8 +315,8 @@ preferences-2.20-test.json so your stable build keeps its own settings.
 MICROPHONE AND EQ
 
 Record a short verse and a loud chorus, or choose Import take. During
-recording, Singlight monitors peaks and gives input advice. It leaves the
-Windows microphone gain alone. After recording, open Microphone & EQ
+recording, Singlight monitors peaks and gives input advice. Enable Auto
+mic level to let it adjust Windows gain. After recording, open Microphone & EQ
 in the Vocal studio. Four controls start enabled. Set any to 0% to
 disable it, or uncheck Vocal filters to bypass all four together.
 
@@ -254,8 +347,10 @@ The louder preview is turned down to match the average level over the
 same trimmed passage. Mix and saved audio are unaffected. Use Timeline
 height to resize the waveform. Docked video keeps its compact timeline.
 
-Expand Song details to edit Artist and Title, identify a song, find a
-melody or turn off online lyric search. The section starts collapsed.
+Singlight hides Song details once it has a matched artist and title.
+Save suggests Artist - Title, which you can edit in the file dialog.
+For an unknown take or unverified file, expand Song details to edit the
+name, find a melody or turn off online lyric search.
 After a successful export the next MP3 or WAV starts in the same folder
 and uses the last format. These settings and the waveform height persist
 between sessions. Takes are never saved automatically.
@@ -264,17 +359,17 @@ MAKE A VIDEO
 
 Choose an MP3 or drop it into Make Karaoke Video. Use Change folder to
 choose where new projects go. The last available location is remembered.
-Choose a language, separation quality, resolution and highlight colour.
+Choose a language, separation quality, resolution and video colors.
 Leave Use only lyrics matched online checked or choose Use LRC. Click
 Make karaoke video. A moving ring and drifting light show that work is in
 progress. The MP4s have a rotating glow around the record and moving light
 at the edges. The editor only opens when you ask for it.
 
 Keep the project folder together, including its MP3s, lyrics, MP4s and
-working files. Choosing Both versions creates two MP4s with the same pictures
-and three-second count-in. The video ending in " - With Vocals" has the
-singer. The other is instrumental. Start a new project from the original
-MP3 if you want to change which versions are created.
+working files. All selected MP4s share the same pictures, lyrics and
+three-second count-in. With vocals includes the full song. A cappella
+isolates the singers. Start a new project from the original MP3 to change
+which versions are created.
 
 Select Preview song before rendering if you want to listen first. The
 preview uses the original audio with the current and next line, play,
@@ -289,8 +384,8 @@ or the recorder is busy, your session stays intact. Use Record with Video
 in Make Karaoke Video when you're ready to switch. This button also works
 when you reopen a completed project.
 
-For a pair of videos, the instrumental plays by default. Choose With
-vocals to practice with the singer. Switch back for a solo mix. Changing
+When available, the instrumental plays by default. Choose With vocals to
+sing along or A cappella to study the voice without the band. Changing
 the version while idle keeps an existing take and remixes it. Keep
 headphones on while recording. Takes are saved only when you choose Save.
 
@@ -371,7 +466,7 @@ When enabled, these tools can also retry the public lyrics description for a
 supported guide. YouTube imports use only the selected video ID and no browser
 cookies. Playlists, live streams and restricted videos are unsupported.
 Audio is limited to 256 MB and two hours. YouTube can refuse requests.
-The MP3 goes to Downloads\Singlight and loads in the maker automatically.
+The MP3 goes to your import folder and loads in the maker automatically.
 
 Singlight sends a normalized Spotify track link to SpotiSaver.
 Turn off Auto-download copied links to stop clipboard checks. This
@@ -384,7 +479,10 @@ For Spotify, Singlight tries to fill the SpotiSaver form, load a single
 result and select its MP3. The site matches audio from other sources, so
 listen for the right recording before going further.
 
-MP3 downloads made in Singlight go to Downloads\Singlight. Singlight checks for
+The default import folder is Downloads\Singlight. With a separate data
+drive configured, Singlight uses Imports and Temp on that drive. Project
+and recording folders are saved separately for your Windows account.
+Singlight checks for
 playable MP3 audio up to 256 MB and loads the song for preview. These
 downloads are separate from microphone takes. Video creation starts only
 when you choose Make karaoke video.
@@ -413,8 +511,8 @@ The longer transcript is compared on your computer. This search uses text.
 Clear the checkbox on Record to disable automatic lyrics searches.
 The app remembers this preference.
 
-Only a strong, distinct match fills both fields. Check them before saving.
-Covers and similar songs may need your help. Select Review matches to
+A strong match supplies the suggested filename. Check it when saving.
+For uncertain matches, select Review matches to
 choose a name or correct the words and try Search Genius. Search Google
 opens your browser. Both manual searches share the text in the box.
 Select Identify song for an imported vocal. Stop identifying cancels a

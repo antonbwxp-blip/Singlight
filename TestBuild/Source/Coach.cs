@@ -13,7 +13,7 @@ namespace VoiceRoom {
         return Preferences.Data.UseSinger&&p!=null&&p.Usable()?p:null;
     }
     void InitCoach(StackPanel rows){
-        var parts=Group("Intelligent harmonies",false);
+        var parts=Group("Intelligent harmonies",()=>fx.HarmoniesOn,on=>fx.HarmoniesOn=on);
         var mode=new ComboBox{ItemsSource=new[]{"Higher third","Lower third","Two parts"},SelectedIndex=0,Margin=new Thickness(0,4,0,4)};
         System.Windows.Automation.AutomationProperties.SetName(mode,"Harmony part");
         mode.SelectionChanged+=delegate{if(!settingPreset&&mode.SelectedIndex>=0){fx.HarmonyMode=mode.SelectedIndex;Change();}};
@@ -56,12 +56,11 @@ namespace VoiceRoom {
             Label("ProfileInfo").Text+="\n"+(dirty?"Wait for the sound update.":result!=null&&result.Peak>=.9999?"Try again with less mic gain.":"Use at least three seconds of clear, varied solo singing.");
         }
         Btn("LearnVoice").Content=learned?"Take added":"Learn this take";
-        var study=result==null?null:result.Study;
+        var study=result==null||result.ReferenceGuide!=guide?null:result.Study;
         Get<StackPanel>("PhraseList").IsEnabled=!Locked;
         if(displayedStudy==study)return;
         displayedStudy=study;
-        var list=Get<StackPanel>("PhraseList");list.Children.Clear();
-        Label("DirectorStatus").Text=study==null?"Record or import solo vocals for a short overview.":study.Summary;
+        Label("DirectorStatus").Text=study==null?"Record or import a solo vocal so I can listen.":(result.Peak>=.9999?"Some loud notes hit the mic’s limit. If they sound rough, turn the mic down and record that line again.\n\n":"")+study.Summary;
     }
  }
 }

@@ -176,6 +176,12 @@ namespace VoiceRoom {
     public volatile bool Ended,Clipped;
     public volatile string Error;
     public int SampleRate{get{return rate;}}
+    internal string EndpointId{
+        get{
+            if(disposed||handle==P.Zero)return null;
+            try{return WindowsMic.Endpoint(handle,capture);}catch(Exception){return null;}
+        }
+    }
 #if PREVIEW
     public static Device Simulate(){
         var pcm=new MemoryStream();pcm.SetLength(Audio.Rate*8*2);
@@ -190,16 +196,31 @@ namespace VoiceRoom {
         if(!disposed||captureBuffer==null)throw new InvalidOperationException("Stop the microphone first.");
         using(var pcm=captureBuffer){captureBuffer=null;return Audio.Unpack(pcm,rate);}
     }
-    public static Device Record(int id){
+    internal MicLevel Auto;
+    int peakSinceTick;
+    public float MeterPeak(){
+        float peak=Interlocked.Exchange(ref peakSinceTick,0)/32768f;
+        if(Auto!=null)Auto.Watch(peak,Seconds);
+        return Math.Max(peak,Level);
+    }
+    public static Device Record(int id,bool automatic=false){
         var d=new Device{capture=true,channels=1,rate=48000};
         try {
-            int code=1;
+            int code=1,selected=WindowsMic.ResolveIndex(id,true);
             foreach(int hz in new int[]{48000,44100}){
-                d.rate=hz;var fmt=new Format(1,hz);code=waveInOpen(out d.handle,id,ref fmt,P.Zero,P.Zero,0);
+                d.rate=hz;var fmt=new Format(1,hz);
+                code=waveInOpen(out d.handle,selected,ref fmt,P.Zero,P.Zero,0);
+                if(code!=0&&selected!=id)code=waveInOpen(out d.handle,id,ref fmt,P.Zero,P.Zero,0);
                 if(code==0)break;
             }
             Check(code,true);
-            d.captureBuffer=new MemoryStream();d.Allocate();return d;
+            d.captureBuffer=new MemoryStream();d.Allocate();
+            if(automatic){
+                WindowsMic endpoint=null;
+                try{endpoint=WindowsMic.Open(d.handle);}catch(Exception){}
+                d.Auto=new MicLevel(endpoint);
+            }
+            return d;
         }catch{d.Dispose();throw;}
     }
     public volatile float Volume=1f;
@@ -207,7 +228,11 @@ namespace VoiceRoom {
         var d=new Device{rate=48000,channels=feed==null?channels:2,playback=samples,Volume=volume,Feed=feed};
         try{
             d.offset=Math.Max(0,Math.Min(feed==null?samples.Length:feed.Frames*2,(int)(seconds*d.rate)*d.channels));d.Samples=d.offset;
-            var fmt=new Format(d.channels,d.rate);Check(waveOutOpen(out d.handle,-1,ref fmt,P.Zero,P.Zero,0),false);
+            var fmt=new Format(d.channels,d.rate);
+            int selected=WindowsMic.ResolveIndex(-1,false);
+            int code=waveOutOpen(out d.handle,selected,ref fmt,P.Zero,P.Zero,0);
+            if(code!=0&&selected!=-1)code=waveOutOpen(out d.handle,-1,ref fmt,P.Zero,P.Zero,0);
+            Check(code,false);
             Check(waveOutPause(d.handle),false);d.Allocate();return d;
         }catch{d.Dispose();throw;}
     }
@@ -239,6 +264,9 @@ namespace VoiceRoom {
             Marshal.Copy(data[index],buffer,0,n);captureBuffer.Write(buffer,0,n);
             int high=0;for(int j=0;j<n;j+=2)high=Math.Max(high,Math.Abs((int)(short)(buffer[j]|buffer[j+1]<<8)));
             Level=high/32768f;if(high>=32760)Clipped=true;
+            int last;
+            do{last=Volatile.Read(ref peakSinceTick);if(last>=high)break;}
+            while(Interlocked.CompareExchange(ref peakSinceTick,high,last)!=last);
         }
         Samples+=n/2;queued--;
     }
@@ -272,6 +300,7 @@ namespace VoiceRoom {
                 if(data[i]!=P.Zero)Marshal.FreeHGlobal(data[i]);
             }
             if(handle!=P.Zero){if(capture)waveInClose(handle);else waveOutClose(handle);}
+            if(Auto!=null)Auto.Dispose();
             playback=null;
         }
     }

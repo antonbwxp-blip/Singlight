@@ -67,6 +67,7 @@ namespace VoiceRoom {
     internal Page Process(int frame,Settings settings,Result basis){
         // Use real audio on both sides for lookahead, pitch, echo and reverb.
         // Key offsets and the backing are tied to absolute song frames.
+        settings=settings.ForPlayback();
         int start=frame/2400*2400;
         int history=settings.Fx.Echo>0?Math.Max(33600,settings.Fx.Time*96):28800;
         history=(history+2399)/2400*2400;
@@ -74,6 +75,7 @@ namespace VoiceRoom {
         int shift=settings.Delay*48;
         if(shift==0&&settings.Guide!=null&&!settings.Bypass)
             shift=(int)(settings.Fx.Wet*.01*Math.Max(settings.Fx.Fix,settings.Fx.Rebuild*.82)*.01*basis.GuideNudge);
+        shift-=settings.MicDelay;
         int micStart=first-(mix?shift:0);
         var x=new float[count];
         int left=Math.Max(basis.From,micStart),right=Math.Min(basis.To,micStart+count);
@@ -85,7 +87,9 @@ namespace VoiceRoom {
             if(hi>lo)Array.Copy(music,2*lo,song,2*(lo-first),2*(hi-lo));
         }
         Settings cfg=settings.Copy();
-        cfg.Trim=false;cfg.Delay=0;cfg.GuideOffset+=micStart+shift;
+        // This page is already aligned to the song. Do not apply the
+        // microphone correction again inside the preview renderer.
+        cfg.Trim=false;cfg.Delay=cfg.MicDelay=0;cfg.GuideOffset+=micStart+shift;
         var r=Master.Render(x,song,cfg,n=>{},basis,micStart-basis.From);
         int channels=mix?2:r.VocalChannels;
         var slice=new float[channels*33600];

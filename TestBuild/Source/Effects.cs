@@ -3,6 +3,9 @@ using System;
 namespace VoiceRoom {
  internal sealed class Effects {
     public Effects(){}
+    // Missing fields in older presets default to enabled.
+    public bool EssentialsOn=true,HarmoniesOn=true,MicrophoneOn=true,DynamicsOn=true,SpaceOn=true;
+    internal bool AnyGroup{get{return EssentialsOn||HarmoniesOn||MicrophoneOn||DynamicsOn||SpaceOn;}}
     public int Rebuild=0,Fix=0,Blend=0,Wet=100,Harmony,HarmonyMode;
     // The new rack has one parallel mix. Legacy per-insert blend values
     // must not silently attenuate effects after their controls disappear.

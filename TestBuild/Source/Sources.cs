@@ -190,9 +190,48 @@ namespace Singlight {
         return Task.Run(()=>{try{return read();}catch(Exception){return null;}});
     }
     static string Done(Task<string> t){return t.Status==TaskStatus.RanToCompletion?t.Result:null;}
+    // Only the ordinary first requests depend on metadata alone. Keep this
+    // work per conversion: no disk cache, audio, draft or mutable project.
+    internal sealed class EarlyLookup:IDisposable {
+        readonly CancellationTokenSource limit;
+        readonly string firstUrl;
+        readonly Task<Record[]> first;
+        internal readonly Task<string> PlainText,GeniusText;
+        Exception error;
+        EarlyLookup(Project tags,string url,CancellationToken cancel){
+            limit=CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            var ct=limit.Token;
+            firstUrl=url;
+            first=Task.Run(()=>{
+                try{return FetchLyrics(url,ct);}
+                catch(Exception e){error=e;return null;}
+            });
+            PlainText=TryRead(()=>Plain(tags,ct));
+            GeniusText=TryRead(()=>Genius(tags,ct,FetchText));
+        }
+        internal static EarlyLookup Start(Project song,CancellationToken cancel){
+            cancel.ThrowIfCancellationRequested();
+            // Special editions may be resolved locally or use different
+            // providers. Keep their original ordering and eligibility checks.
+            if(String.IsNullOrWhiteSpace(song.Title)||Profile(song)!=null||IsHurricane(song)||
+               IsEverlastingAcoustic(song)||HebrewTitle(song))return null;
+            var tags=new Project{Artist=song.Artist,Title=song.Title};
+            string url=Queries(tags).FirstOrDefault();
+            return url==null?null:new EarlyLookup(tags,url,cancel);
+        }
+        internal Record[] Read(string url,CancellationToken ct){
+            if(url!=firstUrl)return FetchLyrics(url,ct);
+            first.Wait(ct);
+            if(error!=null)throw error; // Preserve rate-limit and retry handling.
+            return first.Result;
+        }
+        internal void Stop(){limit.Cancel();}
+        public void Dispose(){Stop();limit.Dispose();}
+    }
     // One set of replies per conversion. A service that succeeds twice is still
     // just one source. Never combine different recordings or splice lyric lines.
     sealed class LyricReplies {
+        public EarlyLookup Early;
         public Project Catalog;
         public List<Line> PreviewClock;
         public string Label,PlainText,GeniusText,IsraelText,Extra,CatalogText;
@@ -373,18 +412,19 @@ namespace Singlight {
             // Each worker owns its result. A late catalog response can never
             // write to a later attempt or to the active project's timeline.
             bool hebrew=sheet==null&&!hurricane&&!acoustic&&HebrewTitle(p);
+            var early=replies.Round==0?replies.Early:null;
             var catalog=CloneDraft(p);
             var label=TryRead(()=>hurricane?GetHurricaneReference(ct):acoustic?GetAcousticReference(ct):hebrew?HebrewSource(p,ct,FetchText):sheet==null?null:Publisher(sheet,ct));
             var israel=TryRead(()=>hebrew?IsraelSource(p,ct,FetchText):null);
             string raw=null;
             var search=TryRead(()=>hurricane?HurricaneCatalog(catalog,ct):hebrew?HebrewCatalog(catalog,ct,FetchLyrics):Lookup(catalog,ct,(url,token)=>{
-                var hits=FetchLyrics(url,token);
+                var hits=early==null?FetchLyrics(url,token):early.Read(url,token);
                 if(raw==null&&sheet==null)raw=ExactSheet(catalog,hits);
                 return hits;
             }));
-            var plain=TryRead(()=>Plain(p,ct));
+            var plain=early==null?TryRead(()=>Plain(p,ct)):early.PlainText;
             bool deeper=replies.Round++>0&&sheet==null&&!hurricane&&!acoustic;
-            var genius=TryRead(()=>deeper&&replies.GeniusText==null?DeeperPage(p,true,ct,FetchText):Genius(p,ct,FetchText));
+            var genius=early==null?TryRead(()=>deeper&&replies.GeniusText==null?DeeperPage(p,true,ct,FetchText):Genius(p,ct,FetchText)):early.GeniusText;
             var extra=TryRead(()=>deeper&&replies.Extra==null?DeeperPage(p,false,ct,FetchText):null);
             var remaining=new List<Task<string>>{label,search,plain,genius,israel,extra};
             string report=null;
@@ -428,7 +468,7 @@ namespace Singlight {
                 }
                 cancel.ThrowIfCancellationRequested();
                 return replies.Match(p,video);
-            }finally{limit.Cancel();}
+            }finally{limit.Cancel();if(early!=null)early.Stop();}
         }
     }
     public static string Check(Project p,CancellationToken cancel,string video=null){
@@ -463,9 +503,9 @@ namespace Singlight {
         p.TranscriptPreview=p.PartialTranscript=false;
         return true;
     }
-    internal static void Resolve(Project p,CancellationToken ct,string video,Action<string> progress=null,Func<string> listenAgain=null){
+    internal static void Resolve(Project p,CancellationToken ct,string video,Action<string> progress=null,Func<string> listenAgain=null,EarlyLookup early=null){
         p.WordAgreement=null;
-        var replies=new LyricReplies();
+        var replies=new LyricReplies{Early=early};
         ResolveWithRetries(p,ct,video,progress,CheckOnce,replies);
         ct.ThrowIfCancellationRequested();
         if(p.Pending&&p.TimingPreview==null&&OfferTranscript(p)&&!replies.TimingMismatch&&

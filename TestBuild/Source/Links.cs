@@ -1,0 +1,87 @@
+using System;
+using System.IO;
+using System.Windows.Forms;
+using System.Drawing;
+using System.Text.RegularExpressions;
+using System.Linq;
+using System.Diagnostics;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+namespace Singlight {
+ internal sealed class TrackLink {
+    internal string Source,Site,Home,Destination;
+    public string LyricsText;
+    public string Launch{get{return Home;}}
+    public static TrackLink Parse(string raw){
+        string s=(raw??"").Trim();
+        if(s.Length==0||s.Length>2048||s.Contains("\\")||Regex.IsMatch(s,@"\s"))return null;
+        if(s.StartsWith("spotify:track:",StringComparison.OrdinalIgnoreCase))s="https://open.spotify.com/track/"+s.Substring(14);
+        if(s.IndexOf("://",StringComparison.Ordinal)<0)s="https://"+s;
+        Uri url;
+        if(!Uri.TryCreate(s,UriKind.Absolute,out url)||url.UserInfo!=""||!url.IsDefaultPort||(url.Scheme!="https"&&url.Scheme!="http"))return null;
+        string host=url.IdnHost.ToLowerInvariant(),path=url.AbsolutePath.TrimEnd('/');
+        if(host=="open.spotify.com"){
+            string id=Regex.Match(path,@"^/(?:intl-[\w-]+/)?(?:embed/)?track/([0-9A-Za-z]{22})$").Groups[1].Value;
+            if(id=="")return null;
+            return new TrackLink{Source="https://open.spotify.com/track/"+id,Site="SpotiSaver",Home="https://spotisaver.net/",Destination="https://spotisaver.net/en/track/"+id};
+        }
+        string video="";
+        if(host=="youtu.be")video=path.TrimStart('/');
+        else if(host=="youtube.com"||host=="www.youtube.com"||host=="m.youtube.com"||host=="music.youtube.com"){
+            if(path=="/watch"&&Regex.Matches(url.Query,@"[?&]v=").Count!=1)return null;
+            video=path=="/watch"?Regex.Match(url.Query,@"(?:[?&])v=([^&]*)").Groups[1].Value:Regex.Match(path,@"^/(?:embed|shorts|live)/([^/]+)$").Groups[1].Value;
+        }
+        if(!Regex.IsMatch(video,@"^[A-Za-z0-9_-]{11}$"))return null;
+        return new TrackLink{Source="https://www.youtube.com/watch?v="+video,Site="YouTube"};
+    }
+ }
+ // Keep only canonical links already handled in this maker session.
+ internal sealed class LinkHistory {
+    readonly HashSet<string> handled=new HashSet<string>(StringComparer.Ordinal);
+    internal bool Accept(TrackLink link,bool manual){
+        return link!=null&&(handled.Add(link.Source)||manual);
+    }
+ }
+ // Watch the selected Downloads folder only during an external browser fallback.
+ // Require a stable size, a closed writer and a positive choice before import.
+ internal class Downloads {
+    public static string Imports(){return VoiceRoom.Preferences.DataPath("Imports",Path.Combine(Folder(),"Singlight"));}
+    [DllImport("shell32.dll")] static extern int SHGetKnownFolderPath(ref Guid id,uint flags,IntPtr token,out IntPtr path);
+    public static string Folder(){
+        Guid id=new Guid("374DE290-123F-4565-9164-39C4925E467B");IntPtr ptr;
+        if(SHGetKnownFolderPath(ref id,0,IntPtr.Zero,out ptr)==0){
+            try{return Marshal.PtrToStringUni(ptr);}finally{Marshal.FreeCoTaskMem(ptr);}
+        }
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+    }
+    readonly string root;
+    readonly Dictionary<string,string> original;
+    Dictionary<string,string> previous;
+    public Downloads(string directory){root=directory;original=previous=Read();}
+    Dictionary<string,string> Read(){
+        var files=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        try{
+            foreach(string path in Directory.EnumerateFiles(root,"*.mp3")){
+                if(!path.EndsWith(".mp3",StringComparison.OrdinalIgnoreCase))continue;
+                try{
+                    var info=new FileInfo(path);
+                    if(info.Length>0&&(info.Attributes&FileAttributes.ReparsePoint)==0)files[path]=info.LastWriteTimeUtc.Ticks+"-"+info.Length;
+                }catch(IOException){}
+            }
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+        return files;
+    }
+    public List<string> Ready(){
+        var now=Read();var result=new List<string>();
+        foreach(var item in now){
+            string a,b;
+            if(original.TryGetValue(item.Key,out a)&&a==item.Value)continue;
+            if(!previous.TryGetValue(item.Key,out b)||b!=item.Value)continue;
+            try{using(var f=File.Open(item.Key,FileMode.Open,FileAccess.Read,FileShare.Read)){if(f.Length>0)result.Add(item.Key);}}
+            catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+        previous=now;return result;
+    }
+ }
+}

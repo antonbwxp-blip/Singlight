@@ -1,0 +1,151 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net;
+using System.Threading;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Singlight {
+ // Direct imports use one public video URL. Browser cookies, credentials,
+ // playlists, third-party plugins and remote scripts are never supplied.
+ internal static class YouTube {
+    const string ExtractorUrl="https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe";
+    const string ExtractorHash="4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6";
+    const string RuntimeUrl="https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-pc-windows-msvc.zip";
+    const string RuntimeHash="efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade";
+    internal static readonly string Cache=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Singlight Studio","YouTube","2026.12.12");
+    internal static bool Configured{get{return File.Exists(Path.Combine(Cache,"enabled"));}}
+    internal static bool Matches(string file,string digest){
+        return File.Exists(file)&&String.Equals(Studio.Hash(file),digest,StringComparison.OrdinalIgnoreCase);
+    }
+    static void GetTool(string address,string filename,string expected,CancellationToken ct,Action<string> note){
+        string output=Path.Combine(Cache,filename);
+        if(Matches(output,expected))return;
+        string tmp=output+"."+Guid.NewGuid().ToString("N")+".part";
+        try{
+            ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
+            var request=(HttpWebRequest)WebRequest.Create(address);
+            request.UserAgent="SinglightStudio/2.17";request.Timeout=20000;request.ReadWriteTimeout=30000;
+            using(ct.Register(request.Abort))
+            using(var response=request.GetResponse())
+            using(var stream=response.GetResponseStream())
+            using(var file=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                if(response.ResponseUri.Scheme!="https")throw new IOException("Expected an HTTPS release.");
+                var bytes=new byte[81920];long count=0;int n;
+                while((n=stream.Read(bytes,0,bytes.Length))>0){
+                    ct.ThrowIfCancellationRequested();
+                    count+=n;if(count>200L*1024*1024)throw new IOException("Unexpected tool size.");
+                    if((count>>20)!=((count-n)>>20))note("Downloading "+filename+"   ·   "+(count>>20)+" MB");
+                    file.Write(bytes,0,n);
+                }
+            }
+            if(!Matches(tmp,expected))throw new IOException("The download did not match the expected checksum for "+filename+".");
+            SafeFiles.Commit(tmp,output);
+        }finally{SafeFiles.Discard(tmp);}
+    }
+    static void Prepare(string dir,CancellationToken ct,Action<string> note){
+        Directory.CreateDirectory(Cache);note("Checking the two YouTube tools...");
+        GetTool(ExtractorUrl,"yt-dlp.exe",ExtractorHash,ct,note);
+        GetTool(RuntimeUrl,"deno.zip",RuntimeHash,ct,note);
+        ct.ThrowIfCancellationRequested();
+        SafeFiles.Copy(Path.Combine(Cache,"yt-dlp.exe"),Path.Combine(dir,"yt-dlp.exe"),ct);
+        SafeFiles.Copy(Path.Combine(Cache,"deno.zip"),Path.Combine(dir,"deno.zip"),ct);
+        if(!Matches(Path.Combine(dir,"yt-dlp.exe"),ExtractorHash)||!Matches(Path.Combine(dir,"deno.zip"),RuntimeHash))
+            throw new IOException("A YouTube helper changed. No program was started.");
+        using(var z=ZipFile.OpenRead(Path.Combine(dir,"deno.zip"))){
+            var entry=z.GetEntry("deno.exe");
+            if(entry==null||entry.Length>450L*1024*1024)throw new IOException("Unexpected Deno release.");
+            entry.ExtractToFile(Path.Combine(dir,"deno.exe"));
+        }
+        File.WriteAllText(Path.Combine(Cache,"enabled"),"1");
+    }
+    internal sealed class Metadata {
+        public string id{get;set;} public string artist{get;set;} public string track{get;set;}
+        public string uploader{get;set;} public string title{get;set;} public string channel{get;set;}
+        public string description{get;set;} public double? duration{get;set;}
+    }
+    internal static string Arguments(TrackLink link,string runtime){
+        var safe=TrackLink.Parse(link.Source);
+        if(safe==null||safe.Site!="YouTube"||safe.Source!=link.Source)throw new ArgumentException("Choose a single YouTube video.");
+        return "--ignore-config --no-plugin-dirs --no-remote-components --no-js-runtimes --js-runtimes "+Studio.Q("deno:"+runtime)+
+            " --encoding utf-8 --no-playlist --no-cache-dir --no-simulate --no-progress --color never --socket-timeout 18 --retries 2 --fragment-retries 2"+
+            " --max-filesize 256M --match-filters \"!is_live & duration <= 7200\" --fixup never"+
+            " --print-to-file \"%(.{id,title,artist,track,uploader,channel,duration,description})j\" video.json"+
+            " -f \"bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best[ext=mp4]\" -o \"media.%(ext)s\" -- "+Studio.Q(safe.Source);
+    }
+    // An enabled importer can also read a known publisher's description if
+    // the ordinary page did not contain the text. No media is requested.
+    internal static string PublisherDescription(string url,CancellationToken token){
+        var link=TrackLink.Parse(url);
+        if(link==null||link.Site!="YouTube"||!Configured||!File.Exists(Path.Combine(Cache,"yt-dlp.exe"))||!File.Exists(Path.Combine(Cache,"deno.zip")))return null;
+        using(var limit=CancellationTokenSource.CreateLinkedTokenSource(token)){
+            limit.CancelAfter(12000);
+            var job=new Studio{Work=Studio.Temp(),Cancel=limit.Token};
+            try{
+                Prepare(job.Work,job.Cancel,delegate{});
+                var args=Arguments(link,job.W("deno.exe"));
+                args=args.Substring(0,args.IndexOf(" --no-simulate",StringComparison.Ordinal))+
+                    " --skip-download --socket-timeout 7 --retries 0 --no-cache-dir --print-to-file \"%(.{id,description})j\" label.json -- "+Studio.Q(link.Source);
+                job.Run(job.W("yt-dlp.exe"),args);
+                var file=new FileInfo(job.W("label.json"));
+                if(!file.Exists||file.Length>100000)return null;
+                var m=Studio.Json().Deserialize<Metadata>(File.ReadAllText(file.FullName).Trim());
+                if(m==null||link.Source!="https://www.youtube.com/watch?v="+m.id)return null;
+                return Lyrics.VideoSheet(m.description);
+            }finally{Studio.Cleanup(job.Work);}
+        }
+    }
+    internal static string Run(TrackLink link,CancellationToken ct,Action<string> note){
+        var job=new Studio{Work=Studio.Temp(),Cancel=ct};
+        try{
+            Prepare(job.Work,ct,note);
+            ct.ThrowIfCancellationRequested();
+            note("Getting audio for the selected YouTube video...");
+            try{
+                job.Run(job.W("yt-dlp.exe"),Arguments(link,job.W("deno.exe")));
+            }catch(Exception ex){
+                ct.ThrowIfCancellationRequested();
+                if(Regex.IsMatch(ex.Message,@"(?i)private|unavailable|age.restrict|sign in|members.only"))
+                    throw new IOException("This video is unavailable or requires sign-in. Choose a public video or a local file.");
+                throw new IOException("YouTube could not supply the audio. Check your connection or choose a local MP3.");
+            }
+            ct.ThrowIfCancellationRequested();note("Checking the video ID and converting the audio to MP3...");
+            return ConvertVideo(job,link,Downloads.Imports());
+        }finally{Studio.Cleanup(job.Work);}
+    }
+    internal static string ConvertVideo(Studio job,TrackLink link,string root){
+        var info=new FileInfo(job.W("video.json"));
+        if(!info.Exists||info.Length>100000)throw new IOException("The video was unavailable or exceeded the size or duration limit.");
+        var m=Studio.Json().Deserialize<Metadata>(File.ReadAllText(info.FullName).Trim());
+        if(m==null||!Regex.IsMatch(m.id??"","^[a-zA-Z0-9_-]{11}$")||link.Source!="https://www.youtube.com/watch?v="+m.id)
+            throw new IOException("The returned video ID did not match the link. Import cancelled.");
+        var audio=Directory.GetFiles(job.Work,"media.*").Where(x=>Regex.IsMatch(Path.GetFileName(x),@"^media\.(m4a|mp4|opus|webm|aac|ogg|mp3)$")).ToArray();
+        if(!m.duration.HasValue||audio.Length!=1||new FileInfo(audio[0]).Length>256L*1024*1024||m.duration>7200||m.duration<1)
+            throw new IOException("Expected one audio track up to 256 MB and 2 hours.");
+        string raw=SongName.Clean(m.title??m.track??m.id);
+        var name=SongName.Parse(raw+".mp3",m.artist,m.track);
+        if(String.IsNullOrWhiteSpace(name.Artist))name.Artist=Regex.Replace(m.channel??m.uploader??"Unknown Artist",@" - Topic$","");
+        string artist=SongName.Clean(name.Artist),title=SongName.Clean(Lyrics.BaseTitle(name.Title));
+        link.LyricsText=Lyrics.VideoSheet(m.description);
+        string mp3=job.W("validated.mp3");
+        job.FF("-protocol_whitelist file,pipe -i "+Studio.Q(audio[0])+" -map 0:a:0 -map_metadata -1 -vn -t 7201 -ar 44100 -c:a libmp3lame -q:a 1 -metadata "+
+            Studio.Q("artist="+artist)+" -metadata "+Studio.Q("title="+title)+" validated.mp3");
+        job.Cancel.ThrowIfCancellationRequested();
+        if(!BrowserRules.ValidMP3(mp3))throw new IOException("The downloaded audio failed the MP3 check.");
+        Directory.CreateDirectory(root);
+        string stem=SongName.Stem(artist,title),dest=Path.Combine(root,stem+".mp3");
+        for(int i=2;File.Exists(dest)||Directory.Exists(dest);i++)dest=Path.Combine(root,stem+" ("+i+").mp3");
+        job.Cancel.ThrowIfCancellationRequested();
+        using(var input=File.OpenRead(mp3))
+        using(var output=new FileStream(dest,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+            try{var block=new byte[81920];int n;
+                while((n=input.Read(block,0,block.Length))!=0){job.Cancel.ThrowIfCancellationRequested();output.Write(block,0,n);}
+                output.Flush();
+            }catch{output.Dispose();SafeFiles.Discard(dest);throw;}
+        }
+        return dest;
+    }
+ }
+}

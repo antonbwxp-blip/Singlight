@@ -81,7 +81,7 @@ namespace VoiceRoom {
             if(!Directory.Exists(Path.GetDirectoryName(temp)))throw new DirectoryNotFoundException("The save folder is unavailable.");
             // Reuse a byte-exact float source for each pass. StandardInput on
             // .NET Framework can prepend an encoding marker to a binary pipe.
-            string raw=Path.Combine(Path.GetTempPath(),"Singlight-"+Guid.NewGuid().ToString("N")+".f32");
+            string raw=Path.Combine(Singlight.Studio.TempRoot(),"Singlight-"+Guid.NewGuid().ToString("N")+".f32");
             using(var stream=new FileStream(raw,FileMode.CreateNew,FileAccess.Write,FileShare.Read)){
                 try{
                     WriteFloat(stream,data);

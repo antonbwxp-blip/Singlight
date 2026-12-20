@@ -164,7 +164,7 @@ namespace VoiceRoom {
         ShowTools("TrimView");
         var board=Get<Canvas>("CutWave");board.Children.Clear();
         double w=board.ActualWidth,h=board.ActualHeight;
-        keep=new Rectangle{Height=h,Fill=BrushFor("#323052")};board.Children.Add(keep);
+        keep=new Rectangle{Height=h,Fill=BrushFor("SecondWash")};board.Children.Add(keep);
         var shape=new StreamGeometry();
         using(var ctx=shape.Open()){
             for(int k=0;k<410;k++){
