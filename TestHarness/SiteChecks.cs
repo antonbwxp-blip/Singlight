@@ -34,9 +34,9 @@ namespace Singlight {
         await b.Open();
         for(int i=0;i<3&&!result.Task.IsCompleted;i++){
             await Task.Delay(6500);
-            if(c.Content is Microsoft.Web.WebView2.Wpf.WebView2){
-                var edge=(Microsoft.Web.WebView2.Wpf.WebView2)c.Content;
-                try{msg(await edge.ExecuteScriptAsync("document.body.innerText.slice(0,85)"));msg(await edge.ExecuteScriptAsync("Array.from(document.querySelectorAll('input,button')).filter(x=>x.offsetWidth).map(x=>x.placeholder||x.innerText).join('|').slice(0,95)"));}catch{}
+            if(c.Content is System.Windows.Forms.Integration.WindowsFormsHost){
+                var edge=(Microsoft.Web.WebView2.WinForms.WebView2)((System.Windows.Forms.Integration.WindowsFormsHost)c.Content).Child;
+                try{msg(await edge.CoreWebView2.ExecuteScriptAsync("document.body.innerText.slice(0,85)"));msg(await edge.CoreWebView2.ExecuteScriptAsync("Array.from(document.querySelectorAll('input,button')).filter(x=>x.offsetWidth).map(x=>x.placeholder||x.innerText).join('|').slice(0,95)"));}catch{}
             }
         }
         if(await Task.WhenAny(result.Task,Task.Delay(52000))==result.Task&&result.Task.Result!=null){
