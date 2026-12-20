@@ -23,24 +23,36 @@ namespace VoiceRoom {
     sealed class Cue:TextBlock {
         readonly DropShadowEffect halo=new DropShadowEffect{ShadowDepth=0};
         internal Cue(){
-            FontWeight=FontWeights.SemiBold;
+            FontWeight=FontWeights.Bold;
             TextAlignment=TextAlignment.Center;
             HorizontalAlignment=HorizontalAlignment.Center;
             VerticalAlignment=VerticalAlignment.Center;
             IsHitTestVisible=false;
             Effect=halo;
         }
+        // A separate wash adds light around the words without blurring the glyphs.
+        internal readonly Border Aura=new Border{IsHitTestVisible=false,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         double intensity;
         internal void Tint(Brush color,bool lightTheme){
-            intensity=lightTheme?.35:.86;
-            Foreground=color;halo.Color=((SolidColorBrush)color).Color;
+            intensity=lightTheme?.48:1;
+            var tint=((SolidColorBrush)color).Color;
+            var wash=new RadialGradientBrush();
+            wash.GradientStops.Add(new GradientStop(Color.FromArgb(lightTheme?(byte)54:(byte)94,tint.R,tint.G,tint.B),0));
+            wash.GradientStops.Add(new GradientStop(Color.FromArgb(lightTheme?(byte)30:(byte)55,tint.R,tint.G,tint.B),.48));
+            wash.GradientStops.Add(new GradientStop(Color.FromArgb(0,tint.R,tint.G,tint.B),1));
+            wash.Freeze();Aura.Background=wash;
+            Foreground=color;halo.Color=tint;
         }
         internal void Light(double amount){
-            Opacity=.56+.44*amount;
+            if(Aura.Opacity==amount&&Opacity==.46+.54*amount&&halo.Opacity==intensity*amount)return;
+            Opacity=.46+.54*amount;
+            Aura.Opacity=amount;
             halo.Opacity=intensity*amount;
         }
         internal void Fit(string label,double size){
-            Text=label;FontSize=size;halo.BlurRadius=Math.Min(30,size*.65);
+            Text=label;FontSize=size;halo.BlurRadius=Math.Min(31,size*.52);
+            Aura.Height=size*3.7;
+            Aura.Width=size*(label.Contains("\n")?6:10.8);
         }
     }
     readonly Grid band=new Grid{VerticalAlignment=VerticalAlignment.Top,IsHitTestVisible=false};
@@ -132,6 +144,8 @@ namespace VoiceRoom {
         band.ColumnDefinitions.Add(new ColumnDefinition());
         band.RenderTransform=recordOffset;
         Grid.SetColumn(cover,1);Grid.SetColumn(second,2);
+        Grid.SetColumn(second.Aura,2);
+        band.Children.Add(mine.Aura);band.Children.Add(second.Aura);
         band.Children.Add(mine);band.Children.Add(cover);band.Children.Add(second);
         body.Children.Add(band);Grid.SetRow(holder,1);body.Children.Add(holder);Child=body;
         holder.Margin=new Thickness(14,0,14,0);
@@ -198,8 +212,9 @@ namespace VoiceRoom {
         double pad=Math.Ceiling(side*.13);
         cover.Margin=new Thickness(pad,0,pad,0);
         double width=Math.Max(1,(w-side-2*pad)*.5-16);
+        mine.Aura.MaxWidth=second.Aura.MaxWidth=width+15;
         bool split=width<95;
-        double font=Math.Max(1,Math.Min(Math.Max(15,side*.094*Math.Sqrt(scale)),width/(split?3.9:7.5)));
+        double font=Math.Max(1,Math.Min(Math.Max(15,side*.105*Math.Sqrt(scale)),width/(split?4:7.6)));
         mine.Fit(split?"Your\nturn":"Your turn",font);
         second.Fit(split?"Second\nsinger":"Second singer",font);
         holder.Margin=new Thickness(14,side>=62?0:buttons,14,bottom);
@@ -215,7 +230,7 @@ namespace VoiceRoom {
         family=new FontFamily(Fonts[Math.Max(0,Math.Min(Fonts.Length-1,a.Font))]);
         duet=a.Words.Any(w=>Arrangement.RoleFor(w.Role)==PartRole.Me)&&
              a.Words.Any(w=>Arrangement.RoleFor(w.Role)==PartRole.Backing);
-        mine.Visibility=second.Visibility=duet?Visibility.Visible:Visibility.Collapsed;
+        mine.Aura.Visibility=second.Aura.Visibility=mine.Visibility=second.Visibility=duet?Visibility.Visible:Visibility.Collapsed;
         bool paper=a.Color==0&&StudioColors.Get("Panel").Color.R>145;
         mine.Tint(RoleInk(PartRole.Me),paper);second.Tint(RoleInk(PartRole.Backing),paper);
         mine.Light(0);second.Light(0);

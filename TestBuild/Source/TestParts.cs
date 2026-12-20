@@ -408,10 +408,10 @@ namespace VoiceRoom {
         PartChecks.Must(stage.mine.Visibility==Visibility.Visible&&stage.second.Visibility==Visibility.Visible&&
             stage.mine.Opacity==stage.second.Opacity&&stage.mine.Opacity<.7,"instrumental intro");
         stage.Paint(2);
-        PartChecks.Must(stage.mine.Opacity==1&&stage.second.Opacity<.7,"your turn");
+        PartChecks.Must(stage.mine.Opacity==1&&stage.second.Opacity<.7&&stage.mine.Aura.Opacity==1&&stage.second.Aura.Opacity==0,"your turn");
         song.Words[1].Row=song.Words[0].Row;
         stage.Reset(song);stage.Paint(2.97);
-        PartChecks.Must(stage.mine.Opacity>stage.second.Opacity&&stage.second.Opacity>.56,"lead into word change");
+        PartChecks.Must(stage.mine.Opacity>stage.second.Opacity&&stage.second.Aura.Opacity>0,"lead into word change");
         stage.Paint(3);
         PartChecks.Must(Math.Abs(stage.mine.Opacity-stage.second.Opacity)<.001&&stage.mine.Opacity>.7,"smooth handoff");
         stage.Paint(4);
