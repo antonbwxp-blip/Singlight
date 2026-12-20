@@ -1,7 +1,7 @@
 {
-  "version": "3.0.12",
-  "run": "50659613679",
-  "sha": "9fb124ec91810374067293f66b2e54f97a2a20a6",
-  "digest": "sha256:c8769cacc92052ca7aa5b88ae6ee88d416f99af60138614e96b6841a2869cd04",
-  "notes": "Create Live lyrics without rendering a video. Choose the words you sing, keep the other singer on Backing and rehearse with scrolling lyrics and album art. Record a take, compare the original and mastered vocals, and save your mix."
+  "version": "3.0.19",
+  "run": "50668437109",
+  "sha": "f4b2f7fae81302bdcf77ade31c4cd5b44b44ab27",
+  "digest": "sha256:65a3ca5ff3b844223b810b9d78b93780d9295418d29f252c017468622df4a157",
+  "notes": "Get up to eight seconds of notice before you sing. Solo countdowns appear below the record. In duets, each singer has a countdown and the active singer’s label stays lit between lines. Singlight also checks for ONNX Runtime at startup and saves settings more quickly when the preferences file is busy."
 }
