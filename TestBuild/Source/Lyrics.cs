@@ -55,7 +55,7 @@ namespace Singlight {
         var items=set.ToArray();
         return Enumerable.Range(0,5).Select(i=>items.Average(v=>v.Features[i])).ToArray();
     }
-    static double[] Measure(float[] pcm){
+    internal static double[] Measure(float[] pcm){
         var pitch=new List<double>();
         var bands=Enumerable.Range(0,4).Select(j=>new List<double>()).ToArray();
         double[] corr=new double[114];

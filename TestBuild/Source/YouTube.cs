@@ -129,6 +129,7 @@ namespace Singlight {
         if(String.IsNullOrWhiteSpace(name.Artist))name.Artist=Regex.Replace(m.channel??m.uploader??"Unknown Artist",@" - Topic$","");
         string artist=SongName.Clean(name.Artist),title=SongName.Clean(Lyrics.BaseTitle(name.Title));
         link.LyricsText=Lyrics.VideoSheet(m.description);
+        if(link.LyricsText!=null)VoiceRoom.SingerCredits.Capture(artist,title,m.description);
         string mp3=job.W("validated.mp3");
         job.FF("-protocol_whitelist file,pipe -i "+Studio.Q(audio[0])+" -map 0:a:0 -map_metadata -1 -vn -t 7201 -ar 44100 -c:a libmp3lame -q:a 1 -metadata "+
             Studio.Q("artist="+artist)+" -metadata "+Studio.Q("title="+title)+" validated.mp3");

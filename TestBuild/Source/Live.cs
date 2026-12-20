@@ -73,9 +73,8 @@ namespace VoiceRoom {
         history=(history+2399)/2400*2400;
         int first=origin+start-history, count=history+43200;
         int shift=settings.Delay*48;
-        if(shift==0&&settings.Guide!=null&&!settings.Bypass)
-            shift=(int)(settings.Fx.Wet*.01*Math.Max(settings.Fx.Fix,settings.Fx.Rebuild*.82)*.01*basis.GuideNudge);
-        shift-=settings.MicDelay;
+        if(settings.AutoTiming)shift+=basis.AutoShift;
+        shift+=settings.CaptureOrigin;
         int micStart=first-(mix?shift:0);
         var x=new float[count];
         int left=Math.Max(basis.From,micStart),right=Math.Min(basis.To,micStart+count);
@@ -83,13 +82,13 @@ namespace VoiceRoom {
         float[] song=null;
         if(mix){
             song=new float[2*count];
-            int lo=Math.Max(0,first),hi=Math.Min(Math.Min(music.Length/2,raw.Length),first+count);
+            int lo=Math.Max(0,first),hi=Math.Min(Math.Min(music.Length/2,raw.Length+settings.TakeStart),first+count);
             if(hi>lo)Array.Copy(music,2*lo,song,2*(lo-first),2*(hi-lo));
         }
         Settings cfg=settings.Copy();
         // This page is already aligned to the song. Do not apply the
         // microphone correction again inside the preview renderer.
-        cfg.Trim=false;cfg.Delay=cfg.MicDelay=0;cfg.GuideOffset+=micStart+shift;
+        cfg.Trim=false;cfg.Delay=cfg.MicDelay=cfg.TakeStart=0;cfg.GuideOffset+=micStart+shift;cfg.SongOrigin=first;
         var r=Master.Render(x,song,cfg,n=>{},basis,micStart-basis.From);
         int channels=mix?2:r.VocalChannels;
         var slice=new float[channels*33600];
@@ -154,7 +153,7 @@ namespace VoiceRoom {
     void EditSound(){
         CancelUpdate();dirty=true;
         saved[1]=saved[2]=false;unsaved=true;
-        if(Locked||result==null||(HasTrack&&ReplaceSinger&&stripped==null))return;
+        if(Locked||result==null)return;
         if(play!=null&&play.Feed!=null){
             if(selected==0){
                 // A deliberate edit auditions the wet channel. The original
@@ -170,10 +169,10 @@ namespace VoiceRoom {
     async void FinishEdit(){
         settle.Stop();
         if(ToolsOpen){settle.Start();return;}
-        if(!Have||!dirty||Locked||result==null||(HasTrack&&ReplaceSinger&&stripped==null))return;
+        if(!Have||!dirty||Locked||result==null)return;
         if(rebuilding){settle.Start();return;}
         var cancel=new CancellationTokenSource();background=cancel;rebuilding=true;
-        var input=source;var prior=result;var track=back;var music=ReplaceSinger?stripped:back;
+        var input=source;var prior=result;var track=back;var music=back;
         var config=Config();
         try{
             var next=await Task.Run(()=>Master.Render(input,music,config,n=>cancel.Token.ThrowIfCancellationRequested()));
@@ -195,13 +194,13 @@ namespace VoiceRoom {
     Device CreatePlayback(){
         LiveFeed feed=null;
         if(result!=null){
-            var song=ReplaceSinger?stripped:back;
+            var song=back;
             if(selected!=2||song!=null){
                 feed=new LiveFeed(source,song,result,selected==2,(int)(position*48000),selected==0);
                 if(dirty&&selected!=0)feed.Set(Config());
             }
         }
-        return Device.Playback(Samples(selected),Channels(selected),position,ListeningVolume(),feed);
+        return Device.Playback(Samples(selected),Channels(selected),position,ListeningVolume(),feed,visualize:recordDisplay!=null);
     }
  }
 }

@@ -17,7 +17,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("2.20.35.0")]
+[assembly:AssemblyVersion("3.0.12.0")]
 namespace VoiceRoom {
  internal partial class Studio {
     public Window Win;
@@ -50,18 +50,31 @@ namespace VoiceRoom {
     Result result;
     float[] source,back;
     double seconds,position;
+    int recordingStart,takeStart;
+    internal static int IntroCue(bool enabled,double first,double length,int countIn=0){
+        if(!enabled||!(first>=10&&first+countIn<length))return 0;
+        return (int)Math.Round((first+countIn-4)*Audio.Rate);
+    }
+    int RecordCue(){
+        if(!HasTrack||!Preferences.Data.SkipLongIntros)return 0;
+        if(recordParts!=null)return IntroCue(true,recordParts.Score.Words[0].Start,back.Length/96000.0);
+        if(songProject==null||songProject.Lines==null||songProject.Lines.Count==0)return 0;
+        // Only a Singlight video has the extra three-second countdown.
+        bool movie=VideoStage.Candidate(backingPath);
+        return IntroCue(true,songProject.Lines[0].A,back.Length/96000.0,movie?3:0);
+    }
     bool busy,dirty,clipped;
     Device rec,play;
     VideoStage stage;
     double VideoPosition(double secondsInTake){
-        if(result==null||selected==0)return secondsInTake-(HasTrack?takeDelay:0)/48000.0;
+        if(result==null||selected==0)return secondsInTake+(HasTrack?takeStart-takeDelay:0)/48000.0;
         return secondsInTake+(selected==2?result.MixFrom:result.From+result.Shift)/48000.0;
     }
     double? VideoClock(){
         if(Recording)return play!=null?play.Seconds:back.Length/96000.0;
         return play==null?(double?)null:VideoPosition(play.Seconds);
     }
-    void ClearVideo(){if(stage!=null){stage.Dispose();stage=null;}}
+    void ClearVideo(){ClearParts();if(stage!=null){stage.Dispose();stage=null;}}
     Canvas wave;
     Line cursor;
     List<double> points=new List<double>();
@@ -91,23 +104,25 @@ namespace VoiceRoom {
         Pick("PitchMode").SelectionChanged+=delegate{Change();};
         pages=Get<TabControl>("Pages");
         maker=new KaraokePane(Win,SendToRecorder);
+        maker.LiveOpen=file=>OpenParts(file);
+        InitTrackPreview();
         maker.CompletedSound=delegate{
-            if(!Locked&&play==null&&(stage==null||!stage.Previewing))FinishTone.Play();
+            if(!Locked&&play==null&&trackPreview==null&&(stage==null||!stage.Previewing)&&(livePane==null||!livePane.IsPlaying))FinishTone.Play();
         };
         pages.SelectionChanged+=(o,e)=>{if(e.Source==pages)SwitchPage();};
         Win.PreviewKeyDown+=(o,e)=>{
             if(Keyboard.Modifiers!=ModifierKeys.Control||e.IsRepeat)return;
-            int index=e.Key==Key.Tab?1-pages.SelectedIndex:e.Key==Key.D1?0:e.Key==Key.D2?1:-1;
+            int index=e.Key==Key.Tab?(pages.SelectedIndex+1)%3:e.Key==Key.D1?0:e.Key==Key.D2?1:e.Key==Key.D3?2:-1;
             if(index<0||Locked||ToolsOpen)return;
             pages.SelectedIndex=index;e.Handled=true;
         };
-        foreach(string n in new[]{"Room","Reduce","Music","Shift","Tune","VoiceGain"})Slide(n).ValueChanged+=delegate{Change();};
+        foreach(string n in new[]{"Room","Reduce","Music","Tune","VoiceGain"})Slide(n).ValueChanged+=delegate{Change();};
         Get<CheckBox>("Filters").Click+=delegate{Change();};
         Slide("Monitor").ValueChanged+=delegate{
             Label("MonitorText").Text=Slide("Monitor").Value+"%";
             if(play!=null)play.Volume=ListeningVolume();
+            if(trackPreview!=null)trackPreview.Volume=(float)(Slide("Monitor").Value/100);
         };
-        Get<CheckBox>("Trim").Click+=delegate{Change();if(Have)Apply();};
         Btn("Record").Click+=delegate{Toggle();};
         Btn("Play").Click+=delegate{Listen();};
         Btn("Rewind").Click+=delegate{Seek(0);};
@@ -153,7 +168,24 @@ namespace VoiceRoom {
                 Say("Open "+url+" in your browser to send feedback.");
             }
         };
+        Label("CaptionVersion").Text="3.0.12";
+#if !PARTCHECK
         Updates.Attach(Win,Btn("UpdateMenu"));
+#endif
+        if(CrashReports.Recovered){
+            Label("CaptionVersion").Text+="   ·   Previous session ended unexpectedly. See Settings › Crash reports.";
+            Label("ReportStatus").Text="Previous session interrupted. A local report is available. No audio or lyrics were saved in the report.";
+        }
+        Btn("OpenReports").Click+=delegate{
+            Get<System.Windows.Controls.Primitives.Popup>("SettingsPopup").IsOpen=false;
+            try{
+                var folder=CrashReports.Folder;
+                if(String.IsNullOrEmpty(folder)||!Directory.Exists(folder))
+                    throw new IOException("The reports folder is unavailable. Check write access to the Singlight folder.");
+                using(var opened=Process.Start(new ProcessStartInfo(folder){UseShellExecute=true})){}
+            }catch(Exception ex){Alert(ex);}
+        };
+        if(!CrashReports.Available)Label("ReportStatus").Text="Reporting unavailable. Check write access to the Singlight folder.";
 #endif
         Win.Closing+=(s,e)=>{
             if(calibration!=null)calibration.Cancel();
@@ -162,17 +194,19 @@ namespace VoiceRoom {
             if(maker.Busy){e.Cancel=true;maker.Cancel(true);return;}
             if(ToolsOpen)CloseTools();
             if(!MayReplace()){e.Cancel=true;return;}
+            if(livePane!=null&&!livePane.Close()){e.Cancel=true;return;}
+            CrashReports.Mark(Activity.Closing);
             FinishTone.Stop();CancelUpdate();StoreSettings();maker.Dispose();
             ForgetRecognition();StopPlaying();tick.Stop();ClearVideo();
         };
         wave.SizeChanged+=delegate{if(Have&&!Recording&&Samples(selected)!=null){Draw(Samples(selected),Channels(selected));ShowPosition();}};
         settle.Tick+=delegate{FinishEdit();};
-        InitInsights();InitRack();InitSessions();
+        InitInsights();InitRack();InitSessions();InitRecordSize();
         tick.Tick+=delegate{Tick();};tick.Start();
         Refresh();
     }
     void Alert(Exception ex){
-#if PREVIEW
+#if PREVIEW || PARTCHECK
         if(!Win.ShowInTaskbar)throw new InvalidOperationException("Unattended session stopped",ex);
 #endif
         Say(ex.Message);MessageBox.Show(Win,ex.Message,"Singlight Studio",MessageBoxButton.OK,MessageBoxImage.Information);
@@ -187,20 +221,25 @@ namespace VoiceRoom {
     void Refresh(){
         bool idle=!Locked;
         UpdateInsights();RefreshTools(idle);if(ready){ShowCoach();RefreshSessions(idle);}
+        Get<TabItem>("LiveTab").IsEnabled=idle||takingInEditor;
+        Get<TabItem>("RecordTab").IsEnabled=!takingInEditor;
+        RefreshTrackPreview(idle);
         Btn("Melody").IsEnabled=idle;
         Btn("IdentifySong").IsEnabled=idle&&Have;
         Btn("IdentifySong").Content=identifying!=null?"Stop identifying":recognition!=null?"Review matches":"Identify song";
         Btn("Record").IsEnabled=calibration==null&&(!busy||separating!=null);
         Label("RecordText").Text=separating!=null?"Cancel split":Recording?"Stop":Have?"New take":"Record";
         Get<Border>("Dot").CornerRadius=new CornerRadius(Recording?3:10);
-        Get<TabItem>("Maker").IsEnabled=Btn("Track").IsEnabled=Btn("Import").IsEnabled=Pick("Mic").IsEnabled=idle;
+        Get<TabItem>("Maker").IsEnabled=idle&&!takingInEditor;
+        Btn("Track").IsEnabled=Btn("Import").IsEnabled=Pick("Mic").IsEnabled=idle;
         Slide("Monitor").IsEnabled=idle||(Recording&&HasTrack);
-        Btn("Track").Content=HasTrack?"Remove":"+  Add track";
+        Btn("Track").Visibility=HasTrack?Visibility.Collapsed:Visibility.Visible;
+        Get<StackPanel>("RecordLyricSize").Visibility=recordDisplay!=null?Visibility.Visible:Visibility.Collapsed;
         Btn("Video").Visibility=stage==null||stage.Visible?Visibility.Collapsed:Visibility.Visible;
         Btn("Video").IsEnabled=!busy;
         if(stage!=null)stage.Controls(busy||calibration!=null,Recording);
         Label("TrackName").Text=HasTrack?backName:"Backing track";
-        Label("TrackTip").Text=HasTrack?Time(back.Length/96000.0)+"   Use headphones.":"Optional backing track";
+        Label("TrackTip").Text=stage==null&&HasTrack?"Monitor adjusts preview volume":HasTrack?Time(back.Length/96000.0)+"   Use headphones.":"Optional backing track";
         Label("TrackName").ToolTip=backName;
         bool live=play!=null&&play.Feed!=null;
         Btn("Apply").IsEnabled=idle&&Have&&dirty&&!live;
@@ -209,7 +248,7 @@ namespace VoiceRoom {
         Btn("Export").IsEnabled=Btn("Play").IsEnabled=Btn("Rewind").IsEnabled=idle&&Have&&Samples(selected)!=null;
         Btn("Export").Content=Have?"Save "+versions[selected].ToLowerInvariant():"Save audio";
         Btn("Play").Content=play==null?"▶   Play":"Ⅱ   Pause";
-        Get<CheckBox>("Trim").IsEnabled=Get<CheckBox>("Filters").IsEnabled=idle;
+        Get<CheckBox>("Filters").IsEnabled=idle;
         bool filters=Get<CheckBox>("Filters").IsChecked==true;
         Pick("PitchMode").Visibility=guide!=null?Visibility.Visible:Visibility.Collapsed;
         Label("PitchLabel").Visibility=guide==null?Visibility.Visible:Visibility.Collapsed;
@@ -219,8 +258,7 @@ namespace VoiceRoom {
         Btn("Vocal").Content=versions[1]=wet?"Mastered":"Dry vocal";
         Btn("Export").ToolTip=(RecordingLevel.Applies(selected,result)?
             "Save at -14 LUFS with a -1 dB true-peak ceiling":"Save without loudness adjustment")+"  ·  WAV or MP3  ·  Ctrl + S";
-        Slide("Music").IsEnabled=Get<Grid>("Timing").IsEnabled=idle&&HasTrack;
-        Get<Grid>("Timing").Opacity=HasTrack?1:.55;
+        Slide("Music").IsEnabled=idle&&HasTrack;
         Label("MusicText").Opacity=HasTrack?1:.55;
         for(int i=0;i<3;i++){
             var b=Btn(new[]{"Original","Vocal","Mix"}[i]);
@@ -228,11 +266,12 @@ namespace VoiceRoom {
             b.Foreground=i==selected&&Have?ink:BrushFor("Text");
         }
         Get<StackPanel>("Hint").Visibility=Have||Locked?Visibility.Hidden:Visibility.Visible;
-        Label("ReadyHint").Text=stage!=null?"Preview the video or press Record to sing from the start.":
-            HasTrack?"Press Record to start the track and microphone together.":"Record your voice solo or add a backing track above.";
+        int cue=RecordCue();
+        Label("ReadyHint").Text=cue>0?"Record starts at "+StampTrack(cue/48000.0)+", four seconds before the first lyric. Your mix keeps the intro.":stage!=null?"Preview the video or press Record to sing from the start.":
+            HasTrack?"Preview the song above or press Record to sing from the start.":"Record your voice solo or add a backing track above.";
         Get<ProgressBar>("Progress").Visibility=busy?Visibility.Visible:Visibility.Hidden;
         wave.Cursor=Have&&idle?Cursors.Hand:Cursors.Arrow;
-        if(idle)State(play!=null?"Playing":!Have?"Ready":saved[selected]?versions[selected]+" saved":"Unsaved",Have&&play==null&&!saved[selected]?coral:mint);
+        if(idle)State(trackPreview!=null?"Preview":play!=null?"Playing":!Have?"Ready":saved[selected]?versions[selected]+" saved":"Unsaved",Have&&play==null&&!saved[selected]?coral:mint);
     }
     void Change(){
         if(settingPreset)return;
@@ -240,13 +279,15 @@ namespace VoiceRoom {
         Label("VoiceGainText").Text=Slide("VoiceGain").Value+"%";
         Label("TuneText").Text=Slide("Tune").Value+"%";
         Label("RoomText").Text=Slide("Room").Value+"%";Label("ReductionText").Text=Slide("Reduce").Value+"%";
-        Label("MusicText").Text=Slide("Music").Value+"%";Label("ShiftText").Text=Slide("Shift").Value+" ms";
+        Label("MusicText").Text=Slide("Music").Value+"%";
         if(Have)EditSound();
         Refresh();
     }
     Settings Config(){
         var current=fx.Copy();current.Reverb=(int)Slide("Room").Value;
-        return new Settings{MicDelay=HasTrack?takeDelay:0,Study=result!=null&&result.ReferenceGuide==guide?result.Study:null,SongGuide=guide,Personal=CurrentProfile(),CutIn=cutIn,CutOut=cutOut,TrimMusic=trimMusic,Voice=(int)Slide("VoiceGain").Value,Fx=current,Reduction=(int)Slide("Reduce").Value,Music=(int)Slide("Music").Value,Delay=(int)Slide("Shift").Value,Trim=Get<CheckBox>("Trim").IsChecked==true,Bypass=Get<CheckBox>("Filters").IsChecked!=true,Tune=(int)Slide("Tune").Value,Guide=Pick("PitchMode").SelectedIndex==0?guide:null};
+        var plan=recordParts!=null&&recordParts.Mode==0?recordParts.Plan:null;
+        return new Settings{SingerEntries=plan!=null?plan.MyEntries:null,BackingOverlaps=plan!=null?plan.Overlaps:null,
+            TakeStart=HasTrack?takeStart:0,MicDelay=HasTrack?takeDelay:0,Study=result!=null&&result.ReferenceGuide==guide?result.Study:null,SongGuide=guide,Personal=CurrentProfile(),CutIn=cutIn,CutOut=cutOut,TrimMusic=trimMusic,Voice=(int)Slide("VoiceGain").Value,Fx=current,Reduction=(int)Slide("Reduce").Value,Music=(int)Slide("Music").Value,Delay=takeShift??0,AutoTiming=HasTrack&&!takeShift.HasValue,Trim=true,Bypass=Get<CheckBox>("Filters").IsChecked!=true,Tune=(int)Slide("Tune").Value,Guide=Pick("PitchMode").SelectedIndex==0?guide:null};
     }
     bool NeedsSave{get{return Have&&(unsaved||!saved[selected]);}}
     bool MayReplace(){
@@ -254,7 +295,9 @@ namespace VoiceRoom {
         StopPlaying();
         if(stage!=null)stage.StopPreview();
         Refresh();
-#if PREVIEW
+#if PARTCHECK
+        return false;
+#elif PREVIEW
         return permitDiscard;
 #else
         return MessageBox.Show(Win,"Discard the unsaved take?\n\nChoose No to keep it open and save the version you want. Any files you already saved will stay where they are.",
@@ -264,8 +307,11 @@ namespace VoiceRoom {
     WeakReference peakSource=new WeakReference(null);
     double[] cachedPeaks;
     void Draw(float[] data,int ch){
+        // A take started in Live lyrics can finish before the Record
+        // waveform has ever been measured. Its duration is already known.
+        seconds=data.Length/(double)(48000*ch);Label("Length").Text=Time(seconds);
         wave.Children.Clear();double h=wave.ActualHeight,w=wave.ActualWidth;
-        if(w<1)return;
+        if(w<1){cursor=null;ShowPosition();return;}
         for(int i=1;i<16;i++)wave.Children.Add(new Line{X1=w*i/16,X2=w*i/16,Y1=8,Y2=h-8,Stroke=BrushFor("Line"),StrokeThickness=1});
         var shape=new StreamGeometry();
         using(var ctx=shape.Open()){
@@ -286,9 +332,10 @@ namespace VoiceRoom {
         }
         shape.Freeze();wave.Children.Add(new System.Windows.Shapes.Path{Data=shape,Stroke=selected==0?BrushFor("Subtle"):selected==1?lilac:mint,StrokeThickness=1.9});
         cursor=new Line{Stroke=coral,Y1=2,Y2=h-2,StrokeThickness=2};wave.Children.Add(cursor);
-        seconds=data.Length/(double)(48000*ch);Label("Length").Text=Time(seconds);ShowPosition();
+        ShowPosition();
     }
     void ShowPosition(){
+        if(recordDisplay!=null&&play==null&&trackPreview==null&&Have&&!Recording)trackTime=Math.Max(0,Math.Min(TrackSeconds,VideoPosition(position)));
         Label("Clock").Text=Time(position);
         if(cursor!=null)cursor.X1=cursor.X2=wave.ActualWidth*Math.Min(1,position/Math.Max(.001,seconds));
     }
@@ -307,12 +354,23 @@ namespace VoiceRoom {
         wave.Children.Add(new System.Windows.Shapes.Path{Data=path,Stroke=coral,StrokeThickness=2.6});
     }
     void Tick(){
+        var interval=TimeSpan.FromMilliseconds((recordDisplay!=null&&(trackPreview!=null||play!=null)||takingInEditor)?16:40);
+        if(tick.Interval!=interval)tick.Interval=interval;
+        CrashReports.UiTick();
+        if(OnRecord)CrashReports.Mark(Recording?Activity.Recording:trackPreview!=null||play!=null||stage!=null&&stage.Previewing?Activity.PreviewTrack:Activity.RecordTab,
+            Recording?rec.Seconds:trackPreview!=null?trackPreview.Seconds:play!=null?play.Seconds:stage!=null?stage.PreviewTime:trackTime);
+        TickTrackPreview();
+        // The track transport and lyric stage share one playback clock.
         if(ToolsOpen){ToolTick();return;}
         if(Recording){
             float peak=rec.MeterPeak();Level(peak);Live(peak);Label("Clock").Text=Time(rec.Seconds);
             if(rec.Auto!=null)Label("InputInfo").Text=rec.Auto.Message;
             if(rec.Clipped&&!clipped){clipped=true;Say("The microphone peaked. Lower the input level or move back a little.");}
-            if(rec.Ended){Toggle();return;}
+            if(takingInEditor){
+                if(play!=null)play.Volume=livePane.TakeVolume;
+                livePane.FollowTake(play!=null?play.Seconds:rec.Seconds,peak,play);
+            }
+            if(rec.Ended||takingInEditor&&play!=null&&play.Ended){Toggle();return;}
             if(play!=null&&play.Ended){string error=play.Error;StopPlaying();if(error!=null)Say(error);}
         }else if(play!=null){
             position=play.Seconds;
@@ -321,9 +379,10 @@ namespace VoiceRoom {
             ShowPosition();
         }
     }
-    void StopPlaying(){if(play!=null){play.Dispose();play=null;}}
+    void StopPlaying(){StopTrackPreview(false);if(play!=null){play.Dispose();play=null;}}
     void Listen(){
         if(Locked||!Have)return;
+        StopTrackPreview(false);
         if(stage!=null)stage.StopPreview();
         try{
             if(play!=null){position=play.Seconds;StopPlaying();}
@@ -441,15 +500,23 @@ namespace VoiceRoom {
         }catch(Exception ex){Alert(ex);}
         finally{System.Threading.SynchronizationContext.SetSynchronizationContext(ctx);}
     }
+    int lastPage;
     void SwitchPage(){
-        if(!OnRecord){
-            CloseTools();StopPlaying();if(stage!=null)stage.ReturnToStudio();
-        }else{maker.Stop();if(stage!=null)stage.Show();}
+        int was=lastPage;lastPage=pages.SelectedIndex;
+        if(was==2&&livePane!=null)livePane.Leave();
+        CrashReports.Mark(OnLive?Activity.LiveLyrics:OnRecord?Activity.RecordTab:Activity.CreateKaraoke);
+        if(!OnRecord){CloseTools();StopPlaying();if(stage!=null)stage.ReturnToStudio();}
+        if(pages.SelectedIndex!=0)maker.Stop();
         Get<Grid>("RecordPane").Visibility=Get<StackPanel>("RecordTools").Visibility=OnRecord?Visibility.Visible:Visibility.Collapsed;
-        Get<ContentControl>("VideoMaker").Visibility=Btn("LoadProject").Visibility=OnRecord?Visibility.Collapsed:Visibility.Visible;
+        Get<ContentControl>("VideoMaker").Visibility=Btn("LoadProject").Visibility=pages.SelectedIndex==0?Visibility.Visible:Visibility.Collapsed;
+        Get<ContentControl>("LivePane").Visibility=OnLive?Visibility.Visible:Visibility.Collapsed;
         LayoutWorkspace();Get<ScrollViewer>("PageScroll").ScrollToHome();
         Refresh();
-        if(!OnRecord)maker.Activate();
+        if(OnLive)ActivateParts(was==1);
+        else if(OnRecord){
+            if(stage!=null)stage.Show();
+            if(was==2)BringPartsToRecord();
+        }else maker.Activate();
     }
     internal void Make(string input){
         if(Locked)return;
@@ -461,7 +528,7 @@ namespace VoiceRoom {
         NoteProject(chosen);
         // A render can finish while the singer is using the other tab.
         // Do not replace an unsaved mix, interrupt playback or start the mic.
-        if(automatic&&(Locked||NeedsSave||ToolsOpen||play!=null||(stage!=null&&stage.Previewing)||!Win.IsEnabled)){
+        if(automatic&&(OnLive||Locked||NeedsSave||ToolsOpen||play!=null||trackPreview!=null||(stage!=null&&stage.Previewing)||!Win.IsEnabled)){
             maker.RecordLater();
             return;
         }
@@ -481,7 +548,7 @@ namespace VoiceRoom {
         string path=Browse("Choose a karaoke backing track");if(path==null)return;
         await LoadTrack(path,null,false,null,true);
     }
-    async Task LoadTrack(string path,Singlight.Project project=null,bool switchProject=false,int? wantedKey=null,bool discover=false){
+    async Task LoadTrack(string path,Singlight.Project project=null,bool switchProject=false,int? wantedKey=null,bool discover=false,PartRequest arrangement=null,int reference=0){
         if(identifying!=null)ForgetRecognition();
         Working("Loading track");Say("Opening "+Path.GetFileName(path));
         Frames initial=null;
@@ -491,7 +558,11 @@ namespace VoiceRoom {
             int renderedKey=project!=null&&checkVideo?SongKey.Clamp(project.Transpose):0;
             int currentKey=SongKey.Clamp(wantedKey??renderedKey);
             if(checkVideo)initial=new Frames(path,0);
-            var data=await Task.Run(()=>Audio.Decode(path,true,checkVideo,0,0,currentKey-renderedKey,checkVideo&&project!=null));
+            var data=await Task.Run(()=>{
+                if(arrangement!=null)return arrangement.Render(currentKey);
+                var samples=Audio.Decode(path,true,checkVideo,0,0,currentKey-renderedKey,checkVideo&&project!=null);
+                return reference!=0&&project!=null?ReferenceAudio(project,reference,currentKey,samples.Length,checkVideo):samples;
+            });
             bool sameTrack=!switchProject&&(project!=null?project==songProject:SongKey.SameFile(path,backingPath));
             int detected=sameTrack?recordKeys.Detected:project==null?-1:MusicalKey.Valid(project.DetectedKey);
             int original=sameTrack?recordKeys.Manual:project==null?-1:MusicalKey.Valid(project.OriginalKey);
@@ -512,10 +583,18 @@ namespace VoiceRoom {
             if(switchProject&&Have)ClearPriorTake();
             recordKeys.Reset(detected,original,currentKey);
             KeepBacking(project,path,data,currentKey,checkVideo,switchProject);
-            ClearSmart();back=data;backName=Path.GetFileName(path);SetPair(checkVideo?project:null,path);
+            alternate=reference;
+            if(reference!=0)stripped=reference==3?data:null;
+            ClearSmart();back=data;backName=reference!=0?project.Title+"   /   "+PartRequest.Modes[reference]:Path.GetFileName(path);
+            SetPair(arrangement==null?project:null,path);
             if(project!=null)NoteProject(project);
             if(Have){dirty=true;Say("Choose Apply now to mix this track with your take, or record a new take.");}
-            else Say(project!=null&&project.ACappella?(project.Multiple?"Choose A cappella above the video to study the singer in isolation.":"Listen to the isolated voice. Choose Replace singer to mix your own take with the instrumental."):pair!=null?"Switch between Instrumental and With vocals above the video.":stage!=null?"Use headphones to keep the backing track out of your mic.":"Press Record to start the backing track and microphone together.");
+            else Say(project!=null&&project.ACappella?(project.Multiple?"Choose A cappella above the video to study the singer in isolation.":"Listen to the isolated voice or select Instrumental to sing with the music."):pair!=null?"Switch between Instrumental and With vocals above the video.":stage!=null?"Use headphones to keep the backing track out of your mic.":"Press Record to start the backing track and microphone together.");
+            if(arrangement!=null)UseParts(arrangement,currentKey);
+            else if(project==null&&!checkVideo){
+                PrepareFileModes(data,currentKey);
+                Say("Preview the song or choose A cappella or Instrumental to separate it locally.");
+            }
             if(checkVideo&&stage==null)Say("Audio loaded. No playable video was found in this file.");
             if(stage!=null)stage.Show();
         }catch(Exception ex){Alert(ex);}finally{
@@ -523,8 +602,8 @@ namespace VoiceRoom {
             busy=false;Refresh();
         }
     }
-    void Adopt(float[] data,int delayFrames=0){
-        takeDelay=delayFrames;
+    void Adopt(float[] data,int delayFrames=0,int songFrame=0){
+        takeStart=songFrame;takeDelay=delayFrames;takeShift=null;
         ForgetRecognition();
         cutIn=cutOut=-1;trimMusic=false;
         ClearSmart();
@@ -542,21 +621,31 @@ namespace VoiceRoom {
         }catch(Exception ex){Recover(ex);}finally{busy=false;Refresh();}
     }
     async void Toggle(){
+        if(!takingInEditor){await RunRecorder(false);return;}
+        if(!Recording||busy)return;
+        livePane.TakeState(true,false,"Processing your take...");
+        try{await RunRecorder(false);}
+        finally{FinishEditorTake(Have);}
+    }
+    async Task RunRecorder(bool editorStart){
         if(calibration!=null)return;
         if(separating!=null){separating.Cancel();Say("Stopping separation...");return;}
         if(busy)return;
         if(!Recording){
-            if(!MayReplace())return;
-            FinishTone.Stop();CancelUpdate();StopPlaying();
+            if(!editorStart&&!MayReplace())return;
+            FinishTone.Stop();CancelUpdate();StopPlaying();StopTrackPreview(true);
             try{
+                recordingStart=RecordCue();
                 if(HasTrack){
                     Working("Preparing track");Say("Preparing headphone playback…");
-                    if(stage!=null)await stage.Cue();
-                    play=Device.Playback(back,2,0,(float)(Slide("Monitor").Value/100));
+                    double from=recordingStart/(double)Audio.Rate;
+                    if(stage!=null)await stage.Cue(from);
+                    play=Device.Playback(back,2,from,editorStart?livePane.TakeVolume:(float)(Slide("Monitor").Value/100),visualize:recordParts!=null);
                 }
+                if(play!=null)recordingStart=(int)(play.Samples/2);
                 recordingDelay=0;
                 bool skipped=false;
-#if PREVIEW
+#if PREVIEW || PARTCHECK
                 rec=Device.Simulate();
 #else
                 rec=Device.Record(Pick("Mic").SelectedIndex-1,Preferences.Data.AutoMic);
@@ -585,7 +674,10 @@ namespace VoiceRoom {
                 if(input.Auto!=null&&input.Auto.RestoreFailed)micWarning="Check Windows mic level. The starting gain could not be restored.";
                 else if(input.Clipped)micWarning="The mic hit its limit. If you hear crackling, lower the gain and try that line again.";
                 if(input.Samples<8000)throw new Exception(input.Error??"Record for at least a second. Check the selected input if the meter stays flat.");
-                var raw=await Task.Run(()=>input.Take());Adopt(raw,recordingDelay);await Render();
+                var raw=await Task.Run(()=>input.Take());Adopt(raw,recordingDelay,recordingStart);await Render();
+                if(result!=null&&selected==2&&takeStart>result.MixFrom){
+                    position=Math.Min(seconds,(takeStart-result.MixFrom)/48000.0);ShowPosition();
+                }
                 if(result==null)return;
                 if(input.Error!=null)Say("Recording stopped early. You can still save the partial take.");
                 else if(!HasTrack&&NeedName()&&raw.Length>=Audio.Rate*3){
@@ -604,23 +696,13 @@ namespace VoiceRoom {
         Working("Mastering");Say("Checking the edges and balancing your voice…");
         var settings=Config();var progress=Get<ProgressBar>("Progress");
         float[] music=back;
-        if(HasTrack&&ReplaceSinger){
-            dirty=true;
-            if(stripped==null){
-                try{stripped=await LoadInstrumental();}
-                catch(OperationCanceledException){RecoverTake();Say("Separation stopped. The microphone take is safe. Choose Apply now to retry.");return;}
-                catch(Exception){RecoverTake();throw;}
-            }
-            music=stripped;
-            State("Mastering",lilac);Say("Mixing your microphone with the instrumental.");
-        }
         result=await Task.Run(()=>Master.Render(source,music,settings,n=>Win.Dispatcher.BeginInvoke(new Action(()=>progress.Value=n))));
         saved[1]=saved[2]=false;unsaved=true;dirty=false;
         Choose(HasTrack?2:1);
         if(result.Quiet&&settings.CutIn<0)Say("No clear vocal detected. Kept the full take. Check the input or try moving closer to the mic.");
         else{
             double removed=(source.Length-result.To+result.From)/48000.0;
-            Say((HasTrack&&ReplaceSinger?"Instrumental + your voice. ":"")+(result.Peak>=.999?"Input peaked. ":"")+(settings.Trim?removed.ToString("0.0")+" s trimmed. ":"")+"Select a version and press Ctrl + S to save it.");
+            Say((result.Peak>=.999?"Input peaked. ":"")+(settings.Trim?removed.ToString("0.0")+" s trimmed. ":"")+"Select a version and press Ctrl + S to save it.");
         }
     }
     async void Export(){
@@ -719,7 +801,7 @@ namespace VoiceRoom {
         int files=Directory.GetFileSystemEntries(root).Length;
         var song=Audio.Decode(track,true,false,42,14);
         back=song;backName="Test song";
-        Get<CheckBox>("ReplaceSinger").IsChecked=true;
+        stripped=await RemoveSinger(song);back=stripped;
         var raw=new float[14*Hz];
         for(int i=Hz*2;i<Hz*11;i++)raw[i]=(float)(.14*Math.Sin(2*Math.PI*243*i/Hz));
         Adopt(raw);
@@ -761,7 +843,7 @@ namespace VoiceRoom {
         Btn("DetectCut").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(first!=result.DetectedFrom||last!=result.DetectedTo)throw new Exception("Reset to detection");
         CloseTools();Track();
-        if(ReplaceSinger||stripped!=null||!Have)throw new Exception("Stale instrumental");
+        if(stripped!=null||!Have)throw new Exception("Stale instrumental");
         Adopt(new float[2*Hz]);if(cutIn!=-1||cutOut!=-1||trimMusic)throw new Exception("Trim leaked to another take");
         Console.WriteLine("PASS click to play, trim preview, cancel, reset, render, limits and new take");
         permitDiscard=true;
@@ -859,7 +941,7 @@ namespace VoiceRoom {
         var song=Singlight.Project.Open(path);
         Make(path);
         CheckUI.Shot(Win,"project.png");
-        await maker.TestSync();
+        if(maker.View.FindName("Sync")!=null)throw new Exception("Unexpected sync button");
         if(!maker.CanSend)throw new Exception("Handoff disabled");
         await SendToRecorder(maker.Song);
         if(!HasTrack||stage==null||guide==null||Config().Guide==null||Get<TextBox>("Artist").Text!=song.Artist||Get<TextBox>("Title").Text!=song.Title)
@@ -1003,7 +1085,7 @@ namespace VoiceRoom {
         }
         ShowPreset(restore);CancelUpdate();Choose(1);
         Console.WriteLine("Live mix and master controls kept the device running.");
-        Slide("Shift").Value=Slide("Shift").Value==-45?-30:-45;
+        takeShift=takeShift==-45?-30:-45;Change();
         if(!dirty||!Btn("Apply").IsEnabled)throw new Exception("Settings change not detected");
         await Render();busy=false;Refresh();Choose(1);
         if(MayReplace())throw new Exception("Missing discard prompt");
@@ -1078,7 +1160,7 @@ namespace VoiceRoom {
  internal static class Program {
     [STAThread] public static void Main(string[] args){
         if(args.Length==1&&args[0]=="--verify-build"){
-            try{StartupCheck.Run();File.WriteAllText("Check.log","PASS Singlight Studio 2.20.35 build checks");}
+            try{StartupCheck.Run();File.WriteAllText("Check.log","PASS Singlight Studio build checks");}
             catch(Exception ex){File.WriteAllText("Check.log",ex.ToString());Environment.ExitCode=1;}
             return;
         }
@@ -1090,11 +1172,21 @@ namespace VoiceRoom {
         try{
             if(Updates.Forward(args))return;
             System.Windows.Forms.Application.EnableVisualStyles();
-            var app=new Application();var ui=new Studio(null);
+            CrashReports.Begin(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"CrashReports"));
+            AppDomain.CurrentDomain.UnhandledException+=(o,e)=>CrashReports.Log("Unhandled exception",e.ExceptionObject as Exception,true);
+            var app=new Application();
+            app.DispatcherUnhandledException+=(o,e)=>CrashReports.Log("Unhandled UI exception",e.Exception,true);
+            var ui=new Studio(null);
+            CrashReports.Mark(Activity.CreateKaraoke);
             if(args.Length>0&&File.Exists(args[0]))ui.Make(Path.GetFullPath(args[0]));
+            else if(args.Length==0||args[0]=="--live")ui.ShowPlayerOnStart();
             app.Run(ui.Win);
         }
-        catch(Exception e){MessageBox.Show(e.Message,"Singlight Studio");}
+        catch(Exception e){
+            Environment.ExitCode=1;
+            bool saved=CrashReports.Log("Unexpected application error",e,true);
+            MessageBox.Show(e.Message+(saved?"\n\nLocal report saved. See Settings > Crash reports on the next start.":""),"Singlight Studio");
+        }finally{CrashReports.Close();}
     }
  }
 }

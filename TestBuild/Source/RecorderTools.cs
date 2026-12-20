@@ -51,44 +51,35 @@ namespace VoiceRoom {
     int playingFrom;
     float[] stripped;
     CancellationTokenSource separating;
-    bool ReplaceSinger{get{return Get<CheckBox>("ReplaceSinger").IsChecked==true;}}
+    int? takeShift,pendingShift;
     bool Cutting{get{return Get<Grid>("TrimView").Visibility==Visibility.Visible;}}
     bool Finding{get{return Get<Grid>("HumView").Visibility==Visibility.Visible;}}
     bool ToolsOpen{get{return Cutting||Finding;}}
-    void ClearBackingCache(){stripped=null;songProject=null;backingPath=null;cachedProject=false;sessionKey=0;Get<CheckBox>("ReplaceSinger").IsChecked=false;}
-    void RecoverTake(){
-        if(result==null){selected=0;position=0;Draw(source,1);}
-        else if(selected==2)Choose(1);
-        dirty=true;
-    }
-    async Task<float[]> RemoveSinger(){
+    void ClearBackingCache(){stripped=null;songProject=null;backingPath=null;sessionKey=0;}
+    async Task<float[]> RemoveSinger(float[] reference=null){
         var job=new CancellationTokenSource();separating=job;
-        var reference=back;
-        State("Separating",lilac);Say("Removing the original singer locally. Your mic stays separate.");Refresh();
+        reference=reference??back;
+        State("Separating",lilac);Say("Separating vocals and music locally.");Refresh();
         try{
             return await Task.Run(()=>Instrumental.Extract(reference,job.Token,n=>Win.Dispatcher.BeginInvoke(new Action(()=>{
                 if(separating!=job||job.IsCancellationRequested)return;
-                Get<ProgressBar>("Progress").Value=n;Say("Removing the original singer   "+n+"%   •   Your take is in memory.");
+                Get<ProgressBar>("Progress").Value=n;Say("Separating vocals and music locally   "+n+"%");
             }))));
         }finally{separating=null;job.Dispose();Refresh();}
     }
     void RefreshTools(bool idle){
         Btn("Cut").IsEnabled=idle&&Have;
-        Get<CheckBox>("ReplaceSinger").IsEnabled=idle||(Recording&&cachedProject);
         Btn("Melody").Foreground=AutoHum?mint:lilac;
         Btn("Melody").Content=AutoHum?"Auto melody on":"Find melody";
     }
     void InitTools(){
         InitHum();
-        Get<CheckBox>("ReplaceSinger").Click+=delegate{
-            if(cachedProject&&stripped==back){Say("You are already using the instrumental.");return;}
-            if(Recording&&cachedProject){
-                Say(ReplaceSinger?"Keep singing with the guide. Your mix will use the existing instrumental.":"The mix will include the guide singer.");return;
-            }
-            if(HasTrack&&Have){Change();Apply();}
-            else if(ReplaceSinger&&cachedProject)Say("Keep the singer in your headphones. The mix will use the existing instrumental.");
-            else Say(ReplaceSinger?"Use headphones. The original will play while you sing. Mix will use the instrumental.":"Mix will use the backing track as loaded.");
+        Slide("Shift").ValueChanged+=delegate{
+            if(!Cutting||adjusting)return;
+            pendingShift=(int)Slide("Shift").Value;
+            Label("ShiftText").Text=pendingShift.Value+" ms";
         };
+        Btn("AutoTiming").Click+=delegate{TimingDraft(null);};
         Btn("Cut").Click+=delegate{OpenCut();};
         Btn("CloseCut").Click+=delegate{CloseTools();};
         Btn("FullCut").Click+=delegate{SetRange(0,source.Length);};
@@ -159,8 +150,17 @@ namespace VoiceRoom {
         int cs=(int)Math.Round(frame*100.0/Hz);
         return String.Format("{0:00}:{1:00}.{2:00}",cs/6000,cs/100%60,cs%100);
     }
+    void TimingDraft(int? shift){
+        pendingShift=shift;
+        int ms=shift??(result==null?0:result.AutoShift/48);
+        adjusting=true;
+        try{Slide("Shift").Value=ms;}finally{adjusting=false;}
+        Label("ShiftText").Text=(shift.HasValue?"":"Auto   ")+ms+" ms";
+    }
     void OpenCut(){
         if(!Have||Locked||ToolsOpen)return;
+        Get<DockPanel>("Timing").Visibility=HasTrack?Visibility.Visible:Visibility.Collapsed;
+        TimingDraft(takeShift);
         ShowTools("TrimView");
         var board=Get<Canvas>("CutWave");board.Children.Clear();
         double w=board.ActualWidth,h=board.ActualHeight;
@@ -179,9 +179,8 @@ namespace VoiceRoom {
         Get<CheckBox>("CropMusic").Visibility=HasTrack?Visibility.Visible:Visibility.Collapsed;
         Get<CheckBox>("CropMusic").IsChecked=trimMusic;
         Label("CutHint").Visibility=HasTrack?Visibility.Collapsed:Visibility.Visible;
-        bool active=Get<CheckBox>("Trim").IsChecked==true;
-        SetRange(!active?0:cutIn>=0?cutIn:result!=null?result.DetectedFrom:0,
-                 !active?source.Length:cutOut>=0?cutOut:result!=null?result.DetectedTo:source.Length);
+        SetRange(cutIn>=0?cutIn:result!=null?result.DetectedFrom:0,
+                 cutOut>=0?cutOut:result!=null?result.DetectedTo:source.Length);
     }
     void SetRange(int a,int b){
         StopToolPlayer();
@@ -198,7 +197,7 @@ namespace VoiceRoom {
     }
     void CommitEdges(){
         cutIn=first;cutOut=last;trimMusic=HasTrack&&Get<CheckBox>("CropMusic").IsChecked==true;
-        Get<CheckBox>("Trim").IsChecked=true;dirty=true;CloseTools();
+        takeShift=HasTrack?pendingShift:null;dirty=true;CloseTools();
     }
  }
 }

@@ -174,6 +174,7 @@ namespace VoiceRoom {
     }
     void Redock(){if(floating!=null)floating.Close();}
     public bool Previewing{get{return audition!=null;}}
+    internal double PreviewTime{get{return audition==null?position:audition.Seconds;}}
     public bool Visible{get{return floating!=null||dock.Visibility==Visibility.Visible;}}
     public static bool Candidate(string file){
         return !new List<string>{".mp3",".wav",".flac",".aac",".wma",".m4a",".opus",".aif",".aiff"}.Contains(Path.GetExtension(file).ToLowerInvariant());
@@ -267,16 +268,16 @@ namespace VoiceRoom {
     }
     void CloseFrames(){if(frames!=null){frames.Dispose();frames=null;}}
     void ResetFrames(int index){CloseFrames();origin=index;frames=new Frames(movie,index);}
-    public async Task Cue(){
+    public async Task Cue(double seconds=0){
         StopPreview();
         Show();
-        ShowFrame(0);
+        ShowFrame(seconds);
         var f=frames;
         if(f==null)return;
         await Task.WhenAny(f.Opened,Task.Delay(4000));
         if(frames==f&&Visible){
             if(!f.Opened.IsCompleted||!f.Opened.Result)throw new InvalidOperationException("Cannot start this video. Check that the original file is still available, or remove the track.");
-            ShowFrame(0);
+            ShowFrame(seconds);
         }
     }
     static string Stamp(double sec){return string.Format("{0:00}:{1:00}",(int)(sec/60),(int)sec%60);}

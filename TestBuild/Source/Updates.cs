@@ -127,7 +127,7 @@ namespace VoiceRoom {
     }
     internal static void Attach(Window win,Button button){
         var menu=new ContextMenu{PlacementTarget=button,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
-        var status=new MenuItem{Header="Singlight Studio "+Current.ToString(2),IsEnabled=false};
+        var status=new MenuItem{Header="Singlight Studio "+Current.ToString(3),IsEnabled=false};
         var manual=new MenuItem{Header="Check for updates"};
         var auto=new MenuItem{Header="Automatically download updates",IsCheckable=true,IsChecked=!File.Exists(Off)};
         menu.Items.Add(status);menu.Items.Add(manual);menu.Items.Add(auto);
@@ -136,7 +136,7 @@ namespace VoiceRoom {
             try{Directory.CreateDirectory(Root);if(auto.IsChecked)File.Delete(Off);else File.WriteAllText(Off,"manual");}
             catch{auto.IsChecked=!File.Exists(Off);status.Header="Could not save this setting";}
         };
-        Action<string> show=msg=>{status.Header="Version "+Current.ToString(2)+"   |   "+msg;button.ToolTip=status.Header;};
+        Action<string> show=msg=>{status.Header="Version "+Current.ToString(3)+"   |   "+msg;button.ToolTip=status.Header;};
         Action run=async delegate{
             if(!manual.IsEnabled)return;
             manual.IsEnabled=false;show("Checking...");

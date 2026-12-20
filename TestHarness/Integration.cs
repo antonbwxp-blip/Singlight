@@ -13,7 +13,7 @@ namespace VoiceRoom {
     internal async Task ExerciseSession(Project p,Project other){
         File.Copy(Path.Combine(Environment.CurrentDirectory,"Fixtures","input.mp3"),"check.mp3",true);
         pages.SelectedIndex=0;
-        var sound=(CheckBox)maker.View.FindName("ReadySound");
+        var sound=(CheckBox)Win.FindName("ReadySound");
         foreach(bool enabled in new[]{false,true}){
             sound.IsChecked=enabled;
             sound.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -31,7 +31,7 @@ namespace VoiceRoom {
         maker.Open(pending.PathFor("Song.singlight"));
         var preview=(CheckBox)maker.View.FindName("Review");
         var go=(Button)maker.View.FindName("Go");
-        if(preview.Visibility!=Visibility.Visible||!preview.IsEnabled||!go.IsEnabled||
+        if(preview!=null||!go.IsEnabled||
             !Object.Equals(go.Content,"Retry lyrics"))throw new Exception("No review before retry");
         var watch=(Button)maker.View.FindName("Watch");
         if(!watch.IsEnabled||!Object.Equals(watch.Content,"Review draft")||
@@ -107,7 +107,7 @@ namespace VoiceRoom {
             throw new Exception("Whole project delete");
         Console.WriteLine("PASS permanent project deletion, both videos, shared files, active session, changed folder and locked-file rollback");
         if(!Object.Equals(watch.Content,"Preview song"))throw new Exception("Preview did not reset");
-        if(preview.Visibility!=Visibility.Collapsed)throw new Exception("Unexpected preview option");
+        if(preview!=null)throw new Exception("Unexpected preview option");
         Console.WriteLine("PASS reopen pending project, retry button and preview option");
         if(quality.SelectedIndex!=0||!Preferences.Load().EnhancedRemoval)throw new Exception("Project replaced preference");
         await maker.TestInputHandoff(p);
@@ -120,7 +120,7 @@ namespace VoiceRoom {
         Console.WriteLine("PASS hidden import, loading bar, cancel, MP3 handoff, saved Enhanced and Standard");
         await TestBrowser();
         await SendToRecorder(p,true);
-        if(!OnRecord||!HasTrack||!cachedProject||stripped!=back||Pick("BackingMode").SelectedIndex!=0||
+        if(!OnRecord||!HasTrack||songProject!=p||Pick("BackingMode").SelectedIndex!=0||
             Recording||stage==null||!stage.Visible||sessionKey!=3)throw new Exception("Automatic Record transfer");
         if(Pick("BackingKey").Text!="C minor  (+3)")throw new Exception("Wrong label after rendering: "+Pick("BackingKey").Text);
         var music=back;
@@ -128,19 +128,19 @@ namespace VoiceRoom {
         Console.WriteLine("PASS fixed original and adjustable singing key");
         Pick("BackingMode").SelectedIndex=1;
         for(int j=0;j<600&&Locked;j++)await Task.Delay(50);
-        if(Locked||!cachedProject||back==music||Pick("BackingMode").SelectedIndex!=1||sessionKey!=3)throw new Exception("Vocal version switch");
-        Get<CheckBox>("ReplaceSinger").IsChecked=true;
-        var savedMusic=await LoadInstrumental();
-        if(savedMusic==back||savedMusic.Length!=back.Length||!music.Take(400000).SequenceEqual(savedMusic.Take(400000)))throw new Exception("Backing reuse");
+        if(Locked||songProject!=p||back==music||Pick("BackingMode").SelectedIndex!=1||sessionKey!=3)throw new Exception("Vocal version switch");
+        Pick("BackingMode").SelectedIndex=0;
+        for(int j=0;j<600&&Locked;j++)await Task.Delay(50);
+        if(Locked||!music.Take(400000).SequenceEqual(back.Take(400000)))throw new Exception("Restore instrumental");
         Console.WriteLine("PASS Record handoff, idle microphone, both versions, existing instrumental reuse");
         Pick("BackingKey").SelectedIndex=6;
         for(int j=0;j<600&&Locked;j++)await Task.Delay(50);
-        if(Pick("BackingKey").Text!="A minor  (0)"||Locked||sessionKey!=0||!ReplaceSinger||stripped!=null||!cachedProject||songProject!=p)
+        if(Pick("BackingKey").Text!="A minor  (0)"||Locked||sessionKey!=0||Pick("BackingMode").SelectedIndex!=0||songProject!=p)
             throw new Exception("Re-key the guide without stale backing");
-        Console.WriteLine("PASS recording key change with the voice version selected");
+        Console.WriteLine("PASS recording key change with instrumental selected");
         var sample=Enumerable.Range(0,Audio.Rate*5).Select(n=>(float)(.19*Math.Sin(n*Math.PI*2*233/Audio.Rate))).ToArray();
         Adopt(sample);await Render();busy=false;Refresh();
-        if(!NeedsSave||source!=sample||result.Mix==null||!ReplaceSinger)throw new Exception("Monitor and mix");
+        if(!NeedsSave||source!=sample||result.Mix==null||back==null)throw new Exception("Monitor and mix");
         var mix=result.Mix;
         string outDir=Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory,"TakeExport")).FullName;
         foreach(int version in new[]{2,1,0}){

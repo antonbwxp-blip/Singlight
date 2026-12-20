@@ -136,7 +136,7 @@ namespace VoiceRoom {
         Btn("UseAdvice").Click+=delegate{
             if(!Btn("UseAdvice").IsEnabled||result==null)return;
             var next=CapturePreset();
-            string edits=MixAdvice.Correct(next,result.Study,result.GuideNudge,HasTrack,result.Peak>=.9999);
+            string edits=MixAdvice.Correct(next,result.Study,0,HasTrack,result.Peak>=.9999);
             if(edits!="")CommitSmart(next,"Director · "+edits+".");
         };
         Btn("UndoSmart").Click+=delegate{
@@ -159,10 +159,10 @@ namespace VoiceRoom {
         var apply=Btn("UseAdvice");var note=Label("AdviceNote");
         bool available=result!=null&&result.Study!=null&&result.ReferenceGuide==guide;
         var proposed=available?CapturePreset():null;
-        string advice=available?MixAdvice.Correct(proposed,result.Study,result.GuideNudge,HasTrack,result.Peak>=.9999):"";
+        string advice=available?MixAdvice.Correct(proposed,result.Study,0,HasTrack,result.Peak>=.9999):"";
         bool applied=advice!=""&&proposed.Tune==(int)Slide("Tune").Value&&proposed.Mode==Pick("PitchMode").SelectedIndex&&
             proposed.Fx.Fix==fx.Fix&&proposed.Fx.Rebuild==fx.Rebuild&&proposed.Fx.Level==fx.Level&&
-            proposed.Fx.Comp==fx.Comp&&proposed.Fx.Declip==fx.Declip&&proposed.Delay==(int)Slide("Shift").Value;
+            proposed.Fx.Comp==fx.Comp&&proposed.Fx.Declip==fx.Declip&&proposed.Delay==0;
         apply.Visibility=advice.Length>0&&!applied?Visibility.Visible:Visibility.Collapsed;
         apply.IsEnabled=idle&&!analyzing&&!dirty&&available&&advice.Length>0&&!applied;
         note.Text=!available?"":applied?"These corrections are set. Switch between Original and Mastered to hear the difference.":!active?"Turn on Vocal filters and the groups you want to use.":advice!=""?"I can "+advice+".":
@@ -177,7 +177,7 @@ namespace VoiceRoom {
         ShowPreset(next);
         beforeSmart=old;Label("SmartSummary").Text=summary;
         Get<DockPanel>("SmartResult").Visibility=Visibility.Visible;
-        if(Have&&(result==null||HasTrack&&ReplaceSinger&&stripped==null))Apply();
+        if(Have&&result==null)Apply();
         else{
             if(Have&&selected==0&&result!=null)CompareVersion(HasTrack&&result.Mix!=null?2:1);
             Say("Settings updated. Use Undo to go back or Save preset to keep a copy.");
@@ -187,23 +187,23 @@ namespace VoiceRoom {
         if(!Btn("SmartAI").IsEnabled||Locked||analyzing)return;
         analyzing=true;Refresh();
         var next=CapturePreset();int version=smartRevision;
-        var raw=source;var music=ReplaceSinger&&stripped!=null?stripped:back;var melody=guide;
-        int guideStart=HasTrack?-takeDelay:0;
+        var raw=source;var music=back;var melody=guide;
+        int guideStart=HasTrack?takeStart-takeDelay:0;
         var baseline=result!=null&&result.ReferenceGuide==guide?result:null;
         try{
             var summary=await Task.Run(()=>{
                 var song=SongSound.Measure(music);
-                TakeAnalysis analysis=null;Performance study=null;int nudge=0;bool clipped=false;
+                TakeAnalysis analysis=null;Performance study=null;bool clipped=false;
                 if(raw!=null){
                     analysis=new TakeAnalysis();
                     Smart.Inspect(raw,0,raw.Length,new Effects(),0,analysis);
                     if(analysis.Measured){
                         study=baseline!=null?baseline.Study:Performance.Listen(raw,melody,guideStart);
-                        if(melody!=null&&music!=null&&study!=null&&study.SteadyOffset)nudge=Master.GuideShift(raw,melody,guideStart);
+
                         clipped=baseline!=null?baseline.Peak>=.9999:raw.Any(x=>Math.Abs(x)>=.9999);
                     }
                 }
-                return MixAdvice.Fit(next,song,analysis,study,nudge,clipped);
+                return MixAdvice.Fit(next,song,analysis,study,0,clipped);
             });
             if(Locked||ToolsOpen||version!=smartRevision||source!=raw||guide!=melody||!OnRecord)return;
             if(summary==null){Say("I couldn’t hear enough music or singing. Add a track or record a few clear lines.");return;}

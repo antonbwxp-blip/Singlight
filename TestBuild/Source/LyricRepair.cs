@@ -137,7 +137,9 @@ namespace Singlight {
             while((n=reader.Read(buf,0,buf.Length))>0){
                 sb.Append(buf,0,n);if(sb.Length>6000000)throw new InvalidDataException();
             }
-            var rows=ProfileRows(sheet,CleanSheet(Description(sb.ToString())));
+            string description=Description(sb.ToString());
+            VoiceRoom.SingerCredits.Capture(sheet.artist,sheet.title,description);
+            var rows=ProfileRows(sheet,CleanSheet(description));
             if(!Fits(sheet,rows))throw new InvalidDataException();
             return String.Join("\n",rows);
         }

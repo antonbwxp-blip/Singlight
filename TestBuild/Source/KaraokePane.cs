@@ -23,25 +23,28 @@ namespace VoiceRoom {
  internal sealed partial class KaraokePane:IDisposable,Forms.IWin32Window {
     [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
     internal Action CompletedSound;
+    internal Action<string> LiveOpen;
+    internal bool OnlineParts{get{return onlineLyrics&&detectDuets;}}
     Task<int> keyScan;
+    static readonly int[] videoMasks={0,1,2,4,7,3,5,6};
+    int VideoMask{get{int i=Choice("VideoVersions").SelectedIndex;return i<0?0:videoMasks[i];}}
+    bool CreatingLive{get{return Yes("CreateLive");}}
+    bool OutputChange{get{return Song!=null&&(VideoMask!=Song.Versions||CreatingLive!=Song.LiveAudio);}}
+    bool configuring;
     void ShowVersions(Project p){
-        var data=Preferences.Data;
-        int versions=p!=null?p.Versions:data.VideoVersions;
-        // Previous releases stored 0 for both, 1 for backing and 2 for full.
-        if(versions<1||versions>7)versions=data.ExportMode==1?1:data.ExportMode==2?2:3;
-        Get<CheckBox>("MakeBacking").IsChecked=(versions&1)!=0;
-        Get<CheckBox>("MakeFull").IsChecked=(versions&2)!=0;
-        Get<CheckBox>("MakeSolo").IsChecked=(versions&4)!=0;
+        configuring=true;
+        try{
+            Choice("VideoVersions").SelectedIndex=p==null?0:Math.Max(0,Array.IndexOf(videoMasks,p.Versions));
+            Get<CheckBox>("CreateLive").IsChecked=p==null||p.LiveAudio;
+        }finally{configuring=false;}
     }
-    void ChooseVersions(object sender,RoutedEventArgs args){
-        if(Song!=null)return;
-        int versions=(Yes("MakeBacking")?1:0)|(Yes("MakeFull")?2:0)|(Yes("MakeSolo")?4:0);
-        if(versions==0){
-            ((CheckBox)sender).IsChecked=true;Say("Select at least one video to export.");return;
-        }
-        Preferences.Data.VideoVersions=versions;
-        if(!Preferences.Save())Say("Export choices changed for this session only.");
-        else Say(Yes("MakeSolo")?"A cappella includes a vocal MP3. You may still hear some instruments.":"Your video choices will be remembered.");
+    void OutputChanged(){
+        if(configuring)return;
+        State();
+        if(VideoMask==0&&!CreatingLive)Say("Choose a video or check Create live lyrics.");
+        else if(OutputChange)Say("New outputs will be saved in a separate project. Your existing files will stay unchanged.");
+        else if(VideoMask==0)Say(Song==null?"Live lyrics with three audio tracks. No videos will be rendered.":"Open this song in Live lyrics.");
+        else Say(CreatingLive?"Create live lyrics and the selected videos.":"Export the selected videos without a live arrangement.");
     }
     readonly Window owner;
     readonly Func<Project,bool,Task> send;
@@ -225,9 +228,9 @@ namespace VoiceRoom {
     ImportedDownload download;
     void ShowCleanup(){
         var option=Get<CheckBox>("DeleteMP3");
-        Show("DeleteMP3",download!=null&&active==null&&(Song==null||ImportedDownload.Original(Song)!=null));
+        Show("DeleteMP3",download!=null&&active==null&&VideoMask!=0&&!OutputChange&&(Song==null||ImportedDownload.Original(Song)!=null));
         if(download!=null)option.ToolTip="Permanently remove this Singlight download after all videos are saved and an identical copy is verified in the project.\n"+download.FileName;
-        option.IsEnabled=!Busy&&!syncing;
+        option.IsEnabled=!Busy;
     }
     void ReleaseInput(Project completed){
         // Leave the completed project ready for editing and the Record tab.
@@ -258,6 +261,7 @@ namespace VoiceRoom {
     Button Btn(string n){return Get<Button>(n);}
     TextBlock Label(string n){return Get<TextBlock>(n);}
     ComboBox Choice(string n){return Get<ComboBox>(n);}
+    bool onlineLyrics=true,detectDuets=true;
     bool Yes(string n){return Get<CheckBox>(n).IsChecked==true;}
     void Show(string n,bool show){Get<FrameworkElement>(n).Visibility=show?Visibility.Visible:Visibility.Collapsed;}
     void Options(string n,string values){
@@ -275,7 +279,7 @@ namespace VoiceRoom {
         destination=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"Singlight");
         if(Directory.Exists(Preferences.Data.Destination))destination=Preferences.Data.Destination;
         Options("Language","English|Detect language|Hebrew|Spanish|French|German|Italian|Portuguese|Russian|Arabic|Japanese|Korean|Chinese|Hindi|Ukrainian|Dutch|Polish|Turkish");
-        var readySound=Get<CheckBox>("ReadySound");
+        var readySound=(CheckBox)window.FindName("ReadySound");
         readySound.IsChecked=!Preferences.Data.MuteCompletion;
         readySound.Click+=delegate{
             Preferences.Data.MuteCompletion=readySound.IsChecked!=true;
@@ -290,21 +294,23 @@ namespace VoiceRoom {
             Preferences.Data.EnhancedRemoval=quality==1;
             if(!Preferences.Save())Say("Could not save vocal removal preferences for next time.");
         };
-        Get<CheckBox>("Review").Click+=delegate{State();};
+
         Get<CheckBox>("DeleteMP3").Click+=delegate{
             if(Busy||download==null)return;
             if(Yes("DeleteMP3"))ImportedDownload.Remember(Song,download);
             else PendingInput.ForgetFile(download.FileName);
         };
+        Options("VideoVersions","None|Instrumental|With vocals|A cappella|All three|Instrumental + with vocals|Instrumental + a cappella|With vocals + a cappella");
         ShowVersions(null);
-        foreach(string box in new[]{"MakeBacking","MakeFull","MakeSolo"})Get<CheckBox>(box).Click+=ChooseVersions;
+        Choice("VideoVersions").SelectionChanged+=delegate{OutputChanged();};
+        Get<CheckBox>("CreateLive").Click+=delegate{OutputChanged();};
         Options("Resolution","Full HD 1080p|HD 720p");InitVideoColors();
         Bind("Choose",()=>Open(Choose("MP3 audio|*.mp3")));
         Bind("Preview",()=>Play(path));
         Bind("Lrc",()=>{lrc=lrc==null?Choose("Timed lyrics|*.lrc"):null;State();});
         Bind("Watch",()=>{
             if(Song!=null&&Song.Pending){
-                if(Song.TranscriptPreview&&Yes("Web")&&recovery==null)Recover(Song);
+                if(Song.TranscriptPreview&&onlineLyrics&&recovery==null)Recover(Song);
                 else Edit(true);
             }else PreviewSong();
         });
@@ -355,7 +361,7 @@ namespace VoiceRoom {
             if(outside!=null&&++ticks%3==0&&View.IsVisible&&owner.IsActive)CheckExternal();
             Detect();
         };
-        WireSync();timer.Start();State();
+        timer.Start();State();
     }
     void Say(string text){Label("Status").ToolTip=Label("Status").Text=text;}
     public void RecordLater(){
@@ -365,7 +371,7 @@ namespace VoiceRoom {
     void UpdateLink(){
         Show("Placeholder",address.Text.Length==0);
         bool ok=TrackLink.Parse(address.Text)!=null;
-        Btn("Fetch").IsEnabled=!syncing&&!Busy&&(active!=null||ok);
+        Btn("Fetch").IsEnabled=!Busy&&(active!=null||ok);
         Btn("Fetch").Content=active!=null?"Cancel":"Get MP3";
         if(active==null)LinkNote(address.Text.Length!=0&&!ok?"Use a single Spotify track or YouTube video. Playlists and other links are ignored.":note);
     }
@@ -377,7 +383,7 @@ namespace VoiceRoom {
             Detect();
         }));
     }
-    bool MayDetect{get{return !syncing&&auto.IsChecked==true&&rendered&&!disposed&&!dialog&&owner.IsActive&&owner.WindowState!=WindowState.Minimized&&View.IsVisible&&View.IsEnabled&&!Busy&&active==null&&!playing;}}
+    bool MayDetect{get{return auto.IsChecked==true&&rendered&&!disposed&&!dialog&&owner.IsActive&&owner.WindowState!=WindowState.Minimized&&View.IsVisible&&View.IsEnabled&&!Busy&&active==null&&!playing;}}
     void ReadOnce(uint n,Func<string> read,Func<uint> current){
         if(sequence==n)return;
         try{
@@ -386,6 +392,7 @@ namespace VoiceRoom {
             sequence=n;
             if(link!=null)Begin(link,false);
         }catch(ExternalException){} // Some clipboard owners briefly lock text while writing.
+        catch(UnauthorizedAccessException){sequence=n;} // The clipboard is optional, including on restricted desktops.
         catch(System.Runtime.InteropServices.InvalidComObjectException){sequence=n;}
         catch(ArgumentException){sequence=n;}
     }
@@ -416,7 +423,7 @@ namespace VoiceRoom {
         bar.Visibility=running?Visibility.Visible:Visibility.Collapsed;
     }
     void Begin(TrackLink t,bool manual){
-        if(syncing||Busy||active!=null||disposed||!history.Accept(t,manual))return;
+        if(Busy||active!=null||disposed||!history.Accept(t,manual))return;
         CancelRecovery();Stop();active=t;address.Text=t.Source;
         State();
         waiting.Restart();Show("HelpImport",false);Show("EnableDirect",false);
@@ -532,14 +539,14 @@ namespace VoiceRoom {
                     if(download!=null)ImportedDownload.Remember(null,download);
                 }
                 ShowCleanup();
-                Say("MP3 ready. Preview the recording to check the version before making your video.");
+        Say(VideoMask==0?"MP3 ready. Choose live lyrics or a video to export.":"MP3 ready. Preview the recording to check the version before making your video.");
             }
         }
         else Say("Import cancelled. Your previous song and settings are unchanged.");
     }
     void Progress(int percent,string text){Get<ProgressBar>("Progress").Value=percent;Say(text);}
     void Warn(string text){Say(text);if(View.IsVisible)MessageBox.Show(owner,text,"Singlight Studio",MessageBoxButton.OK,MessageBoxImage.Information);}
-    public void Stop(){CloseColorPreview();if(syncing)EndCue();if(playing)Player.Stop();playing=false;Btn("Preview").Content="Preview";Btn("Listen").Content=Song!=null&&Song.ACappella?"A cappella":Song!=null&&Song.KeepVocals?"Full mix":"Backing MP3";}
+    public void Stop(){CloseColorPreview();if(playing)Player.Stop();playing=false;Btn("Preview").Content="Preview";Btn("Listen").Content=Song!=null&&Song.ACappella?"A cappella":Song!=null&&Song.KeepVocals?"Full mix":"Backing MP3";}
     string playingPath;
     void Play(string file){
         if(playing&&playingPath==file){Stop();return;}
@@ -684,35 +691,43 @@ namespace VoiceRoom {
     }
     void State(){
         bool has=Song!=null,web=active!=null,idle=!web&&!Busy;
-        if(Busy||web||syncing)CloseColorPreview();
-        Show("SyncPanel",syncing);Show("Options",!web&&!syncing&&!showingColors);Show("Sync",has&&Song.Lines.Count>0);Show("WebPane",web);Show("MakerFooter",!web);
-        openProject.IsEnabled=address.IsEnabled=Btn("Paste").IsEnabled=idle&&!syncing;
+        if(Busy||web)CloseColorPreview();
+        Show("Options",!web&&!showingColors);Show("WebPane",web);Show("MakerFooter",!web);
+        openProject.IsEnabled=address.IsEnabled=Btn("Paste").IsEnabled=idle;
         Get<Viewbox>("Options").IsEnabled=!Busy;
         Btn("Change").IsEnabled=idle&&!has;
         Btn("Preview").IsEnabled=path!=null&&idle;
         Btn("Choose").Content=has?"Change song":"Choose MP3";
         bool guided=has&&Song.Pending&&Song.TimingPreview!=null;
         bool transcript=guided&&Song.TranscriptPreview;
-        Btn("Go").Content=Busy?"Cancel conversion":syncing?"Apply & render":recovery!=null?"Cancel lookup":guided?(Yes("Review")?"Preview song":"Render Video"):has&&Song.Pending?(Yes("Web")?"Retry lyrics":"Edit lyrics"):has?"Render Video":"Make karaoke video";
-        Btn("Go").IsEnabled=!web&&path!=null;
-        Get<FrameworkElement>("VideoVersions").IsEnabled=!has;
-        if(has)ShowVersions(Song);
+        bool video=VideoMask!=0,live=CreatingLive;
+        bool opening=has&&!Song.Pending&&!video&&live&&!OutputChange;
+        Btn("Go").Content=Busy?"Cancel conversion":recovery!=null?"Cancel lookup":
+            !live&&!video?"Select an output":opening?"Open live lyrics":
+            has&&Song.Pending&&!guided?(onlineLyrics?"Retry lyrics":"Edit lyrics"):
+            !video?"Create live lyrics":live?"Create lyrics + video":has?"Render video":"Make karaoke video";
+        Btn("Go").IsEnabled=!web&&path!=null&&(Busy||recovery!=null||live||video);
+        var settings=Get<Grid>("VideoSettings");
+        settings.IsEnabled=video;settings.Opacity=video?1:.42;
+
+
+        Choice("VideoVersions").IsEnabled=Get<CheckBox>("CreateLive").IsEnabled=recovery==null;
         Choice("Quality").IsEnabled=!has;Choice("Language").IsEnabled=!has&&lrc==null;
-        Get<CheckBox>("Web").IsEnabled=lrc==null;
-        foreach(var item in new[]{"Web","Duet","Lrc"})Show(item,!has);
-        Show("Review",!has||Song.Pending);
+        Get<Grid>("SetupCard").Height=has?451:370;
+        Show("Lrc",!has);Show("LyricTitle",has||lrc!=null);
+        Btn("Lrc").HorizontalAlignment=lrc==null?HorizontalAlignment.Stretch:HorizontalAlignment.Right;
         Show("Summary",has);ShowCleanup();
-        foreach(var item in new[]{"Edit","Watch","Listen","OpenFolder"}){Show(item,has&&!web&&!syncing);Btn(item).IsEnabled=idle;}
+        foreach(var item in new[]{"Edit","Watch","Listen","OpenFolder"}){Show(item,has&&!web);Btn(item).IsEnabled=idle;}
         bool held=has&&Song.Pending,canReview=held&&Song.Draft.Exists(Singlight.Editor.Reviewable);
-        Btn("Watch").Content=transcript&&Yes("Web")&&recovery==null?"Check online":canReview?"Review draft":"Preview song";
+        Btn("Watch").Content=transcript&&onlineLyrics&&recovery==null?"Check online":canReview?"Review draft":"Preview song";
         Btn("Watch").IsEnabled=idle&&has&&(!held||canReview);
-        bool movie=has&&!Song.Pending&&Song.HasVideos&&!stale;
+        bool movie=has&&video&&!OutputChange&&!Song.Pending&&Song.HasVideos&&!stale;
         Btn("Go").Background=Studio.BrushFor(movie?"Tray":"Accent");
         Btn("Go").Foreground=Studio.BrushFor(movie?"Text":"OnAccent");
-        Show("Send",movie&&!web&&!syncing);Btn("Send").IsEnabled=idle&&movie&&Song.Duration<=1197;
+        Show("Send",movie&&!web);Btn("Send").IsEnabled=idle&&movie&&Song.Duration<=1197;
         Label("Destination").ToolTip=Label("Destination").Text=web?Singlight.Downloads.Imports():has?Song.Folder:destination;
         Label("LyricTitle").Foreground=Studio.BrushFor(held&&!Busy?"Danger":"Text");
-        Label("LyricTitle").Text=held?(Busy||recovery!=null?"Checking lyrics...":transcript?(Song.PartialTranscript?"Partial draft available.":"Detected words ready."):guided?"Estimated timing ready.":"No video created. Lyrics unconfirmed."):has?Song.Lines.Count+" timed lines":lrc==null?"Automatic lyrics":Path.GetFileName(lrc);
+        Label("LyricTitle").Text=held?(Busy||recovery!=null?"Checking lyrics...":transcript?(Song.PartialTranscript?"Partial draft available.":"Detected words ready."):guided?"Estimated timing ready.":"No video created. Lyrics unconfirmed."):has?Song.Lines.Count+" timed lines":lrc==null?"":Path.GetFileName(lrc);
         Btn("Lrc").Content=lrc==null?"Use LRC":"Clear LRC";
         if(has){
             Choice("Quality").SelectedIndex=Song.VocalMode==1?1:0;
@@ -747,11 +762,12 @@ namespace VoiceRoom {
             if(d.ShowDialog(this)==Forms.DialogResult.OK){destination=d.SelectedPath;Preferences.Data.Destination=destination;Preferences.Save();State();}
     }
     public void Open(string file){
-        if(file==null||Busy||syncing||active!=null)return;
+        if(file==null||Busy||active!=null)return;
         try{
             string full=Path.GetFullPath(file);var info=new FileInfo(full);
             bool project=info.Extension.Equals(".singlight",StringComparison.OrdinalIgnoreCase);
             if(!info.Exists||(!project&&!info.Extension.Equals(".mp3",StringComparison.OrdinalIgnoreCase)))throw new IOException("Choose an MP3 file or Song.singlight.");
+            bool previousProject=Song!=null;
             var song=project?Project.Open(full):null;
             Singlight.Lyrics.ReviewLegacy(song);
             CancelRecovery();Stop();videoSheet=null;download=null;Song=song;lrc=null;reviewPending=false;stale=false;
@@ -759,22 +775,23 @@ namespace VoiceRoom {
             download=project?ImportedDownload.Restore(song):ImportedDownload.ForSelection(full);
             Get<CheckBox>("DeleteMP3").IsChecked=download!=null;
             if(project){
+                ShowVersions(Song);
                 path=Song.PathFor("Instrumental.mp3");
                 if(Song.KeepVocals)Song.Original=path;else if((Song.Dual||Song.StoredOriginal)&&File.Exists(Song.Original))path=Song.Original;
                 stale=!Song.HasVideos||info.LastWriteTimeUtc>File.GetLastWriteTimeUtc(Song.PathFor("Karaoke.mp4"));
                 Choice("Resolution").SelectedIndex=Song.Height==720?1:0;
                 RestorePalette(Song.Theme);
                 Singlight.Identify.Remember(Song);Cover(Song.PathFor("Cover.png"));
-                Progress(0,Song.Pending?"Retry lyrics or use Edit lyrics to import an LRC.":"Project open. You can edit lyrics and render the video again.");
+                Progress(0,Song.Pending?"Retry lyrics or use Edit lyrics to import an LRC.":Song.NoVideo?"Live lyrics ready. Choose a video to export one too.":"Project open. You can edit lyrics and render the video again.");
             }else{
                 RestorePalette(Preferences.Data.VideoColors);
-                ShowVersions(null);
+                if(previousProject)ShowVersions(null);
                 Choice("Quality").SelectedIndex=Preferences.Data.EnhancedRemoval?1:0;
                 path=full;Cover(null);
                 Label("SongTitle").Text=Path.GetFileNameWithoutExtension(path);
                 Label("Details").Text="MP3   ·   "+(info.Length/1048576.0).ToString("0.0")+" MB";
                 Label("Source").Text="MP3";
-                Progress(0,"Preview the recording before making your video.");
+                Progress(0,VideoMask==0?(CreatingLive?"Create live lyrics with three audio tracks, or select a video to export.":"Choose a video or check Create live lyrics."):"Preview the recording before making your video.");
             }
             int detected=song==null?-1:MusicalKey.Valid(song.DetectedKey);
             string keySource=path;
@@ -782,8 +799,8 @@ namespace VoiceRoom {
             if(song!=null&&song.Pending){
                 bool available=Singlight.Lyrics.OfferTranscript(song);
                 if(available)Progress(0,"Draft ready. Preview the words or open Edit lyrics.");
-                else if(!Yes("Web"))Progress(0,"Online lookup is off. Edit the lyrics or import an LRC.");
-                if(Yes("Web")&&!String.IsNullOrWhiteSpace(song.Title)&&(available||song.Duration>=15)&&
+                else if(!onlineLyrics)Progress(0,"Online lookup is off. Edit the lyrics or import an LRC.");
+                if(onlineLyrics&&!String.IsNullOrWhiteSpace(song.Title)&&(available||song.Duration>=15)&&
                    !song.Draft.Exists(l=>l!=null&&(l.Check=="Edited"||l.Check=="Restored")))Recover(song);
             }
             State();
@@ -796,7 +813,7 @@ namespace VoiceRoom {
         if(old!=null)old.Cancel();
     }
     async void Recover(Project original){
-        if(disposed||Busy||original!=Song||!original.Pending||recovery!=null||!Yes("Web"))return;
+        if(disposed||Busy||original!=Song||!original.Pending||recovery!=null||!onlineLyrics)return;
         var source=recovery=new CancellationTokenSource();
         var token=source.Token;
         var draft=original.Draft;
@@ -838,7 +855,7 @@ namespace VoiceRoom {
         var ctx=SynchronizationContext.Current;dialog=true;
         bool guided=Song.Pending&&Song.TimingPreview!=null;
         try{
-            using(var d=new Singlight.SongPreview(Song,guided?Song.TimingPreview:Song.Lines,true)){
+            using(var d=new Singlight.SongPreview(Song,guided?Song.TimingPreview:Song.Lines,VideoMask!=0)){
                 if(guided)d.Text=Song.TranscriptPreview?"Detected lyrics   /   Check the words before rendering":"Estimated studio timing   /   Check this version before rendering";
                 render=d.ShowDialog(this)==Forms.DialogResult.OK;
             }
@@ -857,7 +874,7 @@ namespace VoiceRoom {
         try{
             using(var d=new Singlight.Editor(Song,draft)){
                 if(d.ShowDialog(this)==Forms.DialogResult.OK){
-                    stale=true;Progress(0,"Lyrics saved. Choose Render video to apply your changes.");State();
+                    stale=true;Progress(0,VideoMask==0?"Lyrics saved. Open Live lyrics to sing.":"Lyrics saved. Choose Render video to apply your changes.");State();
                 }
             }
         }catch(Exception ex){Warn(ex.Message);}
@@ -871,22 +888,26 @@ namespace VoiceRoom {
     async void StartRendering(bool acceptPreview){
         if(Busy){Cancel(false);return;}
         if(path==null||active!=null)return;
+        int videos=VideoMask;bool live=CreatingLive,liveOnly=videos==0;
+        if(liveOnly&&!live&&recovery==null){OutputChanged();return;}
+        if(liveOnly&&Song!=null&&!Song.Pending&&!OutputChange&&Song.Lines.Count>0){
+            Stop();if(LiveOpen!=null)LiveOpen(Song.PathFor("Song.singlight"));return;
+        }
+        bool repackage=OutputChange;
         bool readyDraft=!acceptPreview&&Song!=null&&Song.Pending&&Song.TimingPreview!=null;
-        if(readyDraft&&Yes("Review")){PreviewSong();return;}
         if(recovery!=null){CancelRecovery();Progress(0,"Lookup stopped. Your draft is unchanged.");State();return;}
-        if(!acceptPreview&&!readyDraft&&Song!=null&&Song.Pending&&!Yes("Web")){Edit(true);return;}
+        if(!acceptPreview&&!readyDraft&&Song!=null&&Song.Pending&&!onlineLyrics){Edit(true);return;}
         try{
             if(!Singlight.Setup.Ready())return;
             if(Song!=null){
                 string movie=Song.PathFor("Karaoke.mp4");
-                if((File.Exists(movie)||(Song.Dual&&File.Exists(Song.PathFor("WithVocals.mp4")))||(Song.ACappella&&File.Exists(Song.PathFor("ACappella.mp4"))))&&MessageBox.Show(owner,Song.Multiple?"Replace the existing videos for this project?":"Replace "+Path.GetFileName(movie)+" with the new video?","Singlight",MessageBoxButton.OKCancel)!=MessageBoxResult.OK)return;
-                if(syncing)ApplySync();
+                if(!liveOnly&&!repackage&&(File.Exists(movie)||(Song.Dual&&File.Exists(Song.PathFor("WithVocals.mp4")))||(Song.ACappella&&File.Exists(Song.PathFor("ACappella.mp4"))))&&MessageBox.Show(owner,Song.Multiple?"Replace the existing videos for this project?":"Replace "+Path.GetFileName(movie)+" with the new video?","Singlight",MessageBoxButton.OKCancel)!=MessageBoxResult.OK)return;
                 if(acceptPreview){Singlight.Lyrics.AcceptTimingPreview(Song);stale=true;}
-                else if(readyDraft){Singlight.Lyrics.PrepareAutomatic(Song,false);stale=true;}
+                else if(readyDraft){if(Singlight.Lyrics.PrepareAutomatic(Song,false))Singlight.AutoSync.Align(Song);stale=true;}
             }
         }catch(Exception ex){Warn(ex.Message);return;}
         Stop();
-        bool analyze=Song==null,retry=!analyze&&Song.Pending,review=(analyze||retry)&&Yes("Review"),hq=Choice("Quality").SelectedIndex==1;
+        bool analyze=Song==null,retry=!analyze&&Song.Pending,review=false,hq=Choice("Quality").SelectedIndex==1;
         string lang=codes[Choice("Language").SelectedIndex],theme=SelectedVideoColors;
         int height=Choice("Resolution").SelectedIndex==0?1080:720;
         task=new CancellationTokenSource();var token=task.Token;
@@ -895,9 +916,11 @@ namespace VoiceRoom {
         var job=new Pipeline{Cancel=token,Song=Song,Report=(n,m)=>owner.Dispatcher.BeginInvoke((Action)(()=>{
             if(task!=null&&task.Token==token&&!token.IsCancellationRequested){phase=m;Progress(n,m);}
         }))};
-        job.SelectVersions(Yes("MakeBacking"),Yes("MakeFull"),Yes("MakeSolo"));
-        job.VideoSheet=videoSheet;job.WebCheck=Yes("Web");job.Duets=Yes("Duet");
-        var cleanup=Yes("DeleteMP3")?download:null;
+        if(liveOnly)review=false;
+        job.CreateLive=live;
+        job.SelectVersions((videos&1)!=0,(videos&2)!=0,(videos&4)!=0);
+        job.VideoSheet=videoSheet;job.WebCheck=onlineLyrics;job.Duets=detectDuets;
+        var cleanup=!liveOnly&&!repackage&&Yes("DeleteMP3")?download:null;
         job.KeepInputCopy=cleanup!=null;
         bool success=false,offerPreview=false;
         try{
@@ -917,7 +940,15 @@ namespace VoiceRoom {
                     job.Song.Save();
                 }
                 token.ThrowIfCancellationRequested();
-                if(job.Song.Pending)Singlight.Lyrics.PrepareAutomatic(job.Song,review);
+                if(job.Song.Pending&&Singlight.Lyrics.PrepareAutomatic(job.Song,review))Singlight.AutoSync.Align(job.Song);
+                if(repackage&&!job.Song.Pending){
+                    token.ThrowIfCancellationRequested();
+                    job.Report(1,"Preparing the selected outputs in a separate project");
+                    job.CopyOutputs(job.Song,destination,hq,lang,theme,height);
+                }
+                if(liveOnly){
+                    job.Song.Save();return;
+                }
                 if(job.Song.Pending)return;
                 job.Song.Transpose=analyze?0:SongKey.Clamp(job.Song.Transpose);
                 job.Song.Theme=theme;job.Song.Height=height;
@@ -927,7 +958,11 @@ namespace VoiceRoom {
                 }
             });
             token.ThrowIfCancellationRequested();
-            if(job.Song.Pending){
+            if(liveOnly&&job.Song.Lines.Count==0&&(job.Song.Draft==null||job.Song.Draft.Count==0)){
+                stale=true;Progress(100,"Audio saved. Use Edit lyrics to add a timed LRC before opening Live lyrics.");
+            }else if(liveOnly){
+                success=true;stale=true;Progress(100,"Live project ready. Open Live lyrics to sing or change parts.");
+            }else if(job.Song.Pending){
                 stale=true;
                 offerPreview=job.Song.TimingPreview!=null;
                 if(offerPreview)Progress(0,job.Song.TranscriptPreview?"Check the detected words before rendering. Choose Back to edit.":"Preview the studio timing and choose Render if the words line up.");
@@ -948,14 +983,21 @@ namespace VoiceRoom {
             if(job.Song!=null&&job.Song.Lines!=null&&File.Exists(job.Song.PathFor("Instrumental.mp3"))){
                 if(analyze&&job.Song.LyricSource==null&&!job.Song.Pending)
                     Singlight.Lyrics.Hold(job.Song,"Lyric matching was interrupted. Choose Retry lyrics.");
+                if(Song!=job.Song&&repackage){download=null;path=job.Song.PathFor("Instrumental.mp3");}
                 Song=job.Song;if((Song.Dual||Song.StoredOriginal)&&File.Exists(Song.Original))path=Song.Original;Singlight.Identify.Remember(Song);Cover(Song.PathFor("Cover.png"));
                 if(!File.Exists(Song.PathFor("Song.singlight")))Say("Your work is still in memory. Close the file using the project folder and choose Render video to retry.");
             }
             task.Dispose();task=null;RenderLight(false);State();
-            if(success&&Song!=null&&Song.Lines.Count==0)Say("Videos saved without lyrics. Use Edit lyrics to import an LRC and render again.");
+            if(success&&!liveOnly&&Song!=null&&Song.Lines.Count==0)Say("Videos saved without lyrics. Use Edit lyrics to import an LRC and render again.");
         }
         if(exiting){exiting=false;owner.Close();return;}
         if(disposed||(!success&&!offerPreview))return;
+        if(live&&success&&!review){
+            if(!Preferences.Data.MuteCompletion&&CompletedSound!=null)CompletedSound();
+            var file=job.Song.PathFor("Song.singlight");
+            Preferences.Data.RecentVideos=SongKey.Remember(Preferences.Data.RecentVideos,file);Preferences.Save();
+            if(LiveOpen!=null)LiveOpen(file);return;
+        }
         if(review||offerPreview){if(View.IsVisible&&owner.IsActive)PreviewSong();else reviewPending=true;return;}
         // Only a completed render reaches this point. State() has checked the
         // actual output paths (including numbered copies) and recorder limit.
@@ -970,10 +1012,11 @@ namespace VoiceRoom {
     bool simulated;
     string fixture;
     internal async Task TestConversion(string mp3){
-        if(Yes("Review"))throw new Exception("Preview should be optional");
+        
+        Choice("VideoVersions").SelectedIndex=1;Get<CheckBox>("CreateLive").IsChecked=false;
         destination=Environment.CurrentDirectory;
         Choice("Resolution").SelectedIndex=1;
-        Get<CheckBox>("Web").IsChecked=false;
+        onlineLyrics=false;
         Open(mp3);
         lrc=Path.GetFullPath("test.lrc");
         File.WriteAllText(lrc,"[00:00.65]A little light in the room\n[00:03.20]A little rhythm in my shoes\n[00:06.00]Sing along tonight\n[00:09.50]Take it from the top");

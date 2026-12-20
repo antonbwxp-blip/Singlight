@@ -169,6 +169,8 @@ namespace VoiceRoom {
     MemoryStream captureBuffer;
     float[] playback;
     internal LiveFeed Feed;
+    internal OutputWindow Output;
+    PartPipe parts;
     Thread worker;
     volatile bool stopping;
     public volatile float Level;
@@ -182,7 +184,7 @@ namespace VoiceRoom {
             try{return WindowsMic.Endpoint(handle,capture);}catch(Exception){return null;}
         }
     }
-#if PREVIEW
+#if PREVIEW || PARTCHECK
     public static Device Simulate(){
         var pcm=new MemoryStream();pcm.SetLength(Audio.Rate*8*2);
         return new Device{capture=true,channels=1,rate=Audio.Rate,Samples=Audio.Rate*8,captureBuffer=pcm};
@@ -224,10 +226,11 @@ namespace VoiceRoom {
         }catch{d.Dispose();throw;}
     }
     public volatile float Volume=1f;
-    public static Device Playback(float[] samples,int channels,double seconds,float volume=1f,LiveFeed feed=null){
-        var d=new Device{rate=48000,channels=feed==null?channels:2,playback=samples,Volume=volume,Feed=feed};
+    public static Device Playback(float[] samples,int channels,double seconds,float volume=1f,LiveFeed feed=null,PartPipe pipe=null,bool visualize=false){
+        var d=new Device{rate=48000,channels=feed==null?channels:2,playback=samples,Volume=volume,Feed=feed,parts=pipe};
         try{
             d.offset=Math.Max(0,Math.Min(feed==null?samples.Length:feed.Frames*2,(int)(seconds*d.rate)*d.channels));d.Samples=d.offset;
+            if(visualize)d.Output=new OutputWindow(d.channels,d.offset);
             var fmt=new Format(d.channels,d.rate);
             int selected=WindowsMic.ResolveIndex(-1,false);
             int code=waveOutOpen(out d.handle,selected,ref fmt,P.Zero,P.Zero,0);
@@ -237,7 +240,7 @@ namespace VoiceRoom {
         }catch{d.Dispose();throw;}
     }
     void Allocate(){
-        chunk=(rate/(Feed==null?50:100))*2*channels;buffer=new byte[chunk];
+        chunk=(rate/(Feed==null&&parts==null?50:100))*2*channels;buffer=new byte[chunk];
         for(int i=0;i<heads.Length;i++){
             data[i]=Marshal.AllocHGlobal(chunk);heads[i]=Marshal.AllocHGlobal(size);
             Header a=new Header{data=data[i],length=(uint)chunk};Marshal.StructureToPtr(a,heads[i],false);
@@ -248,7 +251,9 @@ namespace VoiceRoom {
     void Queue(int i){
         if(capture)Check(waveInAddBuffer(handle,heads[i],size),true);
         else{
-            int n=Feed==null?Audio.Pack(playback,offset,buffer,Volume):Feed.Read(offset/2,buffer,Volume);if(n==0)return;offset+=n/2;
+            int n=parts!=null?parts.Read(offset/2,buffer,Volume):Feed==null?Audio.Pack(playback,offset,buffer,Volume):Feed.Read(offset/2,buffer,Volume);if(n==0)return;
+            if(Output!=null)Output.Write(buffer,n);
+            offset+=n/2;
             Marshal.Copy(buffer,0,data[i],n);Marshal.WriteInt32(heads[i],P.Size,n);
             Check(waveOutWrite(handle,heads[i],size),false);
         }
@@ -277,7 +282,10 @@ namespace VoiceRoom {
                 Receive();Queue(index);index=(index+1)%heads.Length;
                 if(capture&&Seconds>=Audio.MaxSeconds-.25)break;
             }
-        }catch(Exception ex){Error=ex.Message;}finally{Ended=true;}
+        }catch(Exception ex){
+            Error=ex.Message;
+            CrashReports.Log(capture?"Microphone error":parts!=null?"Live audio error":"Playback device error",ex);
+        }finally{Ended=true;}
     }
     public void Dispose(){
         if(disposed)return;disposed=true;stopping=true;if(Feed!=null)Feed.Close();if(worker!=null)worker.Join();

@@ -83,3 +83,17 @@ RecordingMatch.cs
 SessionTools.cs
 MusicalKey.cs
 VoiceRepair.cs
+SingerCredits.cs
+Parts.cs
+PartAudio.cs
+PartWindow.cs
+WordDrag.cs
+SoundParts.cs
+LiveEditor.cs
+CrashReports.cs
+PartBridge.cs
+TrackPreview.cs
+PartDialogs.cs
+LyricStage.cs
+RecordVisualizer.cs
+/resource:Parts.xaml,Parts.xaml

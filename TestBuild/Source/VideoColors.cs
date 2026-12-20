@@ -67,7 +67,7 @@ namespace VoiceRoom {
         Get<System.Windows.Shapes.Path>("PreviewRim").RenderTransform=previewSpin;
         Label("SampleSweep").Clip=lyricClip;
         Bind("PreviewColors",()=>{
-            if(Busy||syncing||active!=null||showingColors)return;
+            if(Busy||VideoMask==0||active!=null||showingColors)return;
             showGroup();
             showingColors=true;
             Show("Options",false);Show("ColorPreview",true);
@@ -89,7 +89,7 @@ namespace VoiceRoom {
         showingColors=false;colorRevision++;
         previewSpin.BeginAnimation(RotateTransform.AngleProperty,null);
         lyricClip.BeginAnimation(RectangleGeometry.RectProperty,null);
-        Show("ColorPreview",false);Show("Options",!syncing&&active==null);
+        Show("ColorPreview",false);Show("Options",active==null);
         Get<Image>("PreviewStage").Source=null;
         Array.Clear(samples,0,samples.Length);
     }

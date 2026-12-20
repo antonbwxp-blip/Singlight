@@ -28,7 +28,7 @@
   </Grid>
  </Border>
  <Viewbox x:Name="Options" Grid.Row="1" Stretch="Uniform" Margin="0,12,0,8">
-  <Grid Width="976" Height="451">
+  <Grid x:Name="SetupCard" Width="976" Height="370">
    <Grid.ColumnDefinitions><ColumnDefinition Width="367"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
    <Border Style="{DynamicResource panel}" Padding="22,20">
     <Grid>
@@ -36,7 +36,8 @@
      <TextBlock Text="Song" FontSize="19" FontWeight="SemiBold"/>
      <Button x:Name="GlowPreview" HorizontalAlignment="Center" Padding="6,0" Height="26" FontSize="13" Foreground="{DynamicResource SlAccent}" Background="Transparent" Content="Preview glow"/>
      <TextBlock x:Name="Source" HorizontalAlignment="Right" Foreground="{DynamicResource SlAccent}" FontSize="13" Text="MP3"/>
-     <Grid Grid.Row="1" Width="185" Height="185">
+     <Viewbox Grid.Row="1" Stretch="Uniform" StretchDirection="DownOnly" Margin="0,9,0,9">
+     <Grid Width="185" Height="185">
       <Rectangle x:Name="DiscLight" Width="316" Height="316" Margin="-65.5" IsHitTestVisible="False" Visibility="Collapsed"/>
       <Ellipse Fill="#11131E" Stroke="#454355" StrokeThickness="2"/>
       <Ellipse Margin="8" Stroke="#303142" StrokeThickness="1.5"/>
@@ -49,6 +50,7 @@
       <Ellipse x:Name="Cover" Margin="24"/>
       <Ellipse x:Name="Orbit" Margin="-5" RenderTransformOrigin=".5,.5" StrokeThickness="3" StrokeDashArray="36 39 6 18 14 85.4" StrokeDashCap="Round" Visibility="Collapsed" IsHitTestVisible="False"/>
      </Grid>
+     </Viewbox>
      <TextBlock x:Name="SongTitle" Grid.Row="2" FontSize="20" FontWeight="SemiBold" TextAlignment="Center" TextTrimming="CharacterEllipsis" Text="Drop an MP3 here"/>
      <TextBlock x:Name="Details" Grid.Row="3" Style="{StaticResource small}" TextAlignment="Center" TextTrimming="CharacterEllipsis" Text="Or choose a recording on this PC"/>
      <Grid Grid.Row="4" VerticalAlignment="Bottom">
@@ -60,16 +62,12 @@
    </Border>
    <Border Grid.Column="2" Style="{DynamicResource panel}" Padding="23,20">
     <Grid>
-     <Grid.RowDefinitions><RowDefinition Height="60"/><RowDefinition Height="79"/><RowDefinition Height="79"/><RowDefinition Height="29"/><RowDefinition Height="40"/><RowDefinition Height="39"/><RowDefinition Height="39"/><RowDefinition Height="39"/></Grid.RowDefinitions>
+     <Grid.RowDefinitions><RowDefinition Height="60"/><RowDefinition Height="79"/><RowDefinition Height="79"/><RowDefinition Height="29"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
      <Grid>
+       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
        <TextBlock Style="{StaticResource small}" Text="Videos to export" Margin="0,0,0,39"/>
-       <Border VerticalAlignment="Bottom" Height="36" Background="{DynamicResource SlControl}" BorderBrush="{DynamicResource SlEdge}" BorderThickness="1" CornerRadius="7">
-        <UniformGrid x:Name="VideoVersions" Columns="3">
-         <CheckBox x:Name="MakeBacking" HorizontalAlignment="Center" ToolTip="Music without the lead singer, ready for karaoke.">Instrumental</CheckBox>
-         <CheckBox x:Name="MakeFull" HorizontalAlignment="Center" ToolTip="The original song with the singer and music together.">With vocals</CheckBox>
-         <CheckBox x:Name="MakeSolo" HorizontalAlignment="Center" ToolTip="Hear the isolated singer with timed lyrics. Also saves the voice as an MP3.">A cappella</CheckBox>
-        </UniformGrid>
-       </Border>
+       <ComboBox x:Name="VideoVersions" VerticalAlignment="Bottom" Height="36" AutomationProperties.Name="Videos to export" ToolTip="Choose which videos to render. None skips video rendering."/>
+       <CheckBox Grid.Column="2" x:Name="CreateLive" VerticalAlignment="Bottom" Height="36" IsChecked="True" ToolTip="Save editable, timed lyrics with the original, instrumental and isolated vocals. You can also export videos.">Create live lyrics</CheckBox>
       </Grid>
      <Grid Grid.Row="1">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -78,7 +76,7 @@
       <TextBlock Grid.Column="2" Style="{StaticResource small}" Text="Vocal separation" Margin="0,0,0,40"/>
       <ComboBox Grid.Column="2" x:Name="Quality" ToolTip="Separation quality for the instrumental, isolated vocals and lyric timing." Margin="0,29,0,0"/>
      </Grid>
-     <Grid Grid.Row="2">
+     <Grid Grid.Row="2" x:Name="VideoSettings">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <TextBlock Style="{StaticResource small}" Text="Resolution" Margin="0,0,0,40"/>
       <ComboBox x:Name="Resolution" Margin="0,29,0,0"/>
@@ -87,16 +85,9 @@
       <ComboBox Grid.Column="2" x:Name="Theme" Margin="0,29,0,0" Tag="Swatches" TextSearch.TextPath="Name" ItemTemplate="{DynamicResource SwatchChoice}" AutomationProperties.Name="Video colors"/>
      </Grid>
      <Border Grid.Row="3" Background="{DynamicResource SlLine}" Height="1"/>
-     <TextBlock Grid.Row="4" x:Name="LyricTitle" Margin="0,0,145,0" Text="Automatic lyrics" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-     <Button Grid.Row="4" x:Name="Lrc" HorizontalAlignment="Right" Height="33">Use LRC</Button>
-     <Button Grid.Row="4" x:Name="Sync" HorizontalAlignment="Right" Height="34" Visibility="Collapsed" Foreground="{DynamicResource SlAccent}">Sync lyrics</Button>
-     <CheckBox Grid.Row="5" x:Name="Web" IsChecked="True" ToolTip="Compare artist and title with lyric catalogs. Audio stays on this computer.">Check lyrics online</CheckBox>
-     <CheckBox Grid.Row="6" x:Name="Duet" IsChecked="True">Detect duet voices and color their lines</CheckBox>
-     <Grid Grid.Row="7">
-      <CheckBox x:Name="Review" HorizontalAlignment="Left">Preview before rendering</CheckBox>
-      <CheckBox x:Name="ReadySound" HorizontalAlignment="Right" IsChecked="True" ToolTip="Play Sunrise once when all selected videos are ready.">Ready sound</CheckBox>
-     </Grid>
-     <TextBlock Grid.Row="5" Grid.RowSpan="2" x:Name="Summary" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource SlSubtle}"/>
+     <TextBlock Grid.Row="4" MinHeight="40" x:Name="LyricTitle" Margin="0,0,145,0" Text="Automatic lyrics" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+     <Button Grid.Row="4" x:Name="Lrc" HorizontalAlignment="Right" Height="35" Margin="0,14,0,0">Use LRC</Button>
+     <TextBlock Grid.Row="5" x:Name="Summary" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource SlSubtle}"/>
     </Grid>
    </Border>
   </Grid>
@@ -150,40 +141,6 @@
     </Viewbox>
    </Grid>
   </Grid>
- </Viewbox>
- <Viewbox x:Name="SyncPanel" Visibility="Collapsed" Grid.Row="1" Margin="0,12,0,8">
-  <Border Style="{DynamicResource panel}" Padding="30,17" Width="976" Height="425">
-   <Grid>
-    <Grid.RowDefinitions><RowDefinition Height="46"/><RowDefinition Height="53"/><RowDefinition Height="94"/><RowDefinition Height="44"/><RowDefinition Height="50"/><RowDefinition Height="54"/><RowDefinition Height="42"/></Grid.RowDefinitions>
-    <TextBlock Text="Sync lyrics" FontSize="22" FontWeight="SemiBold"/>
-    <Button x:Name="CloseSync" HorizontalAlignment="Right" Height="35">Back to settings</Button>
-    <DockPanel Grid.Row="1" LastChildFill="True">
-     <Button x:Name="OriginalSync" DockPanel.Dock="Right" Margin="12,0,0,0" Height="39">Choose original MP3</Button>
-     <TextBlock Text="Reference line" Margin="0,0,16,0" Foreground="{DynamicResource SlSubtle}"/>
-     <ComboBox x:Name="CueLine" Height="39"/>
-    </DockPanel>
-    <Border Background="{DynamicResource SlInset}" CornerRadius="12" Grid.Row="2" Margin="0,5">
-     <StackPanel VerticalAlignment="Center">
-      <TextBlock x:Name="CueWords" TextAlignment="Center" FontWeight="SemiBold" FontSize="24" TextTrimming="CharacterEllipsis" Margin="12,0"/>
-      <TextBlock x:Name="CueClock" Foreground="{DynamicResource SlSubtle}" TextAlignment="Center" Margin="0,5,0,0" FontSize="14"/>
-     </StackPanel>
-    </Border>
-    <TextBlock Grid.Row="3" Text="Play a sample and tap when you hear the first word of this line. The same shift applies to the whole song." FontSize="15" Foreground="{DynamicResource SlSubtle}" HorizontalAlignment="Center"/>
-    <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Center">
-     <Button x:Name="PlayCue" Width="155" Height="42">Play sample</Button>
-     <Button x:Name="TapCue" Height="42" Margin="12,0,0,0" Width="242" Background="{DynamicResource SlSecond}" Foreground="{DynamicResource SlOnSecond}" IsEnabled="False">Tap on first word  ·  Space</Button>
-    </StackPanel>
-    <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Center">
-     <Button x:Name="EarlierBig" Height="36">1 s earlier</Button>
-     <Button x:Name="Earlier" Margin="8,0,0,0" Height="36">0.1 s earlier</Button>
-     <TextBlock x:Name="Offset" TextAlignment="Center" Width="155" Foreground="{DynamicResource SlAccent}" FontSize="19" FontWeight="SemiBold"/>
-     <Button x:Name="Later" Height="36">0.1 s later</Button>
-     <Button x:Name="LaterBig" Margin="8,0,12,0" Height="36">1 s later</Button>
-     <Button x:Name="Zero" Height="36">Reset</Button>
-    </StackPanel>
-    <TextBlock x:Name="CueHint" Grid.Row="6" FontSize="14" Foreground="{DynamicResource SlSubtle}" TextAlignment="Center" TextWrapping="Wrap"/>
-   </Grid>
-  </Border>
  </Viewbox>
  <Grid x:Name="WebPane" Grid.Row="1" Visibility="Collapsed" Margin="0,8,0,6">
   <Border Background="{DynamicResource SlPanel}" CornerRadius="16" Padding="22,12">

@@ -66,22 +66,23 @@ namespace VoiceRoom {
         return path;
     }
     public int RecentHeight,SessionWidth=292;
+    public int LiveWordSize=17,LiveEditorPercent=55,RecordLyricPercent=100;
     public int AudioFormat=1,TimelineHeight=200,ExportMode=0,VideoVersions;
     public string[] RecentVideos=new string[0];
     public bool HideRecents,RecentsInitialized,MuteCompletion,EnhancedRemoval;
     public Snapshot Last;
     public SingerProfile Singer;
-    public bool UseSinger,AutoMic=true;
+    public bool UseSinger,AutoMic=true,SkipLongIntros;
     public MicCalibration Calibration;
     public int FontPercent=100;
     public string Appearance="Studio",VideoColors="Aurora";
     public Dictionary<string,Snapshot> Custom=new Dictionary<string,Snapshot>();
     static string FilePath{
         get{
-#if PREVIEW || VERIFYAUDIO
+#if PREVIEW || VERIFYAUDIO || PARTCHECK
             return Path.Combine(Environment.CurrentDirectory,"preferences-test.json");
 #else
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Singlight Studio","preferences-2.20-test.json");
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Singlight Studio","preferences-3.json");
 #endif
         }
     }
@@ -89,7 +90,9 @@ namespace VoiceRoom {
     internal static Preferences Load(){
         try{
             string input=FilePath;
-#if !PREVIEW && !VERIFYAUDIO
+#if !PREVIEW && !VERIFYAUDIO && !PARTCHECK
+            if(!File.Exists(input))input=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"preferences-live-preview.json");
+            if(!File.Exists(input))input=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Singlight Studio","preferences-2.20-test.json");
             if(!File.Exists(input))input=Path.Combine(Path.GetDirectoryName(input),"preferences-live.json");
             if(!File.Exists(input))input=Path.Combine(Path.GetDirectoryName(input),"preferences.json");
 #endif
@@ -196,7 +199,7 @@ namespace VoiceRoom {
         double zoom=Preferences.Data.FontPercent/100.0;
         const double minWidth=940;
         double minHeight=550;
-        if(!OnRecord){
+        if(!OnRecord&&!OnLive){
             // The two centre panels are in a Viewbox. Preserve the space they
             // normally have or the Viewbox would shrink as the font grows.
             // Maker.xaml reserves 311 units for the header, footer and
@@ -204,7 +207,7 @@ namespace VoiceRoom {
             double available=Math.Max(minWidth,width/Math.Max(1,zoom))-44;
             double centre=Math.Min(Math.Min(1270,available)*451.0/976,Math.Max(0,height-311));
             if(zoom>1)minHeight=Math.Max(minHeight,311+centre);
-            foreach(string name in new[]{"Options","ColorPreview","SyncPanel"})
+            foreach(string name in new[]{"Options","ColorPreview"})
                 ((Viewbox)maker.View.FindName(name)).MaxHeight=zoom<1?centre:Double.PositiveInfinity;
         }
         // A ScrollViewer measures without limits. Give its content a finite
@@ -226,7 +229,7 @@ namespace VoiceRoom {
         var copy=fx.Copy();copy.Reverb=(int)Slide("Room").Value;
         return new Snapshot{Name=Pick("Tone").SelectedItem as string,Fx=copy,
             Tune=(int)Slide("Tune").Value,Noise=(int)Slide("Reduce").Value,Mode=Pick("PitchMode").SelectedIndex,
-            Music=(int)Slide("Music").Value,Voice=(int)Slide("VoiceGain").Value,Delay=(int)Slide("Shift").Value,
+            Music=(int)Slide("Music").Value,Voice=(int)Slide("VoiceGain").Value,Delay=0,
             Enabled=Get<CheckBox>("Filters").IsChecked==true};
     }
     void StoreSettings(){
@@ -238,7 +241,7 @@ namespace VoiceRoom {
         settingPreset=true;
         fx=state.Fx.Copy();fx.GlobalMix();
         Slide("Room").Value=fx.Reverb;Slide("Tune").Value=state.Tune;Slide("Reduce").Value=state.Noise;
-        Slide("VoiceGain").Value=state.Voice;Slide("Music").Value=state.Music;Slide("Shift").Value=state.Delay;
+        Slide("VoiceGain").Value=state.Voice;Slide("Music").Value=state.Music;
         Get<CheckBox>("Filters").IsChecked=state.Enabled;Pick("PitchMode").SelectedIndex=state.Mode==1?1:0;
         foreach(var a in reflect)a();
         settingPreset=false;Change();
@@ -324,7 +327,7 @@ namespace VoiceRoom {
         WireGroup("Essentials",Get<CheckBox>("EssentialsOn"),rows,()=>fx.EssentialsOn,on=>fx.EssentialsOn=on);
         InitSmart();
         InitSettings();
-        ControlRow(rows,"Dry / Wet","Wet",0,100,"%","All vocal effects together. 0% is your dry voice. 100% is the full effect chain. Backing level stays independent.");
+        ControlRow(rows,"Dry / Wet","Wet",0,100,"%","All vocal effects together. 0% is your dry voice. 100% is the full effect chain. Instrumental level stays independent.");
         ControlRow(rows,"AI Voice Fixer","Fix",0,100,"%","Neural cleanup, pitch and dynamics. With a melody guide, checks consistent timing drift when manual timing is zero.");
         ControlRow(rows,"AI Reconstruct","Rebuild",0,100,"%","AI Vocal Reconstruction. Repair brief dropouts, even out held notes and align phrase entries to the song guide. Start near 25%. Use Original to compare.");
         ControlRow(rows,"Vocal Blend","Blend",0,100,"%","Adapts vocal level, low frequencies and ambience to the backing music in the mix.");
@@ -377,25 +380,29 @@ namespace VoiceRoom {
         Pick("Tone").SelectionChanged+=delegate{Recall();};
         ShowPreset(last!=null&&last.Fx!=null?last:CapturePreset());
         Pick("BackingMode").SelectionChanged+=async delegate{
-            if(versionChange||pair==null||Locked||Pick("BackingMode").SelectedIndex<0)return;
-            var chosen=pair;int mode=Pick("BackingMode").SelectedIndex;
-            await LoadTrack(versionsForSong[mode],chosen,false,sessionKey);
-            if(pair==chosen)SetPair(chosen,backingPath);
-            if(!Locked&&Have&&dirty)Apply();
+            try{await ChangeBackingMode();}catch(Exception ex){Alert(ex);}
         };
         ready=true;
     }
     readonly List<string> versionsForSong=new List<string>();
+    readonly List<int> versionAudio=new List<int>();
     void SetPair(Singlight.Project song,string path){
-        var items=new List<string>();versionsForSong.Clear();
-        if(song!=null&&song.Multiple){
-            Action<string,string> add=(title,file)=>{
-                string full=song.PathFor(file);
-                if(File.Exists(full)){items.Add(title);versionsForSong.Add(full);}
+        var items=new List<string>();versionsForSong.Clear();versionAudio.Clear();
+        if(song!=null){
+            bool video=VideoStage.Candidate(path);
+            bool bed=File.Exists(song.PathFor(song.KeepVocals?"Backing.singlight.mp3":"Instrumental.mp3"));
+            bool full=File.Exists(song.PathFor(song.KeepVocals?"Instrumental.mp3":"Original.singlight.mp3"));
+            bool vocal=File.Exists(song.PathFor("ACappella.mp3"));
+            Action<int,string,bool> add=(number,file,canMake)=>{
+                string media=file==null?null:song.PathFor(file);
+                if(media!=null&&File.Exists(media)){versionsForSong.Add(media);versionAudio.Add(0);}
+                else if(canMake&&path!=null){versionsForSong.Add(path);versionAudio.Add(number);}
+                else return;
+                items.Add(PartRequest.Modes[number]);
             };
-            add(song.KeepVocals?"With vocals":"Instrumental","Karaoke.mp4");
-            if(song.Dual)add("With vocals","WithVocals.mp4");
-            if(song.ACappella)add("A cappella","ACappella.mp4");
+            add(3,video?(!song.KeepVocals&&!song.VocalsOnly?"Karaoke.mp4":null):(song.KeepVocals?"Backing.singlight.mp3":"Instrumental.mp3"),bed);
+            add(1,video?(song.Dual?"WithVocals.mp4":song.KeepVocals?"Karaoke.mp4":null):(song.KeepVocals?"Instrumental.mp3":"Original.singlight.mp3"),full||bed&&vocal);
+            add(2,video?(song.ACappella?"ACappella.mp4":null):"ACappella.mp3",vocal||bed&&full);
         }
         pair=items.Count>=2?song:null;
         versionChange=true;
@@ -403,7 +410,8 @@ namespace VoiceRoom {
             var mode=Pick("BackingMode");
             mode.Visibility=pair==null?Visibility.Collapsed:Visibility.Visible;
             mode.ItemsSource=items;
-            int index=versionsForSong.FindIndex(file=>SongKey.SameFile(file,path));
+            int index=alternate!=0?versionAudio.IndexOf(alternate):
+                Enumerable.Range(0,versionsForSong.Count).FirstOrDefault(i=>versionAudio[i]==0&&SongKey.SameFile(versionsForSong[i],path));
             if(index<0&&pair!=null&&song.ACappella&&SongKey.SameFile(path,song.PathFor("ACappella.mp3")))index=items.IndexOf("A cappella");
             mode.SelectedIndex=pair==null?-1:Math.Max(0,index);
         }finally{versionChange=false;}

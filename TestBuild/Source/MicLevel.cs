@@ -157,6 +157,13 @@ namespace VoiceRoom {
  internal partial class Studio {
     string micWarning;
     void InitMic(){
+        var skip=Get<CheckBox>("SkipLongIntros");
+        skip.IsChecked=Preferences.Data.SkipLongIntros;
+        skip.Click+=delegate{
+            Preferences.Data.SkipLongIntros=skip.IsChecked==true;
+            if(!Preferences.Save())Say("Intro setting changed for this session only.");
+            Refresh();
+        };
         var box=Get<CheckBox>("AutoMic");
         box.IsChecked=Preferences.Data.AutoMic;
         box.Click+=delegate{
@@ -166,6 +173,7 @@ namespace VoiceRoom {
         };
     }
     void RefreshMic(bool idle){
+        Get<CheckBox>("SkipLongIntros").IsEnabled=idle;
         var box=Get<CheckBox>("AutoMic");box.IsEnabled=idle;
         var note=Label("InputInfo");
         note.Text=micWarning??(Recording&&rec.Auto!=null?rec.Auto.Message:"");

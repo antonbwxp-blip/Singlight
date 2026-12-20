@@ -123,32 +123,22 @@ namespace VoiceRoom {
     SongKey.Suggestion suggestion;
     SingerProfile suggestedFor;
     byte[] originalGuide;
-    bool cachedProject,settingKey,backingMovie;
+    bool settingKey;
     int listRequest;
     void KeepBacking(Project p,string path,float[] data,int key,bool movie,bool switching){
         bool same=!switching&&p==songProject&&p!=null;
         var previous=same&&sessionKey==key?stripped:null;
-        bool selectedBefore=ReplaceSinger;
-        bool keepSelection=!switching&&(same||SongKey.SameFile(path,backingPath)||!HasTrack);
-        backingPath=path;songProject=p;sessionKey=key;backingMovie=movie;
+        backingPath=path;songProject=p;sessionKey=key;
         originalGuide=movie&&p!=null?p.Guide():null;
-        stripped=null;cachedProject=p!=null&&(!p.KeepVocals||p.StoredBacking);
+        stripped=null;bool cachedProject=p!=null&&(!p.KeepVocals||p.StoredBacking);
         if(cachedProject&&!p.KeepVocals&&(!p.VocalsOnly&&SongKey.SameFile(path,p.PathFor("Karaoke.mp4"))||
             SongKey.SameFile(path,p.PathFor("Instrumental.mp3"))))stripped=data;
         else if(previous!=null&&previous.Length==data.Length)stripped=previous;
-        Get<CheckBox>("ReplaceSinger").IsChecked=keepSelection&&selectedBefore;
         settingKey=true;Pick("BackingKey").SelectedIndex=6+key;settingKey=false;
         UpdateKeyHint();
     }
-    async Task<float[]> LoadInstrumental(){
-        if(stripped!=null)return stripped;
-        if(!cachedProject)return await RemoveSinger();
-        var p=songProject;int size=back.Length,key=sessionKey;bool video=backingMovie;
-        Say("Using the instrumental already made for this song.");
-        return await Task.Run(()=>SongKey.Read(p,size,key,video));
-    }
     void ClearPriorTake(){
-        ClearSmart();micWarning=null;takeDelay=0;
+        ClearSmart();micWarning=null;takeDelay=takeStart=0;takeShift=null;
         CancelUpdate();StopPlaying();source=null;result=null;selected=0;position=seconds=0;dirty=unsaved=false;
         saved=new bool[3];cutIn=cutOut=-1;trimMusic=learned=false;
         wave.Children.Clear();points.Clear();cursor=null;Label("Length").Text=Time(0);ShowPosition();
@@ -178,7 +168,8 @@ namespace VoiceRoom {
             if(recordKeys.Updating||settingKey||Locked||!HasTrack||backingPath==null||Pick("BackingKey").SelectedIndex<0)return;
             int requested=Pick("BackingKey").SelectedIndex-6;
             if(requested==sessionKey)return;
-            await LoadTrack(backingPath,songProject,false,requested);
+            if(fileOriginal!=null)await SwitchFileMix(fileMode,requested);
+            else await LoadTrack(backingPath,songProject,false,requested,false,recordParts,alternate);
             settingKey=true;Pick("BackingKey").SelectedIndex=sessionKey+6;settingKey=false;
             if(Have&&!Locked&&dirty)Apply();
         };
@@ -195,7 +186,7 @@ namespace VoiceRoom {
                     RestoreProject(dialog.FileName);
             }else OpenSession(dialog.FileName);
         };
-        Win.Loaded+=delegate{RefreshRecents(!Preferences.Data.RecentsInitialized);};
+        Win.Loaded+=delegate{RefreshRecents(true);};
     }
     void NoteProject(Project p){
         if(p==null||String.IsNullOrEmpty(p.Folder))return;
@@ -265,12 +256,12 @@ namespace VoiceRoom {
     }
     static string[] ProjectAssets(Project song){
         var names=new List<string>{"Instrumental.mp3","Wave.dat","Cover.png"};
-        if(!song.Pending){names.Add("Lyrics.lrc");names.Add("Karaoke.mp4");}
+        if(!song.Pending){names.Add("Lyrics.lrc");if(!song.NoVideo)names.Add("Karaoke.mp4");}
         if(song.Dual||song.StoredOriginal)names.Add("Original.singlight.mp3");
-        if(song.Dual&&!song.Pending)names.Add("WithVocals.mp4");
-        if(song.ACappella){
+        if(song.Dual&&!song.NoVideo&&!song.Pending)names.Add("WithVocals.mp4");
+        if(song.ACappella||song.LiveAudio){
             names.Add("ACappella.mp3");
-            if(!song.VocalsOnly&&!song.Pending)names.Add("ACappella.mp4");
+            if(song.ACappella&&!song.NoVideo&&!song.VocalsOnly&&!song.Pending)names.Add("ACappella.mp4");
         }
         if(song.StoredBacking)names.Add("Backing.singlight.mp3");
         return names.Select(song.PathFor).ToArray();
@@ -425,6 +416,16 @@ namespace VoiceRoom {
         RefreshRecents(false);
     }
     sealed class ListedProject {internal string FileName,Caption,Artist;internal DateTime Modified;}
+    // Older projects can still be performed after their MP4s are removed.
+    // Inspect the local stems without changing the original export settings.
+    static bool PlayAsLyrics(Project song){
+        if(song.Lines.Count==0&&(song.Draft==null||song.Draft.Count==0))return false;
+        if(!song.NoVideo&&File.Exists(song.PathFor("Karaoke.mp4")))return false;
+        if(song.LiveAudio)return true;
+        return File.Exists(song.PathFor(song.KeepVocals?"Backing.singlight.mp3":"Instrumental.mp3"))&&
+            (File.Exists(song.PathFor(song.KeepVocals?"Instrumental.mp3":"Original.singlight.mp3"))||
+             File.Exists(song.PathFor("ACappella.mp3")));
+    }
     static List<ListedProject> Existing(string[] list,bool find,string folder){
         var candidates=new List<string>(list??new string[0]);
         if(find){
@@ -449,7 +450,7 @@ namespace VoiceRoom {
             try{
                 if(String.IsNullOrEmpty(path)||!File.Exists(path)||new FileInfo(path).Length>32000000)continue;
                 var song=Project.Open(path,true);
-                if(!File.Exists(song.PathFor("Karaoke.mp4"))&&!song.Pending)continue;
+                if(!File.Exists(song.PathFor("Karaoke.mp4"))&&!song.Pending&&!PlayAsLyrics(song))continue;
                 output.Add(new ListedProject{FileName=path,Modified=File.GetLastWriteTimeUtc(path),Caption=song.Title??"Untitled",Artist=song.Artist??""});
                 if(output.Count>=12)break;
             }catch(Exception){continue;}
@@ -461,8 +462,11 @@ namespace VoiceRoom {
         List<ListedProject> entries;
         try{entries=await Task.Run(()=>Existing(paths,scan,dest));}catch(Exception){return;}
         if(request!=listRequest||!Win.IsLoaded)return;
-        if(scan){
-            d.RecentsInitialized=true;d.RecentVideos=entries.Select(x=>x.FileName).ToArray();Preferences.Save();
+        if(scan&&entries.Count>0){
+            var recovered=entries.Select(x=>x.FileName).ToArray();
+            if(!d.RecentsInitialized||paths==null||!paths.SequenceEqual(recovered,StringComparer.OrdinalIgnoreCase)){
+                d.RecentsInitialized=true;d.RecentVideos=recovered;Preferences.Save();
+            }
         }
         var list=Get<StackPanel>("RecentItems");list.Children.Clear();
         if(entries.Count==0)list.Children.Add(new TextBlock{Text="Your karaoke projects will appear here.",TextWrapping=TextWrapping.Wrap,FontSize=12,Foreground=lilac});
@@ -495,6 +499,15 @@ namespace VoiceRoom {
         if(Locked||ToolsOpen)return;
         try{
             var song=Project.Open(file,true);string movie=song.PathFor("Karaoke.mp4");
+            if(PlayAsLyrics(song)){
+                if(!MayReplace())return;
+                Working("Preparing live mix");
+                try{
+                    var live=await Task.Run(()=>PartRequest.FromFile(song,file));
+                    await LoadTrack(song.PathFor("Instrumental.mp3"),song,true,0,false,live);
+                }finally{busy=false;Refresh();}
+                return;
+            }
             if(song.Pending||!File.Exists(movie)){
                 if(maker.Busy){Say("Finish the current video before opening the lyric draft.");return;}
                 Make(file);return;

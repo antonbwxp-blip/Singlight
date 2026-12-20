@@ -3,7 +3,7 @@ using System.IO;
 
 namespace VoiceRoom {
  internal class Settings {
-    public bool Trim=true,TrimMusic;
+    public bool Trim=true,TrimMusic,AutoTiming;
     public int CutIn=-1,CutOut=-1;
     public bool Bypass;
     public int Tune=60;
@@ -12,9 +12,15 @@ namespace VoiceRoom {
     public byte[] SongGuide;
     public byte[] Guide;
     public int GuideOffset;
+    internal int[] SingerEntries,BackingOverlaps;
+    internal int SongOrigin;
     // Round-trip delay in 48 kHz frames for this take. Delay is the
     // independent manual adjustment, in milliseconds.
     public int MicDelay;
+    // Song frame at microphone start. Keep the raw take short and retain
+    // the whole accompaniment for export, even after a late punch-in.
+    internal int TakeStart;
+    internal int CaptureOrigin{get{return TakeStart-MicDelay;}}
     public Effects Fx=Effects.Preset(0);
     public Settings Copy(){var s=(Settings)MemberwiseClone();s.Fx=Fx.Copy();return s;}
     // Keep the preset intact. The preview and final render consume the
@@ -43,7 +49,7 @@ namespace VoiceRoom {
     public Performance Study;
     public double MatchDry=1,MatchWet=1;
     public double InputGain=1,OutputGain=1,MusicGain=1;
-    public int GuideNudge;
+    public int GuideNudge,AutoShift;
     public TakeAnalysis Profile;
     public VoiceMask.Profile NoiseProfile=new VoiceMask.Profile();
     public float[] Vocal,Mix;
@@ -151,7 +157,7 @@ namespace VoiceRoom {
     public static Result Render(float[] raw,float[] backing,Settings settings,Action<int> progress,Result reference=null,int clock=0){
         bool preview=reference!=null;
         settings=settings.ForPlayback();
-        settings.GuideOffset-=settings.MicDelay;
+        settings.GuideOffset+=settings.CaptureOrigin;
         double wet=settings.Bypass?0:Limit(settings.Fx.Wet*.01,0,1);
         bool dryOnly=wet==0;
         if(raw.Length<R/6)throw new Exception("This take is too short. Record for at least a second.");
@@ -182,14 +188,19 @@ namespace VoiceRoom {
             r.Quiet?settings.Reduction:Smart.Inspect(filtered,r.From,r.To,fx,settings.Reduction,analysis);
         if(!dryOnly&&settings.Personal!=null)settings.Personal.Apply(fx,analysis);
         double rescue=dryOnly?0:Math.Max(fx.Fix*.01,.82*rebuild);
-        if(!preview&&backing!=null&&settings.Guide!=null)r.GuideNudge=GuideShift(filtered,settings.Guide,settings.GuideOffset);
-        int nudge=settings.Delay==0?(int)(wet*rescue*r.GuideNudge):0;
         double strength=Math.Max(reduction*.01,.58*rescue);
         double wetNoise=Math.Max(settings.Reduction==0?0:fx.NoiseWet*.01,rescue);
         float[] cleaned=!dryOnly&&strength>0&&wetNoise>0?new VoiceMask().Clean(filtered,strength,progress,preview&&reference.NoiseProfile.Low!=null?reference.NoiseProfile:r.NoiseProfile):filtered;
         if(cleaned!=filtered&&wetNoise<1)BlendDry(cleaned,filtered,wetNoise);
         r.ReferenceGuide=settings.SongGuide??settings.Guide;
         r.Study=preview?reference.Study:settings.Study??Performance.Listen(raw,settings.SongGuide??settings.Guide,settings.GuideOffset);
+        // Correct only a steady lead/lag supported independently by voice
+        // onsets and the melody guide. Never transfer a prior take's offset.
+        if(!preview&&backing!=null&&r.ReferenceGuide!=null){
+            r.GuideNudge=GuideShift(filtered,r.ReferenceGuide,settings.GuideOffset);
+            r.AutoShift=48*MixAdvice.Timing(r.Study,r.GuideNudge,0);
+        }
+        int nudge=settings.AutoTiming&&settings.Delay==0?r.AutoShift:0;
         var part=new float[r.To-r.From];Array.Copy(cleaned,r.From,part,0,part.Length);
         progress(76);
         if(dryOnly){r.Vocal=part;if(!preview)r.InputGain=Limit(.13/RefLevel(part),.06,15);}
@@ -244,9 +255,9 @@ namespace VoiceRoom {
         }
         progress(89);
         if(backing!=null){
-            int shift=(int)(settings.Delay*(R/1000.0))+nudge-settings.MicDelay;
+            int shift=(int)(settings.Delay*(R/1000.0))+nudge+settings.CaptureOrigin;
             int at=r.From+shift;
-            int musicFrames=Math.Min(backing.Length/2,raw.Length);
+            int musicFrames=Math.Min(backing.Length/2,raw.Length+settings.TakeStart);
             int voiceFrames=r.Vocal.Length/r.VocalChannels;
             int frames=Math.Max(musicFrames,voiceFrames+at);
             int begin=0,end=musicFrames;
@@ -265,7 +276,12 @@ namespace VoiceRoom {
             double mg=r.MusicGain*settings.Music/80.0;
             double blend=wet*fx.Blend*.01,voicePower=0,musicPower=0,adapt=1;
             double[] bass=new double[2],roomL=new double[1397],roomR=new double[1699];
+            // Only the mixed vocal gets this correction. Keep the original
+            // take, the separate mastered vocal and the instrumental intact.
+            var attacks=SingerAttack.ForTake(r.Vocal,r.VocalChannels,settings.SingerEntries,settings.SongOrigin+at,settings.BackingOverlaps);
+            int entry=0;
             for(int j=begin;j<frames;j++){
+                float switchGain=SingerAttack.TakeGain(attacks,ref entry,j-at);
                 // Stereo-linked envelopes keep the vocal image centered. Corrections
                 // are bounded and slow so that phrase dynamics remain intact.
                 if(blend>0&&j%240==0){
@@ -284,7 +300,7 @@ namespace VoiceRoom {
                         double amount=Math.Min(1,musicPower*62);
                         voice+=blend*((adapt-1)*voice-.145*amount*bass[ch]+.085*reflection);
                     }
-                    r.Mix[(j-begin)*2+ch]=(float)(voice*settings.Voice*.01+music);
+                    r.Mix[(j-begin)*2+ch]=(float)(voice*switchGain*settings.Voice*.01+music);
                 }
             }
             Finish(r.Mix,2,.91);

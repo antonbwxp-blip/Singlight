@@ -1,0 +1,216 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using Project=Singlight.Project;
+
+namespace VoiceRoom {
+ internal partial class Studio {
+    Device trackPreview;
+    double trackTime;
+    bool drawingTrack,scrubbingTrack,resumePreview;
+    int alternate;
+    double TrackSeconds{get{return back==null?0:back.Length/(2.0*Audio.Rate);}}
+    static string StampTrack(double value){return String.Format("{0}:{1:00}",(int)(value/60),(int)value%60);}
+    void InitTrackPreview(){
+        Btn("TrackPreview").Click+=delegate{ToggleTrackPreview();};
+        Btn("TrackStart").Click+=delegate{SeekTrack(0,trackPreview!=null);};
+        var slider=Slide("TrackSeek");
+        slider.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent,new MouseButtonEventHandler((o,e)=>{
+            if(Locked||!HasTrack)return;
+            resumePreview=trackPreview!=null;StopTrackPreview(false);scrubbingTrack=true;
+        }),true);
+        slider.AddHandler(UIElement.PreviewMouseLeftButtonUpEvent,new MouseButtonEventHandler((o,e)=>EndTrackSeek()),true);
+        slider.LostMouseCapture+=delegate{if(scrubbingTrack)Win.Dispatcher.BeginInvoke(new Action(EndTrackSeek));};
+        slider.ValueChanged+=delegate{
+            if(drawingTrack||!HasTrack||Locked)return;
+            if(scrubbingTrack){
+                trackTime=slider.Value;
+                Label("TrackNow").Text=StampTrack(trackTime);
+                if(recordDisplay!=null)recordDisplay.Paint(trackTime);
+            }else SeekTrack(slider.Value,trackPreview!=null);
+        };
+        Win.PreviewKeyDown+=(s,e)=>{
+            if(!OnRecord||e.Handled||stage!=null||!HasTrack||Locked||ToolsOpen||e.Key!=Key.Space||
+               e.OriginalSource is TextBoxBase||e.OriginalSource is ComboBox||e.OriginalSource is CheckBox||
+               Keyboard.Modifiers!=ModifierKeys.None)return;
+            e.Handled=true;if(!e.IsRepeat)ToggleTrackPreview();
+        };
+    }
+    void EndTrackSeek(){
+        if(!scrubbingTrack)return;
+        scrubbingTrack=false;SeekTrack(Slide("TrackSeek").Value,resumePreview);resumePreview=false;
+    }
+    void RefreshTrackPreview(bool idle){
+        bool visible=HasTrack&&stage==null;
+        var bar=Get<DockPanel>("AudioPreviewBar");
+        bar.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
+        bar.IsEnabled=idle;
+        if(!visible)return;
+        Btn("TrackPreview").Content=trackPreview==null?"Preview":"Pause";
+        drawingTrack=true;
+        try{
+            Slide("TrackSeek").Maximum=TrackSeconds;
+            Label("TrackEnd").Text=StampTrack(TrackSeconds);
+        }finally{drawingTrack=false;}
+        if(!scrubbingTrack&&play==null)DrawTrack(trackTime);
+    }
+    void DrawTrack(double seconds){
+        if(!HasTrack||stage!=null)return;
+        double v=Math.Max(0,Math.Min(TrackSeconds,seconds));
+        drawingTrack=true;
+        try{
+            Slide("TrackSeek").Value=v;
+            Label("TrackNow").Text=StampTrack(v);
+            if(recordDisplay!=null)recordDisplay.Paint(v,trackPreview??play);
+        }finally{drawingTrack=false;}
+    }
+    void TickTrackPreview(){
+        if(trackPreview!=null){
+            if(trackPreview.Ended){
+                string error=trackPreview.Error;StopTrackPreview(true);Refresh();
+                if(!String.IsNullOrEmpty(error))Say(error);
+            }else {trackTime=trackPreview.Seconds;DrawTrack(trackTime);}
+        }else if(play!=null&&HasTrack&&stage==null&&!scrubbingTrack){
+            double seconds=VideoClock()??0;
+            if(recordDisplay!=null)trackTime=Math.Max(0,Math.Min(TrackSeconds,seconds));
+            DrawTrack(seconds);
+        }
+    }
+    void StopTrackPreview(bool reset){
+        if(trackPreview!=null){
+            trackTime=trackPreview.Seconds;
+            trackPreview.Dispose();trackPreview=null;
+            Btn("TrackPreview").Content="Preview";
+        }
+        if(reset){trackTime=0;scrubbingTrack=resumePreview=false;}
+    }
+    void ToggleTrackPreview(){
+        if(trackPreview!=null){StopTrackPreview(false);Refresh();return;}
+        SeekTrack(trackTime,true);
+    }
+    void SeekTrack(double at,bool run){
+        if(!OnRecord||Locked||!HasTrack||stage!=null||ToolsOpen)return;
+        if(play!=null)position=play.Seconds;
+        StopPlaying();
+        trackTime=Math.Min(TrackSeconds,Math.Max(0,at));
+        if(run&&trackTime>=TrackSeconds-.02)trackTime=0;
+        try{
+            if(run){
+                FinishTone.Stop();
+                trackPreview=Device.Playback(back,2,trackTime,(float)(Slide("Monitor").Value/100),visualize:recordDisplay!=null);
+                trackPreview.Start();
+            }
+        }catch(Exception e){StopTrackPreview(false);Say("Could not preview this track. "+e.Message);}
+        Refresh();
+    }
+    // For older dual-video projects a vocal-only MP4 may never have been made.
+    // Reuse the original timeline and derive only the missing audio, in memory.
+    internal static float[] ReferenceAudio(Project p,int mode,int key,int size,bool movie){
+        int count=2*(int)Math.Round(p.Duration*Audio.Rate);
+        string music=p.PathFor(p.KeepVocals?"Backing.singlight.mp3":"Instrumental.mp3");
+        string full=p.PathFor(p.KeepVocals?"Instrumental.mp3":"Original.singlight.mp3");
+        string voice=p.PathFor("ACappella.mp3");
+        float[] samples;
+        if(mode==3)samples=PartAudio.Read(music,count,0);
+        else if(mode==2&&File.Exists(voice))samples=PartAudio.Read(voice,count,0);
+        else{
+            if(File.Exists(full))samples=PartAudio.Read(full,count,0);
+            else if(mode==1){
+                samples=PartAudio.Read(voice,count,0);
+                var bed=PartAudio.Read(music,count,0);
+                for(int i=0;i<count;i++)samples[i]+=bed[i];
+            }else throw new IOException("Restore the original or isolated vocal MP3 to hear this part.");
+            if(mode==2){
+                var bed=PartAudio.Read(music,count,0);
+                for(int i=0;i<count;i++)samples[i]-=bed[i];
+            }
+        }
+        if(key!=0)samples=PartRequest.Shift(samples,key);
+        return SongKey.Fit(samples,size,movie);
+    }
+    // A single imported song has no project or stems. Split it only on demand,
+    // and keep the source at its original pitch to avoid cumulative pitch shifts.
+    float[] fileOriginal,fileMusic,fileVocal;
+    int fileMode,fileKey;
+    void PrepareFileModes(float[] original,int key){
+        fileOriginal=original;fileKey=key;fileMode=0;
+        fileMusic=fileVocal=null;
+        if(original==null)return;
+        versionChange=true;
+        try{
+            var list=Pick("BackingMode");
+            list.ItemsSource=PartRequest.Modes.Skip(1).ToArray();
+            list.SelectedIndex=0;list.Visibility=Visibility.Visible;
+        }finally{versionChange=false;}
+    }
+    async Task SwitchFileMix(int mode,int key){
+        if(fileOriginal==null||mode<0||mode>2||mode==fileMode&&key==sessionKey)return;
+        bool running=trackPreview!=null;
+        double at=running?trackPreview.Seconds:trackTime;
+        Working("Preparing track");
+        try{
+            if(fileMusic==null&&stripped!=null&&sessionKey==fileKey)fileMusic=stripped;
+            if(mode!=0&&fileMusic==null)fileMusic=await RemoveSinger(fileOriginal);
+            if(mode==1&&fileVocal==null){
+                fileVocal=await Task.Run(()=>{
+                    var v=new float[fileOriginal.Length];
+                    for(int i=0;i<v.Length;i++)v[i]=fileOriginal[i]-fileMusic[i];
+                    return v;
+                });
+            }
+            var mix=mode==0?fileOriginal:mode==1?fileVocal:fileMusic;
+            var data=await Task.Run(()=>PartRequest.Shift(mix,key-fileKey));
+            var bed=fileMusic==null?null:mode==2?data:sessionKey==key&&stripped!=null?stripped:
+                await Task.Run(()=>PartRequest.Shift(fileMusic,key-fileKey));
+
+            if(key!=sessionKey)recordKeys.Reset(recordKeys.Detected,recordKeys.Manual,key);
+            back=data;stripped=bed;fileMode=mode;sessionKey=key;
+            ClearSmart();UpdateKeyHint();
+            if(Have){dirty=true;saved[2]=false;if(result!=null)result.Mix=null;}
+            Say(PartRequest.Modes[mode+1]+" ready. Preview the song or press Record to sing.");
+        }catch(OperationCanceledException){Say("Separation canceled. Kept the previous mix.");}
+        catch(Exception ex){Say("Kept the previous mix. "+ex.Message);}
+        finally{
+            versionChange=true;try{Pick("BackingMode").SelectedIndex=fileMode;}finally{versionChange=false;}
+            busy=false;Refresh();
+        }
+        if(Have&&dirty)await UpdateBackingMix();
+        if(OnRecord&&!Locked)SeekTrack(at,running);
+    }
+    async Task ChangeBackingMode(){
+        int mode=Pick("BackingMode").SelectedIndex;
+        if(versionChange||Locked||mode<0||!HasTrack)return;
+        if(fileOriginal!=null){await SwitchFileMix(mode,sessionKey);return;}
+        var live=recordParts;var project=pair;
+        if(live==null&&(project==null||mode>=versionsForSong.Count))return;
+        bool running=stage!=null?stage.Previewing:trackPreview!=null;
+        double at=stage!=null?stage.PreviewTime:trackPreview!=null?trackPreview.Seconds:trackTime;
+        if(live!=null){
+            if(mode==live.Mode)return;
+            await LoadTrack(backingPath,live.Song,false,sessionKey,false,live.WithMode(mode));
+            if(recordParts!=null)SetLiveMode(recordParts.Mode);
+        }else{
+            string file=versionsForSong[mode];
+            int fallback=versionAudio[mode];
+            await LoadTrack(file,project,false,sessionKey,false,null,fallback);
+            if(pair==project)SetPair(project,backingPath);
+        }
+        if(!Locked&&Have&&dirty)await UpdateBackingMix();
+        if(Locked||!OnRecord||!HasTrack)return;
+        if(stage!=null){
+            if(running)stage.PlayFrom(at);else stage.ShowFrame(at);
+        }else SeekTrack(at,running);
+    }
+    async Task UpdateBackingMix(){
+        try{await Render();}
+        catch(Exception ex){Recover(ex);}
+        finally{busy=false;Refresh();}
+    }
+ }
+}

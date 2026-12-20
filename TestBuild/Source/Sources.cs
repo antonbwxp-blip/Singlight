@@ -30,12 +30,16 @@ namespace Singlight {
         return String.Join("\n",CleanSheet(text));
     }
     internal static string GeniusSheet(string html){
+        string raw=GeniusRaw(html);
+        return raw==null?null:String.Join("\n",CleanSheet(raw));
+    }
+    internal static string GeniusRaw(string html){
         if(String.IsNullOrWhiteSpace(html))return null;
         var blocks=Regex.Matches(html,@"(?is)<div\b[^>]*\bdata-lyrics-container\s*=\s*['""]true['""][^>]*>(.*?)</div>",RegexOptions.None,TimeSpan.FromSeconds(1));
         var body=String.Join("\n",blocks.Cast<Match>().Select(x=>x.Groups[1].Value));
         body=Regex.Replace(body,@"(?i)<br\s*/?>","\n");
         body=WebUtility.HtmlDecode(Regex.Replace(body,"<[^>]*>",""));
-        return String.Join("\n",CleanSheet(body));
+        return body;
     }
     internal static string Genius(Project p,CancellationToken ct,Func<string,CancellationToken,string> fetch){
         if(String.IsNullOrWhiteSpace(p.Artist))return null;
@@ -55,7 +59,9 @@ namespace Singlight {
             if(song==null||!Same(BaseTitle(p.Title),BaseTitle(song.title))||
                 !SharedArtist(p.Artist,song.primary_artist==null?song.artist_names:song.primary_artist.name)||
                 !Regex.IsMatch(song.path??"",@"^/[\p{L}\p{N}_%-]{1,240}-lyrics$"))continue;
-            return GeniusSheet(fetch("https://genius.com"+song.path,ct));
+            var html=fetch("https://genius.com"+song.path,ct);
+            VoiceRoom.SingerCredits.Capture(p.Artist,p.Title,GeniusRaw(html));
+            return GeniusSheet(html);
         }
         return null;
     }
@@ -250,7 +256,7 @@ namespace Singlight {
     static string SearchSlug(string s){
         return Regex.Replace(Fold(s??"").ToLowerInvariant().Replace("'","").Replace("\u2019",""),"[^a-z0-9]+","-").Trim('-');
     }
-    internal static string DeeperPage(Project p,bool genius,CancellationToken ct,Func<string,CancellationToken,string> fetch){
+    internal static string DeeperPage(Project p,bool genius,CancellationToken ct,Func<string,CancellationToken,string> fetch,Action<string> credits=null){
         string artist=SearchSlug(Lead(p.Artist??"")),title=SearchSlug(BaseTitle(p.Title??""));
         if(artist.Length<2||title.Length<1||artist.Length+title.Length>165||artist=="unknown-artist")return null;
         string slug=artist+"-"+title;
@@ -272,8 +278,10 @@ namespace Singlight {
         string body=WebUtility.HtmlDecode(Regex.Replace(part,"<[^>]*>","",RegexOptions.None,timeout));
         var blocks=body.Replace("\r","").Split('\n').Select(t=>t.Trim()).ToArray();
         int start=Array.FindIndex(blocks,t=>Regex.IsMatch(t,@"(?i)^\[(intro|verse|chorus|pre-chorus|refrain)\b"));
-        var rows=CleanSheet(String.Join("\n",blocks.Skip(Math.Max(0,start))
-            .TakeWhile(t=>!Regex.IsMatch(t,@"(?i)^(lirik lagu |lyrics by |share\b|posted by |related\b|tags:|baca juga|lihat juga|copyright|advertisement)"))));
+        var annotated=String.Join("\n",blocks.Skip(Math.Max(0,start))
+            .TakeWhile(t=>!Regex.IsMatch(t,@"(?i)^(lirik lagu |lyrics by |share\b|posted by |related\b|tags:|baca juga|lihat juga|copyright|advertisement)")));
+        if(credits!=null)credits(annotated);
+        var rows=CleanSheet(annotated);
         return rows.Length>=4&&rows.Length<=700?String.Join("\n",rows):null;
     }
 
@@ -420,6 +428,10 @@ namespace Singlight {
             var search=TryRead(()=>hurricane?HurricaneCatalog(catalog,ct):hebrew?HebrewCatalog(catalog,ct,FetchLyrics):Lookup(catalog,ct,(url,token)=>{
                 var hits=early==null?FetchLyrics(url,token):early.Read(url,token);
                 if(raw==null&&sheet==null)raw=ExactSheet(catalog,hits);
+                foreach(var hit in Candidates(p,hits).Take(2)){
+                    VoiceRoom.SingerCredits.Capture(p.Artist,p.Title,hit.plainLyrics);
+                    VoiceRoom.SingerCredits.Capture(p.Artist,p.Title,hit.syncedLyrics);
+                }
                 return hits;
             }));
             var plain=early==null?TryRead(()=>Plain(p,ct)):early.PlainText;
@@ -446,6 +458,7 @@ namespace Singlight {
                         if(task==search&&task.Status==TaskStatus.RanToCompletion&&catalog.TimingPreview!=null)
                             replies.PreviewClock=catalog.TimingPreview;
                         if(String.IsNullOrWhiteSpace(body))continue;
+                        if(task!=search)VoiceRoom.SingerCredits.Capture(p.Artist,p.Title,body);
                         if(task==search){
                             if(String.IsNullOrWhiteSpace(catalog.Reference))continue;
                             replies.Catalog=catalog;

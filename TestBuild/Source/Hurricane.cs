@@ -336,7 +336,7 @@ namespace Singlight {
         p.LyricSource=p.TranscriptPreview?"Transcription accepted in preview":"Studio timing accepted in preview";
         p.Report=p.PartialTranscript?"Partial draft accepted. Use Edit lyrics to add any missing words.":
             p.TranscriptPreview?"You accepted the detected words. Use Edit lyrics to correct them.":
-            "You selected the studio timing. Use Sync lyrics to adjust it if needed.";
+            "Studio timing accepted.";
         p.TranscriptPreview=p.PartialTranscript=false;
     }
     static string CheckHurricane(Project p,string[] candidates,Action mismatch){
