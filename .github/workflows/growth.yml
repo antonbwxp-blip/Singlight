@@ -1,0 +1,48 @@
+name: Daily site totals
+on:
+  schedule:
+    - cron: '27 3 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/growth.yml']
+permissions:
+  contents: write
+  pages: write
+concurrency: singlight-daily-totals
+jobs:
+  snapshot:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Save public totals without counting a visit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import base64, datetime, json, re, subprocess
+          root = 'repos/' + __import__('os').environ['GITHUB_REPOSITORY'] + '/'
+          def gh(path,*args,data=None):
+              return subprocess.check_output(['gh','api',root+path,*args],input=data)
+          path='contents/growth.json'
+          doc=json.loads(gh(path))
+          rows=json.loads(base64.b64decode(doc['content']))
+          day=datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+          row=rows.pop() if rows and rows[-1]['date']==day else {'date':day}
+          try:
+              count=json.loads(subprocess.check_output(['curl','-fsS','--retry','2','--max-time','12','https://abacus.jasoncameron.dev/get/antonbwxp-blip.github.io/singlightviews']))['value']
+              if type(count)!=int or count<0: raise ValueError('invalid count')
+              row['views']=count
+          except Exception:
+              print('::warning::No page view sample today')
+          releases=json.loads(gh('releases?per_page=100','--paginate','--slurp'))
+          totals=[a['download_count'] for page in releases for r in page if not r['draft'] for a in r['assets'] if re.fullmatch(r'Singlight-Studio-[0-9.]+-Windows-x64\.zip',a['name'])]
+          if not totals: raise ValueError('Missing releases')
+          row['downloads']=sum(totals)
+          rows.append(row)
+          content=base64.b64encode((json.dumps(rows,indent=2)+'\n').encode()).decode()
+          if content!=''.join(doc['content'].split()):
+              gh(path,'-X','PUT','--input','-',data=json.dumps(dict(message='Update daily site totals '+day,sha=doc['sha'],content=content)).encode())
+              gh('pages/builds','-X','POST')
+          PY
