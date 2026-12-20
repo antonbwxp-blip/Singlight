@@ -13,7 +13,19 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Verify public CC BY example in private browser sessions
+      - name: Check deployed tutorial and public captions
+        shell: pwsh
+        run: |
+          $site='https://antonbwxp-blip.github.io/Singlight/'
+          $page=(Invoke-WebRequest $site).Content
+          if (!$page.Contains('Singlight-3.mp4') -or !$page.Contains('3.0.12')) {throw 'Homepage not updated'}
+          foreach ($path in 'studio3-en.vtt','studio3-he.vtt','Singlight-3.mp4') {
+            Invoke-WebRequest ($site+$path) -OutFile $path
+            if ($path.EndsWith('vtt') -and !(Get-Content $path -Raw).StartsWith('WEBVTT')) {throw 'Bad captions'}
+          }
+          if ((git hash-object Singlight-3.mp4) -ne 'a1c73db3db33b6544512a21b87e67f85221dd5e9') {throw 'Video mismatch'}
+      - if: always()
+        name: Verify public CC BY example in private browser sessions
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'

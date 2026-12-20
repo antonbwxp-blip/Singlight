@@ -33,10 +33,10 @@ namespace Singlight {
     using(var b=new Converter(t,c,msg,x=>{msg(x);result.TrySetResult(null);},x=>result.TrySetResult(x),x=>{})){
         await b.Open();
         for(int i=0;i<3&&!result.Task.IsCompleted;i++){
-            await Task.Delay(6500);
+            await Task.Delay(9200);
             if(c.Content is System.Windows.Forms.Integration.WindowsFormsHost){
                 var edge=(Microsoft.Web.WebView2.WinForms.WebView2)((System.Windows.Forms.Integration.WindowsFormsHost)c.Content).Child;
-                try{msg(await edge.CoreWebView2.ExecuteScriptAsync("document.body.innerText.slice(0,85)"));msg(await edge.CoreWebView2.ExecuteScriptAsync("Array.from(document.querySelectorAll('input,button')).filter(x=>x.offsetWidth).map(x=>x.placeholder||x.innerText).join('|').slice(0,95)"));}catch{}
+                try{msg(await edge.CoreWebView2.ExecuteScriptAsync("document.body.innerText.replace(/\\s+/g,' ').slice(85,176)"));msg(await edge.CoreWebView2.ExecuteScriptAsync("Array.from(document.querySelectorAll('button,a')).filter(x=>x.offsetWidth&&/convert|download|media|mp3|monkeys|verify/i.test(x.innerText)&&x.innerText.length<42).map(x=>x.innerText.trim()).join('|').slice(0,95)"));}catch{}
             }
         }
         if(await Task.WhenAny(result.Task,Task.Delay(52000))==result.Task&&result.Task.Result!=null){

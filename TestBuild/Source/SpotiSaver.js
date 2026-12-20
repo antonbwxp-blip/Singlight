@@ -28,7 +28,7 @@
   if (!primary) {
     const boxes=inputs.filter(el=>/https|link|url|spotify|youtube/i.test(el.placeholder+' '+el.name+' '+el.type));
     const field=boxes.length===1?boxes[0]:inputs.length===1?inputs[0]:null;
-    const load=/^(?:convert(?: to mp3)?|download(?: now)?|search|start|fetch(?: video)?|go|paste and download|get mp3)$/i;
+    const load=/^(?:convert(?: to mp3)?|download(?: now)?|search|start|fetch(?: video)?|go|paste and download|get mp3|get media(?: →)?)$/i;
     if (stage==='fill'){
       if(!field)return 'fill';
       if(field.value&&field.value.trim()!==url)return 'manual';
@@ -44,7 +44,11 @@
       return 'result';
     }
     if(stage!=='result')return 'manual';
-    const downloads=buttons.filter(b=>!b.closest('form')&&/^(?:download(?: (?:as )?mp3| track| song)?|save mp3|mp3(?: download)?)$/i.test(label(b)));
+    if(site==='https://spotidown.com' && !document.documentElement.dataset.singlightRequest && /monkeys spinning monkeys/i.test(document.body.innerText)){
+      const links=buttons.filter(b=>/^get download link$/i.test(label(b)));
+      if(links.length===1){document.documentElement.dataset.singlightRequest='1';links[0].click();return 'result';}
+    }
+    const downloads=buttons.filter(b=>!b.closest('form')&&/^(?:download(?: (?:as )?mp3| track| song)?|save mp3|convert to mp3|mp3(?: download)?)$/i.test(label(b)));
     if(downloads.length===0)return 'result';
     if(downloads.length!==1||!((field&&field.value.trim()===url)||items('a[href]').some(a=>a.href===url)))return 'manual';
     downloads[0].click();
