@@ -394,25 +394,21 @@
      </Grid>
      <Grid Grid.Row="2" x:Name="TakeControls" Height="58" Margin="0,10">
       <Grid.ColumnDefinitions>
-       <ColumnDefinition Width="297*"/><ColumnDefinition Width="190*"/><ColumnDefinition Width="297*"/>
+       <ColumnDefinition Width="166*" MaxWidth="166"/><ColumnDefinition Width="490*"/><ColumnDefinition Width="166*" MaxWidth="166"/>
       </Grid.ColumnDefinitions>
-      <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Right">
-       <StackPanel Orientation="Horizontal" Margin="0,0,10,0">
+      <Viewbox Grid.Column="1" StretchDirection="DownOnly" HorizontalAlignment="Center">
+       <StackPanel Orientation="Horizontal">
         <Button x:Name="Play" Height="44" Width="105" Background="{DynamicResource SlControl}" Padding="8,0">▶   Play</Button>
-        <Button x:Name="Rewind" Margin="8,0" Height="44" Width="47" FontSize="21" FontFamily="Segoe MDL2 Assets" Padding="0" ToolTip="Return to start">&#xE892;</Button>
-        <Button x:Name="Cut" Margin="8,0,0,0" Height="44" Padding="13,0" Foreground="{DynamicResource SlSecond}" ToolTip="Recover quiet words or fine-tune both ends of your take">Adjust trim</Button>
-       </StackPanel>
-      </Viewbox>
-      <Viewbox Grid.Column="1" StretchDirection="DownOnly">
-       <Button x:Name="Record" Height="55" Width="190" FontSize="18" Background="{DynamicResource SlCoral}" Foreground="{DynamicResource SlOnCoral}" HorizontalAlignment="Center" ToolTip="Record or stop  •  Ctrl + R">
+        <Button x:Name="Rewind" Margin="10,0" Height="44" Width="47" FontSize="21" FontFamily="Segoe MDL2 Assets" Padding="0" ToolTip="Return to start">&#xE892;</Button>
+        <Button x:Name="Cut" Margin="0,0,14,0" Height="44" Padding="13,0" Foreground="{DynamicResource SlSecond}" ToolTip="Recover quiet words or fine-tune both ends of your take">Adjust trim</Button>
+        <Button x:Name="Record" Height="55" Width="190" FontSize="18" Background="{DynamicResource SlCoral}" Foreground="{DynamicResource SlOnCoral}" HorizontalAlignment="Center" ToolTip="Record or stop  •  Ctrl + R">
         <StackPanel Orientation="Horizontal"><Border x:Name="Dot" Background="{DynamicResource SlOnCoral}" CornerRadius="10" Width="17" Height="17" Margin="0,1,12,0"/><TextBlock x:Name="RecordText" Text="Record"/></StackPanel>
-       </Button>
+        </Button>
+        <Button x:Name="Comp" HorizontalAlignment="Right" Height="44" Width="128" Margin="12,0,0,0" Padding="6,0" Foreground="{DynamicResource SlAccent}" Visibility="Collapsed">Keep take</Button>
+       </StackPanel>
       </Viewbox>
       <Viewbox Grid.Column="2" StretchDirection="DownOnly" HorizontalAlignment="Right">
-       <StackPanel Orientation="Horizontal" Margin="8,0,0,0">
-        <Button x:Name="Comp" HorizontalAlignment="Right" Height="44" Width="128" Margin="0,0,7,0" Padding="6,0" Foreground="{DynamicResource SlAccent}" Visibility="Collapsed">Keep take</Button>
-        <Button x:Name="Export" HorizontalAlignment="Right" Height="44" Width="154" Background="{DynamicResource SlSecond}" Foreground="{DynamicResource SlOnSecond}" ToolTip="Save only this version as WAV or MP3  •  Ctrl + S">Save audio</Button>
-       </StackPanel>
+       <Button x:Name="Export" Margin="12,0,0,0" HorizontalAlignment="Right" Height="44" Width="154" Background="{DynamicResource SlSecond}" Foreground="{DynamicResource SlOnSecond}" ToolTip="Save only this version as WAV or MP3  •  Ctrl + S">Save audio</Button>
       </Viewbox>
      </Grid>
            <Grid Grid.Row="3" Height="44">

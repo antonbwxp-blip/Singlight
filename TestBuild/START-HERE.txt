@@ -1,4 +1,6 @@
-Singlight Studio 3.1.16 TEST
+Singlight Studio 3.1.17 TEST
+
+On Record, Play, Return to start, Adjust trim and New take sit together in the center. Save stays on the right.
 
 While your video is being made, the record glows and the time remaining updates as Singlight measures progress. The estimate can change as vocal separation finishes and video rendering begins. Choose Preview glow to see the animation before starting.
 
