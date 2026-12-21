@@ -10,7 +10,7 @@ Create editable karaoke, rehearse a duet and record your part on Windows. Singli
 
 - [How to isolate vocals and practice a song on Windows](https://antonbwxp-blip.github.io/Singlight/practice-with-isolated-vocals.html)
 
-- [Watch the 17-chapter Singlight walkthrough with a narrated introduction, on-screen steps and a searchable transcript](https://antonbwxp-blip.github.io/Singlight/#learn)
+- [Watch the fully narrated 2:28 duet guide with English captions and a searchable transcript](https://antonbwxp-blip.github.io/Singlight/#learn)
 
 - [How to make a karaoke video from an MP3 on Windows](https://antonbwxp-blip.github.io/Singlight/how-to-make-karaoke-video.html)
 - [How to record and master karaoke vocals at home](https://antonbwxp-blip.github.io/Singlight/how-to-record-karaoke-vocals.html)
