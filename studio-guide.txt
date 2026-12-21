@@ -1,14 +1,34 @@
-Singlight Studio 3.1.17
+Singlight Studio 3.1.48
 
-On Record, Play, Return to start, Adjust trim and New take sit together in the center. Save stays on the right.
+Imported LRC lines use the isolated vocals to estimate word timing when word timestamps are missing. In Live lyrics, Auto calibrate timing checks an existing arrangement on this PC. Listen back and use Undo if the estimate is off.
 
-While your video is being made, the record glows and the time remaining updates as Singlight measures progress. The estimate can change as vocal separation finishes and video rendering begins. Choose Preview glow to see the animation before starting.
+In Settings > Background, select any mix of effects for Live lyrics, Record and exported videos. Try Northern Lights with Fireflies for a soft glow or Pulse Bars with Starfield for faster songs. Silk Waves swell with the music and Echo Rings ripple gently on strong beats. Off clears all effects. Your choices are saved on this PC. The moving fill edge is now half as thick. Letter outline still adjusts each letter separately.
 
-Live lyrics scrolls smoothly, with the next line rising into view. Matching lyric sources can supply paragraph breaks when you create a song or choose Check online lyrics. Select a word and press Enter to split a paragraph or Backspace to join it. Singlight remembers manual joins.
+The circular arrow beside Recent projects looks for missing projects in the current output folder and Videos\Singlight. If none are found, choose a .singlight file from another folder. Recovery adds the project to the list without switching songs. It cannot recreate permanently deleted files.
+
+Use − and + to change lyric size in Live lyrics and Record. Each view remembers its own size. Right-click either size button in Live lyrics for the song’s typeface, background and other details.
+
+In Settings, Letter outline adjusts the black border around each letter from 0% to 200% in 1% steps with lyric effects enabled. Use the arrow keys for fine adjustments. Click the percentage to reset it. Preview and Volume are below the Record display. The ball leaves a short streak only while sliding on held notes. The ball follows the bright fill edge, which has a finer dark border. A tiny spark lifts off as you sing. Choose Liquid Light, Aurora, Starlight or Simple in Settings. In Settings, turn on Show cue ball to adjust Ball size and Slide on held notes. Click the ball size percentage to reset it to 100%. With sliding off, the ball bounces on the words in time with the fill. After a pause of 1.5 seconds or longer, the next phrase starts at 15% opacity and brightens most in the final second. It reaches full brightness on the first word. After eight seconds or more between your visible phrases, the next line fades in over four seconds, including when the second singer’s words are hidden.
+
+Preview take in Live lyrics follows your current mix, including changes during playback.
+
+Creation messages glide from the left edge through the center to the right edge. YouTube imports keep the selected artwork when available. Matching local projects can share a missing cover.
+
+During creation, messages glide across the space below the cards. The time estimate stays beside the bottom action. Versions of the same song share one entry in Recent projects.
+
+Me and Second singer follow the two accents in your Settings color scheme. Custom dark lyric backgrounds use lighter tints when the studio is in a light theme.
+
+In duets, the stage shows only your lyrics when the second singer is audible. Instrumental and Lead only show both parts. Who sings always keeps the complete lyrics.
+
+During an instrumental intro or break, three dots mark the wait. The countdown starts up to eight seconds before the entrance. After a long break the line fades in during the last four seconds. The dots and countdowns appear above the lyrics in both solo and duet arrangements.
+
+On Record, playback, trimming and recording controls sit together in the center. Save stays on the right. During project creation the glowing record shows an estimated time remaining as work progresses.
+
+Live lyrics picks up paragraph breaks from matching lyric sources. Check online lyrics can add them to an existing arrangement. Use Enter to split or Backspace to join at the selected word. Your manual joins are remembered on later checks.
 
 Type a song or artist in Create karaoke, then select a result with the mouse or arrow keys and Enter. Search terms go to YouTube. Paste a Spotify or YouTube link to import directly. Use only music you have permission to download and use.
 
-Live lyrics records with the mix selected in Who sings. Full vocals keeps the original singing throughout. My arrangement follows your singer assignments. After recording, choose Preview take to hear your voice with the music. Use Play for the arrangement alone. Open Record to adjust or save your take.
+Live lyrics records with the mix selected in Who sings. Original mix plays the original singing and music together. A cappella plays the voices without the music. My arrangement follows your singer assignments. Choose Preview take to hear your voice with the music. Use Play to hear the selected backing track alone. Open Record to adjust or save your take.
 
 On Record, use the slim arrow beside Vocal studio to hide or restore the panel. Hiding the panel leaves your filter settings unchanged.
 
@@ -18,7 +38,7 @@ Singer changes save immediately. If Windows has the arrangement file open, Singl
 
 Extract the entire ZIP and open SinglightStudio.exe. Keep the engine and DLLs together. This build is self-signed. Windows may show an unknown publisher warning. No certificate installation is required.
 
-In Settings, use the app color scheme menu to choose from 24 palettes. Singlight remembers your selection. Video colors are separate.
+The app color scheme in Settings also applies to Live lyrics videos.
 
 Vocal separation
 Choose the quality in Create karaoke before loading or creating a new track. Standard makes one pass. Enhanced checks both polarities and restores instrumental detail. Ultra also compares a second stereo perspective half a frame later. It reduces centered vocal remnants and protects transients and low frequencies. All three can use graphics acceleration and retry on the CPU. Results depend on the song.
@@ -32,7 +52,9 @@ Each word fills in its singer’s color as it plays. The finished line moves up 
 
 Choose a song above Who sings? or press Ctrl+O to open a Song.singlight file. Press First line to skip a long intro. Space pauses or resumes playback. F11 toggles full screen. Ctrl+1, Ctrl+2 and Ctrl+3 switch between Create karaoke, Record and Live lyrics.
 
-In Create karaoke, Videos to export starts at None. Select Instrumental, With vocals, A cappella, a pair or All three to enable the video controls. Keep Create live lyrics checked to save the original mix, instrumental and isolated vocals for singing. Clear it for video alone. Changing output types on an existing song creates a separate project. Older projects may need the original MP3.
+In Create karaoke, use Choose audio or drop an MP3 or WAV file. Singlight separates the audio directly from the selected recording and keeps your source file intact. Projects use MP3 tracks for playback.
+
+In Record, click Create video beside Save mix and choose Original mix, Recorded mix, Instrumental, A cappella or My arrangement. The soundtrack choice leaves your preview and visible lyrics unchanged. A selected solo voice is also available. Recorded mix uses this song’s current session mix, with its own start time and trim. The other choices export the full song. Video defaults to 1080p. Choose Faster export (720p) for a quicker render. Both options save an MP4 at 30 fps with your lyric effects and artwork.
 
 Online lyric matching and duet detection run automatically. Singlight uses the recorded vocals for lyric timing. It corrects a consistent offset when several vocal entries agree and preserves manual editor timing. In Settings, Project ready sound controls the chime for completed exports.
 
@@ -43,9 +65,9 @@ Click a word to jump to its start. Playback continues if the song is playing and
 - Me (1) plays the instrumental while you sing. For explicitly shared lines, Singlight can retain a separate second voice or a clear stereo harmony. Voices centered together in a single recording cannot always be separated.
 - Second singer (2) keeps the recorded vocals with the music. On a shared track you hear the original mix for that part, including voices that overlap. Projects with separate vocal tracks use the second singer and music.
 
-In a solo arrangement, an eight-second countdown appears below the record before the first line and after rests of two seconds or longer. Both singer labels stay hidden.
+In a solo arrangement, a countdown appears below the record up to eight seconds before the first line and after rests of at least 1.5 seconds. Shorter breaths leave the counter blank. Both singer labels stay hidden.
 
-When both parts are assigned, Your turn appears to the left of the record and Second singer to the right. The active part glows in its lyric color. A countdown under each label shows the last eight seconds before that singer comes in. The glow stays on between lines until the next singer starts. Both labels dim during instrumental breaks longer than five seconds and disappear in solo arrangements.
+When both parts are assigned, Your turn appears to the left of the record and Second singer to the right. The active part glows in its lyric color. Each singer’s countdown appears above the lyrics in their color. When both count down together, yours is on the left. The glow stays on between lines until the next singer starts. Both labels dim during instrumental breaks longer than five seconds and disappear in solo arrangements.
 
 When you switch singers, the second singer fades in or out while the music continues at the same level. Singlight adjusts both fades to the sound and the length of the phrase. If a held note from the previous singer overlaps a new voice on a shared track, Singlight can soften the continuing note. Voices that share the same pitch may still be audible. When your own voice carries into the same handoff, the mix gently reduces the overlap. Your original take and separate mastered vocal stay intact.
 
@@ -61,18 +83,18 @@ Click Auto recognize in Who sings? to listen for different voices on this PC. Si
 
 Unclear phrases keep their existing assignment. If you already assigned every word, you can review how many words would change before deciding whether to apply the result. Use Undo to restore your previous arrangement.
 
-My arrangement plays the parts you assigned. The other dropdown options let you listen to reference mixes. Lead only and Second singer only are estimates when voices share a track. Record and Use in Record always take your arrangement from the editor.
+My arrangement plays the parts you assigned. The other dropdown options let you listen to reference mixes. Lead only and Second singer only are estimates when voices share a track. Record and Use in Record keep the mix selected in the editor.
 
 Adjust the display
 
-Live lyrics shows playback on the left and Who sings? on the right. Playback buttons are centered under the lyrics, with the timeline and volume just below. Drag the handle between the panels to resize them. The song picker follows the width of the panel. Double-click the handle to reset it. Use A− or A+ to resize the editor words, or hold Ctrl while scrolling. Click the size to reset it. Style controls the live performance display. The editor follows the preview typeface while keeping its own word size.
+Live lyrics shows playback on the left and Who sings? on the right. Playback buttons are centered under the lyrics, with the timeline and volume just below. Drag the handle between the panels to resize them. The song picker follows the width of the panel. Double-click the handle to reset it. Use A− or A+ to resize the editor words, or hold Ctrl while scrolling. Click the size to reset it. Right-click a preview size button to adjust the live performance display. The editor follows the preview typeface while keeping its own word size.
 
-The Record tab has its own A− and A+ controls for live lyrics. Click the percentage to reset to 100%. Singlight remembers your settings.
+The Record tab has its own − and + controls for live lyrics. Singlight remembers your settings.
 
 Best takes
-Record with a Live lyrics project. Choose Keep take, record another performance in the same key, then choose Best takes. Singlight compares the timing, coverage, pitch and clipping of whole Me phrases. It uses a different take only when the score is clearly better. Listen in Mastered or Mix. Original still plays your latest raw take. Undo best returns to that take alone.
+Record another performance in the same Live lyrics project and key. Singlight automatically compares the takes from this session. Singlight compares the timing, coverage, pitch and clipping of whole Me phrases. It uses a different take only when the score is clearly better. Listen in Mastered or Mix. Original still plays your latest raw take. In Record, choose Takes to undo the blend or restore an earlier take.
 
-Shift-click Best takes to keep an additional recording. Right-click the button to restore or forget a kept take. Kept takes stay in memory only until you close Singlight. Use Save original to keep a raw recording on disk.
+Only exports are permanent. Singlight forgets session takes when you close it without asking. For long sessions, older takes may use private temporary storage that Windows removes on close. Existing projects, imported files and exports are unchanged.
 
 Vocal filters
 Vocal repair combines the two older repair controls. Pitch and noise reduction remain independent. The microphone section offers automatic input adaptation and clip repair. Echo time and reverb decay become available when you turn up their effects.
@@ -87,9 +109,9 @@ Recent projects can open older projects from the remaining audio and timed lyric
 
 Turn on Settings > Skip long intros when recording to begin four seconds before the first lyric when the intro lasts at least ten seconds. This works in Record and Live lyrics. Your saved mix includes the full intro unless you trim the music. The original take starts when your microphone starts. Short intros, audio files without lyric timing and solo recordings start as usual.
 
-In Live lyrics, press Record beside Play or use Ctrl+R to record with your arrangement. The same controls are available in full screen. Stop or Ctrl+R takes you to Record for playback, effects and saving. You can choose a microphone in Record before starting. Microphone takes stay in memory until you save them.
+In Live lyrics, press Record beside Play or use Ctrl+R to record with your arrangement. The same controls are available in full screen. Stop or Ctrl+R keeps you in Live lyrics for playback. Open Record for effects, earlier takes and saving. You can choose a microphone in Record before starting. Export any takes you want to keep before closing Singlight.
 
-In Record, press Preview to listen before recording. The track menu offers My arrangement for live songs, With vocals, A cappella and Instrumental. Choose the track you want before recording. Monitor controls listening volume. An imported audio file is separated locally when you first request an isolated part.
+In Record, press Preview to listen before recording. Live songs offer My arrangement, Original mix, A cappella, Instrumental, Second singer only and Lead only. Choose the track you want before recording. Volume controls listening volume. An imported audio file is separated locally when you first request an isolated part.
 
 Use Your vocal to adjust your recorded voice and Instrumental to adjust the music and the second singer together. Singlight trims edge clicks and silence automatically, and checks for consistent timing offsets when a melody guide is available. Adjust trim lets you keep the full take, change either edge or adjust vocal timing for this take. Choose Auto to restore automatic timing. The original microphone take stays intact.
 
