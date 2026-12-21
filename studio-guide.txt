@@ -1,8 +1,24 @@
-Singlight Studio 3.0.19
+Singlight Studio 3.1.11
+
+Type a song or artist in Create karaoke, then select a result with the mouse or arrow keys and Enter. Search terms go to YouTube. Paste a Spotify or YouTube link to import directly. Use only music you have permission to download and use.
+
+After recording in Live lyrics, choose Preview take to hear your voice with the music. Use Play for the arrangement alone. Open Record to adjust or save your take.
+
+On Record, use the slim arrow beside Vocal studio to hide or restore the panel. Hiding the panel leaves your filter settings unchanged.
+
+A small, windowless Singlight process watches for unexpected exits and closes with the app. Local crash reports include recent editor actions, save and playback preparation times, UI stalls and a Windows exit code when available. No audio or lyrics are included.
+
+Singer changes save immediately. If Windows has the arrangement file open, Singlight saves a .next copy and checks it when reopening the song. Keep the Arrangements folder with this portable installation.
 
 Extract the entire ZIP and open SinglightStudio.exe. Keep the engine and DLLs together. This build is self-signed. Windows may show an unknown publisher warning. No certificate installation is required.
 
 In Settings, use the app color scheme menu to choose from 24 palettes. Singlight remembers your selection. Video colors are separate.
+
+Vocal separation
+Choose the quality in Create karaoke before loading or creating a new track. Standard makes one pass. Enhanced checks both polarities and restores instrumental detail. Ultra also compares a second stereo perspective half a frame later. It reduces centered vocal remnants and protects transients and low frequencies. All three can use graphics acceleration and retry on the CPU. Results depend on the song.
+
+Swap singers
+Press Swap singers in Who sings? to trade every Me and Second singer assignment in one click. Shift-click to swap just the selected words. The change saves immediately. Undo restores the previous arrangement.
 
 Live lyrics
 
@@ -18,7 +34,7 @@ Choose your part
 
 Click a word to jump to its start. Playback continues if the song is playing and stays paused otherwise. Drag across several lines or Shift-click to extend a selection. Drag to the top or bottom of the list to scroll. Click a section heading to select a section. Click a timestamp to hear that line. Double-click a word to edit its spelling or timing.
 
-- Me (1) plays the instrumental while you sing.
+- Me (1) plays the instrumental while you sing. For explicitly shared lines, Singlight can retain a separate second voice or a clear stereo harmony. Voices centered together in a single recording cannot always be separated.
 - Second singer (2) keeps the recorded vocals with the music. On a shared track you hear the original mix for that part, including voices that overlap. Projects with separate vocal tracks use the second singer and music.
 
 In a solo arrangement, an eight-second countdown appears below the record before the first line and after rests of two seconds or longer. Both singer labels stay hidden.
@@ -33,7 +49,7 @@ Select the first word of a paragraph and press Enter to separate paragraphs. Sel
 
 Singer assignments
 
-Check online lyrics searches by artist and title for named verses and choruses. Singlight matches those credits to your words in song order. The audio stays on your computer. Your manual choices take priority. You can undo a lookup. Opening a saved arrangement will not run an online search automatically.
+Check online lyrics also checks the local audio for gaps followed by rushed lyrics. A matching repeated chorus can restore the timing without changing your singer choices. Undo reverses the whole check. Check online lyrics compares words and singer credits by artist and title. Even plain lyrics count. Word substitutions need two agreeing sites and matching words on both sides. Conflicting readings require a two-thirds majority repeated in the same context. Common missing apostrophes can be restored when two sources agree. Manual edits, uncertain words and timing stay intact. The supported count shows how many words agree across sites. Corrections autosave to this arrangement only. Singlight matches those credits to your words in song order. The audio stays on your computer. Your manual choices take priority. You can undo a lookup. Opening a saved arrangement will not run an online search automatically.
 
 Click Auto recognize in Who sings? to listen for different voices on this PC. Singlight compares vocal tone, pitch, sustained notes and phrasing. A second pass compares shorter passages with clear examples of each voice from the song. It also uses matched singer credits. Your manual choices help identify which part you want. Without manual choices, the first clear vocal group becomes Me. Similar voices, changes in register and overlapping vocals can make this estimate unreliable.
 
@@ -43,9 +59,21 @@ My arrangement plays the parts you assigned. The other dropdown options let you 
 
 Adjust the display
 
-Drag the handle between Who sings? and the lyric display. The song picker follows the width of the panel. Double-click the handle to reset it. Use A− or A+ to resize the editor words, or hold Ctrl while scrolling. Click the size to reset it. Style controls the live performance display.
+Live lyrics shows playback on the left and Who sings? on the right. Playback buttons are centered under the lyrics, with the timeline and volume just below. Drag the handle between the panels to resize them. The song picker follows the width of the panel. Double-click the handle to reset it. Use A− or A+ to resize the editor words, or hold Ctrl while scrolling. Click the size to reset it. Style controls the live performance display. The editor follows the preview typeface while keeping its own word size.
 
 The Record tab has its own A− and A+ controls for live lyrics. Click the percentage to reset to 100%. Singlight remembers your settings.
+
+Best takes
+Record with a Live lyrics project. Choose Keep take, record another performance in the same key, then choose Best takes. Singlight compares the timing, coverage, pitch and clipping of whole Me phrases. It uses a different take only when the score is clearly better. Listen in Mastered or Mix. Original still plays your latest raw take. Undo best returns to that take alone.
+
+Shift-click Best takes to keep an additional recording. Right-click the button to restore or forget a kept take. Kept takes stay in memory only until you close Singlight. Use Save original to keep a raw recording on disk.
+
+Vocal filters
+Vocal repair combines the two older repair controls. Pitch and noise reduction remain independent. The microphone section offers automatic input adaptation and clip repair. Echo time and reverb decay become available when you turn up their effects.
+
+Reference · beta starts at zero. Try 30% on a Live lyrics project. It gently follows the original dynamics, tone and isolated phrase entries. Tune to song also uses the original melody. Set pitch correction to zero to keep your own pitch. No reference audio is copied into your vocal. A project with only a melody guide can offer pitch and timing help only.
+
+Vocal blend works on Mix. With Live lyrics it also checks the original song’s bass, brightness and loudness. Smart double in Space & colour adds width to sustained and layered passages. Original always stays dry.
 
 Record and mix
 
