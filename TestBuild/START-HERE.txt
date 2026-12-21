@@ -1,4 +1,4 @@
-Singlight Studio 3.1.10 TEST
+Singlight Studio 3.1.11 TEST
 
 Type a song or artist in Create karaoke, then select a result with the mouse or arrow keys and Enter. Search terms go to YouTube. Paste a Spotify or YouTube link to import directly. Use only music you have permission to download and use.
 
