@@ -1,5 +1,8 @@
 {
   "since": "2026-12-21",
-  "updated": "2026-12-21T05:10:17.505Z",
-  "counts": {}
+  "updated": "2026-12-21T08:37:54.483Z",
+  "counts": {
+    "from-direct": 4,
+    "country-ZZ": 4
+  }
 }
