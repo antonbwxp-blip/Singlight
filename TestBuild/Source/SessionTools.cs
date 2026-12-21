@@ -14,11 +14,28 @@ namespace VoiceRoom {
     internal static readonly string[] Labels=Enumerable.Range(-6,13).Select(Label).ToArray();
     internal static int Clamp(int n){return Math.Max(-6,Math.Min(6,n));}
     internal static string Label(int n){return n==0?"Original":n.ToString("+0;-0",CultureInfo.InvariantCulture);}
-    internal static string Filter(int shift){
+    internal static string Filter(int shift,bool legacy=false){
         if(shift==0)return "";
         if(shift < -12||shift > 12)throw new ArgumentOutOfRangeException("shift");
-        int rate=(int)Math.Round(48000*Math.Pow(2,shift/12.0));
-        return "aresample=48000,asetrate="+rate+",aresample=48000,atempo="+(48000.0/rate).ToString("0.##########",CultureInfo.InvariantCulture)+",";
+        double ratio=Math.Pow(2,shift/12.0);
+        if(legacy){
+            int rate=(int)Math.Round(Audio.Rate*ratio);
+            return "aresample=48000,asetrate="+rate+",aresample=48000,atempo="+(48000.0/rate).ToString("0.##########",CultureInfo.InvariantCulture)+",";
+        }
+        // A transient reset at each drum hit can also disturb held notes.
+        // Keep the low band continuous and use fast attacks on the highs.
+        // Process the two stereo channels together to preserve their image.
+        string pitch="rubberband=channels=together:pitchq=quality:window=short:pitch="+
+            ratio.ToString("0.############",CultureInfo.InvariantCulture);
+        // Empirical short-window attack offset at 48 kHz (about 6 ms at -5).
+        // Give the filter a quiet lead-in and enough tail to trim this offset.
+        int lag=(int)Math.Round(864*(1/ratio-1));
+        return "aresample=48000,adelay=2400S:all=1,"+(lag>0?"apad=pad_len="+lag+",":"")+
+            "acrossover=split=1400:order=8th[low][high];"+
+            "[low]aresample=24000,"+pitch+":transients=smooth,aresample=48000[body];"+
+            "[high]"+pitch+":transients=crisp[attack];"+
+            "[body][attack]amix=inputs=2:normalize=0,atrim=start_sample="+(2400+lag)+
+            ",asetpts=PTS-STARTPTS,alimiter=limit=0.98:attack=4:release=60:level=0:latency=1,";
     }
     internal static byte[] Guide(byte[] raw,int shift){
         if(raw==null||shift==0)return raw;

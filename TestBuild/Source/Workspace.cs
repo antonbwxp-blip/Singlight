@@ -66,7 +66,8 @@ namespace VoiceRoom {
         return path;
     }
     public int RecentHeight,SessionWidth=292;
-    public bool VocalStudioHidden,HideCueBall;
+    public double RecordVolume=85,LiveVolume=68;
+    public bool VocalStudioHidden,HideCueBall,MuteBetweenLyrics,DisableAutoBestTake;
     public bool SlideOnHeldNotes=true;
     public int CueBallPercent=100,LetterOutlinePercent=100;
     public string LyricEffect="Liquid Light";
@@ -335,6 +336,13 @@ namespace VoiceRoom {
             Tune=(int)Slide("Tune").Value,Noise=(int)Slide("Reduce").Value,Mode=Pick("PitchMode").SelectedIndex,
             Music=(int)Slide("Music").Value,Voice=(int)Slide("VoiceGain").Value,Delay=0,
             Enabled=Get<CheckBox>("Filters").IsChecked==true};
+    }
+    void RememberVolume(Slider slider,double saved,Action<double> update){
+        if(!double.IsNaN(saved))slider.Value=Math.Max(slider.Minimum,Math.Min(slider.Maximum,saved));
+        slider.ValueChanged+=(sender,e)=>{
+            update(e.NewValue);
+            persist.Stop();persist.Start();
+        };
     }
     void StoreSettings(){
         persist.Stop();Preferences.Data.Last=CapturePreset();

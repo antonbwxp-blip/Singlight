@@ -150,7 +150,7 @@ namespace VoiceRoom {
     void FinishEditorTake(bool review){
         takingInEditor=false;
         livePane.TakeState(false,false,review?(result!=null&&result.Mix!=null?
-            composite!=null?"Preview take includes the best phrases. Open Record to undo or save.":"Preview take to hear your mix. Save in Record before closing.":"Open Record to review the original take."):
+            composite!=null?"Preview take includes the best phrases. In Record, uncheck Best take to hear this take alone.":"Preview take to hear your mix. Save in Record before closing.":"Open Record to review the original take."):
             "Recording did not start or was too short. Check the selected microphone in Record.");
         Refresh();
     }

@@ -167,6 +167,7 @@ namespace VoiceRoom {
                 });
             }
             var mix=mode==0?fileOriginal:mode==1?fileVocal:fileMusic;
+            if(key!=fileKey)Say("Changing the key to "+SongKey.Label(key)+". This can take a few seconds.");
             var data=await Task.Run(()=>PartRequest.Shift(mix,key-fileKey));
             var bed=fileMusic==null?null:mode==2?data:sessionKey==key&&stripped!=null?stripped:
                 await Task.Run(()=>PartRequest.Shift(fileMusic,key-fileKey));

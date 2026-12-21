@@ -925,6 +925,11 @@ namespace VoiceRoom {
     }
     // Keep both singers on the cue clock. Only the carousel uses this view,
     // so skipped words never enter the preview, history or text measurement.
+    internal static Arrangement ShownLyrics(Arrangement a,int mode,out bool duet){
+        duet=a.Words.Any(w=>Arrangement.RoleFor(w.Role)==PartRole.Me)&&
+             a.Words.Any(w=>Arrangement.RoleFor(w.Role)==PartRole.Backing);
+        return duet&&PartPlan.PlaysSecondSinger(mode,true)?MyLines(a):a;
+    }
     static Arrangement MyLines(Arrangement song){
         var words=new System.Collections.Generic.List<PartWord>();
         bool skipped=false;
@@ -956,10 +961,8 @@ namespace VoiceRoom {
         starry=effects&&effect=="Starlight";
         lightCue.Visibility=showBall||starry?Visibility.Visible:Visibility.Collapsed;
         family=Face(a.Font);
-        duet=a.Words.Any(w=>Arrangement.RoleFor(w.Role)==PartRole.Me)&&
-             a.Words.Any(w=>Arrangement.RoleFor(w.Role)==PartRole.Backing);
         mixMode=mode;
-        display=duet&&PartPlan.PlaysSecondSinger(mode,true)?MyLines(a):a;
+        display=ShownLyrics(a,mode,out duet);
         PrepareEntrances();
         mine.Prepare(a,PartRole.Me,duet);second.Prepare(a,PartRole.Backing,duet);
         var only=a.Words.Length>0?Arrangement.RoleFor(a.Words[0].Role):PartRole.Me;

@@ -13,6 +13,15 @@ namespace VoiceRoom {
     internal PartAudio Audio;internal PartPlan Plan;
     internal Singlight.Project Song;internal Arrangement Score;internal string File;
     internal int Revision=-1,Mode;
+    // A request holds a snapshot of the arrangement. WithMode clones it.
+    LyricGate gate;
+    int gateMode=-1;
+    internal LyricGate MicGate{
+        get{
+            if(gateMode!=Mode){gate=LyricGate.Create(Score,Mode);gateMode=Mode;}
+            return gate;
+        }
+    }
     internal static readonly string[] Modes={"My arrangement","With vocals","A cappella","Instrumental"};
     // File and video imports keep their original four choices. Live tracks
     // can also render the two individual voices heard in the lyric editor.
@@ -78,6 +87,7 @@ namespace VoiceRoom {
     void ActivateParts(bool fromRecord){
         if(livePane==null){
             livePane=new LiveLyricsPane(Win,SendParts,ExpandParts,RecordFromEditor);
+            RememberVolume((Slider)livePane.View.FindName("Volume"),Preferences.Data.LiveVolume,v=>Preferences.Data.LiveVolume=v);
             livePane.TakeForSong=()=>Have&&result!=null&&result.Mix!=null&&recordParts!=null&&
                 SongKey.SameFile(recordParts.File,livePane.CurrentFile)?result:null;
             livePane.TakeCue=()=>takeStart/(double)Audio.Rate;
@@ -109,7 +119,10 @@ namespace VoiceRoom {
     bool remixingLive;
     async Task<bool> PrepareLiveReview(int mode,int revision){
         if(!OnLive||Locked||ToolsOpen||livePane.TakeForSong()==null)return false;
-        if(recordParts.Mode==mode&&(mode!=0||recordParts.Revision==revision))return true;
+        if(recordParts.Mode==mode&&(recordParts.Revision==revision||mode!=0&&!Preferences.Data.MuteBetweenLyrics)){
+            if(dirty)await UpdateBackingMix();
+            return !dirty&&OnLive&&livePane.TakeForSong()!=null;
+        }
         var request=livePane.Request(null,true);
         if(request==null)return false;
         // Use the same backing and mastering path as Record, keeping the

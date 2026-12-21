@@ -17,7 +17,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("3.1.48.0")]
+[assembly:AssemblyVersion("3.1.52.0")]
 namespace VoiceRoom {
  internal partial class Studio {
     public Window Win;
@@ -117,12 +117,16 @@ namespace VoiceRoom {
             pages.SelectedIndex=index;e.Handled=true;
         };
         foreach(string n in new[]{"Room","Reduce","Music","Tune","VoiceGain"})Slide(n).ValueChanged+=delegate{Change();};
+        var mute=Get<CheckBox>("MuteBetweenLyrics");
+        mute.IsChecked=Preferences.Data.MuteBetweenLyrics;
+        mute.Click+=delegate{Preferences.Data.MuteBetweenLyrics=mute.IsChecked==true;Change();};
         Get<CheckBox>("Filters").Click+=delegate{Change();};
         Slide("Monitor").ValueChanged+=delegate{
             Label("MonitorText").Text=Slide("Monitor").Value+"%";
             if(play!=null)play.Volume=ListeningVolume();
             if(trackPreview!=null)trackPreview.Volume=(float)(Slide("Monitor").Value/100);
         };
+        RememberVolume(Slide("Monitor"),Preferences.Data.RecordVolume,v=>Preferences.Data.RecordVolume=v);
         Btn("Record").Click+=delegate{Toggle();};
         Btn("Play").Click+=delegate{Listen();};
         Btn("Rewind").Click+=delegate{Seek(0);};
@@ -252,6 +256,7 @@ namespace VoiceRoom {
         Btn("CreateVideo").IsEnabled=idle&&!ToolsOpen&&recordParts!=null&&recordDisplay!=null;
         Btn("Export").Content=Have?"Save "+versions[selected].ToLowerInvariant():"Save audio";
         Btn("Play").Content=play==null?"▶   Play":"Ⅱ   Pause";
+        Get<CheckBox>("MuteBetweenLyrics").IsEnabled=idle&&recordParts!=null;
         Get<CheckBox>("Filters").IsEnabled=idle;
         bool filters=Get<CheckBox>("Filters").IsChecked==true;
         Pick("PitchMode").Visibility=guide!=null?Visibility.Visible:Visibility.Collapsed;
@@ -290,8 +295,10 @@ namespace VoiceRoom {
     Settings Config(){
         var current=fx.Copy();current.Reverb=(int)Slide("Room").Value;
         var plan=recordParts!=null&&recordParts.Mode==0?recordParts.Plan:null;
-        return new Settings{Shape=recordParts!=null?recordParts.Audio.Shape:null,Parts=plan,SingerEntries=plan!=null?plan.MyEntries:null,BackingOverlaps=plan!=null?plan.Overlaps:null,
-            TakeStart=HasTrack?takeStart:0,MicDelay=HasTrack?takeDelay:0,Study=result!=null&&result.ReferenceGuide==guide?result.Study:null,SongGuide=guide,Personal=CurrentProfile(),CutIn=cutIn,CutOut=cutOut,TrimMusic=trimMusic,Voice=(int)Slide("VoiceGain").Value,Fx=current,Reduction=(int)Slide("Reduce").Value,Music=(int)Slide("Music").Value,Delay=takeShift??0,AutoTiming=HasTrack&&!takeShift.HasValue,Trim=true,Bypass=Get<CheckBox>("Filters").IsChecked!=true,Tune=(int)Slide("Tune").Value,Guide=Pick("PitchMode").SelectedIndex==0?guide:null};
+        var gate=recordParts!=null&&Get<CheckBox>("MuteBetweenLyrics").IsChecked==true?
+            recordParts.MicGate:null;
+        return new Settings{Lyrics=gate,Shape=recordParts!=null?recordParts.Audio.Shape:null,Parts=plan,SingerEntries=plan!=null?plan.MyEntries:null,BackingOverlaps=plan!=null?plan.Overlaps:null,
+            TakeStart=HasTrack?takeStart:0,MicDelay=HasTrack?takeDelay:0,Study=result!=null&&result.ReferenceGuide==guide&&result.Lyrics==gate&&(gate==null||result.LyricDelay==(takeShift??0))?result.Study:null,SongGuide=guide,Personal=CurrentProfile(),CutIn=cutIn,CutOut=cutOut,TrimMusic=trimMusic,Voice=(int)Slide("VoiceGain").Value,Fx=current,Reduction=(int)Slide("Reduce").Value,Music=(int)Slide("Music").Value,Delay=takeShift??0,AutoTiming=HasTrack&&!takeShift.HasValue,Trim=true,Bypass=Get<CheckBox>("Filters").IsChecked!=true,Tune=(int)Slide("Tune").Value,Guide=Pick("PitchMode").SelectedIndex==0?guide:null};
     }
     bool NeedsSave{get{return Have&&(unsaved||!saved[selected]);}}
     WeakReference peakSource=new WeakReference(null);
@@ -546,12 +553,16 @@ namespace VoiceRoom {
             bool checkVideo=VideoStage.Candidate(path);
             int renderedKey=project!=null&&checkVideo?SongKey.Clamp(project.Transpose):0;
             int currentKey=SongKey.Clamp(wantedKey??renderedKey);
+            if(currentKey!=renderedKey)Say("Changing the key to "+SongKey.Label(currentKey)+". This can take a few seconds.");
             if(checkVideo)initial=new Frames(path,0);
             var data=await Task.Run(()=>{
                 if(arrangement!=null)return arrangement.Render(currentKey);
                 string media=project!=null&&!checkVideo&&SongKey.SameFile(path,project.PathFor("Instrumental.mp3"))?project.ForListening("Instrumental.mp3"):path;
-                var samples=Audio.Decode(media,true,checkVideo,0,0,currentKey-renderedKey,checkVideo&&project!=null);
-                return reference!=0&&project!=null?ReferenceAudio(project,reference,currentKey,samples.Length,checkVideo):samples;
+                // A reference mix is shifted after the stems have been combined.
+                // Decode only for its length here, avoiding a redundant full shift.
+                bool referenceMix=reference!=0&&project!=null;
+                var samples=Audio.Decode(media,true,checkVideo,0,0,referenceMix?0:currentKey-renderedKey,checkVideo&&project!=null);
+                return referenceMix?ReferenceAudio(project,reference,currentKey,samples.Length,checkVideo):samples;
             });
             bool sameTrack=!switchProject&&(project!=null?project==songProject:SongKey.SameFile(path,backingPath));
             int detected=sameTrack?recordKeys.Detected:project==null?-1:MusicalKey.Valid(project.DetectedKey);
@@ -593,7 +604,7 @@ namespace VoiceRoom {
         }
     }
     void Adopt(float[] data,int delayFrames=0,int songFrame=0,KeptVocal restored=null,bool recorded=true){
-        composite=null;takeStart=songFrame;takeDelay=delayFrames;takeShift=null;
+        composite=null;bestUnchanged=false;takeStart=songFrame;takeDelay=delayFrames;takeShift=null;
         ForgetRecognition();
         cutIn=cutOut=-1;trimMusic=false;
         ClearSmart();

@@ -2,7 +2,56 @@ using System;
 using System.IO;
 
 namespace VoiceRoom {
+ // Immutable song-frame windows shared by full renders and live preview pages.
+ internal sealed class LyricGate {
+    const int Ms=Audio.Rate/1000,Attack=40*Ms,Release=70*Ms;
+    readonly int[] windows;
+    LyricGate(int[] pairs){windows=pairs;}
+    internal static LyricGate Create(Arrangement score,int mode){
+        if(score==null||score.Words==null||score.Words.Length==0)return null;
+        var pairs=new System.Collections.Generic.List<int>();
+        bool duet;
+        foreach(var word in LyricStage.ShownLyrics(score,mode,out duet).Words){
+            if(!(word.Start>=0&&word.End>word.Start&&word.End<=(int.MaxValue/Audio.Rate)-1))continue;
+            // Preserve soft consonants, natural releases and quick breaths.
+            int first=(int)Math.Round(word.Start*Audio.Rate)-140*Ms;
+            int last=(int)Math.Round(word.End*Audio.Rate)+240*Ms;
+            int n=pairs.Count;
+            if(n>0&&first<=pairs[n-1])pairs[n-1]=Math.Max(pairs[n-1],last);
+            else{pairs.Add(first);pairs.Add(last);}
+        }
+        return pairs.Count==0?null:new LyricGate(pairs.ToArray());
+    }
+    static void Ramp(float[] audio,int channels,int first,int length,bool up){
+        int end=Math.Min(audio.Length/channels,first+length);
+        for(int i=Math.Max(0,first);i<end;i++){
+            float t=(float)(i-first)/length;
+            if(!up)t=1-t;
+            float gain=t*t*(3-2*t);
+            for(int c=0;c<channels;c++)audio[i*channels+c]*=gain;
+        }
+    }
+    internal void Apply(float[] audio,int channels,int origin,int margin=0){
+        int count=audio.Length/channels,cursor=0;
+        for(int k=0;k<windows.Length;k+=2){
+            int first=windows[k]-origin-margin,last=windows[k+1]-origin+margin;
+            if(last<=0)continue;
+            if(first>=count)break;
+            while(k+2<windows.Length&&windows[k+2]-origin-margin<=last){
+                k+=2;last=windows[k+1]-origin+margin;
+            }
+            if(first>cursor)Array.Clear(audio,cursor*channels,(first-cursor)*channels);
+            Ramp(audio,channels,first,Attack,true);
+            Ramp(audio,channels,last-Release,Release,false);
+            cursor=Math.Min(count,last);
+            if(cursor==count)break;
+        }
+        if(cursor<count)Array.Clear(audio,cursor*channels,(count-cursor)*channels);
+    }
+ }
+
  internal class Settings {
+    internal LyricGate Lyrics;
     public bool Trim=true,TrimMusic,AutoTiming;
     public int CutIn=-1,CutOut=-1;
     public bool Bypass;
@@ -47,6 +96,8 @@ namespace VoiceRoom {
     public int From,To,MixFrom,Shift,VocalChannels=1,DetectedFrom,DetectedTo;
     public double Peak;
     public bool Quiet;
+    internal LyricGate Lyrics;
+    internal int LyricDelay;
     public byte[] ReferenceGuide;
     public TakeAnalysis Analysis;
     public Performance Study;
@@ -165,6 +216,15 @@ namespace VoiceRoom {
         bool dryOnly=wet==0;
         if(raw.Length<R/6)throw new Exception("This take is too short. Record for at least a second.");
         var fx=settings.Fx;var analysis=new TakeAnalysis();
+        // GuideOffset already includes the aligned page start during streaming.
+        int lyricOrigin=settings.GuideOffset+settings.Delay*48;
+        var gate=settings.Lyrics;
+        if(gate!=null){
+            raw=(float[])raw.Clone();
+            // Keep room for the automatic timing correction before it is known.
+            // Remove waiting noise before trim, voice analysis and effects.
+            gate.Apply(raw,1,lyricOrigin,settings.AutoTiming&&!preview?160*48:0);
+        }
         var filtered=dryOnly?raw:(float[])raw.Clone();
         double rescue=dryOnly?0:Limit(Math.Max(fx.Fix,fx.Rebuild)*.01,0,1);
         double follow=dryOnly||settings.Shape==null&&settings.SongGuide==null&&settings.Guide==null?0:Limit(fx.Follow*.01,0,1);
@@ -173,7 +233,7 @@ namespace VoiceRoom {
         if(!dryOnly&&fx.MicrophoneOn)for(int i=0;i<raw.Length;i++){
             lp+=.0072*(filtered[i]-lp);double s=filtered[i]-lp;lp2+=.0072*(s-lp2);filtered[i]=(float)(s-lp2);
         }
-        var r=Bounds(filtered,true);r.Peak=0;
+        var r=Bounds(filtered,true);r.Lyrics=gate;r.LyricDelay=settings.Delay;r.Peak=0;
         r.DetectedFrom=r.From;r.DetectedTo=r.To;
         if(!settings.Trim){r.From=0;r.To=raw.Length;}
         else if(settings.CutIn>=0&&settings.CutOut>settings.CutIn&&settings.CutOut<=raw.Length){
@@ -199,6 +259,8 @@ namespace VoiceRoom {
         }
         int nudge=settings.AutoTiming&&settings.Delay==0?r.AutoShift:0;
         var part=new float[r.To-r.From];Array.Copy(cleaned,r.From,part,0,part.Length);
+        lyricOrigin+=r.From+nudge;
+        if(gate!=null&&settings.AutoTiming&&!preview)gate.Apply(part,1,lyricOrigin);
         progress(76);
         if(dryOnly){r.Vocal=part;if(!preview)r.InputGain=Limit(.13/RefLevel(part),.06,15);}
         else{
@@ -241,6 +303,8 @@ namespace VoiceRoom {
                 }
             }
         }
+        // Catch the parallel dry path and fade out long echo/reverb tails.
+        if(gate!=null&&!dryOnly)gate.Apply(r.Vocal,r.VocalChannels,lyricOrigin,80*48);
         // Preview matching can only turn the louder signal down.
         // Compare the same trimmed passage and link stereo channels.
         if(!preview&&!dryOnly&&!r.Quiet){

@@ -1,4 +1,4 @@
-﻿Singlight Studio 3.1.48 TEST
+Singlight Studio 3.1.52 TEST
 
 Imported LRC lines use the isolated vocals to estimate word timing when word timestamps are missing. In Live lyrics, Auto calibrate timing checks an existing arrangement on this PC. Listen back and use Undo if the estimate is off.
 
@@ -91,8 +91,16 @@ Live lyrics shows playback on the left and Who sings? on the right. Playback but
 
 The Record tab has its own − and + controls for live lyrics. Singlight remembers your settings.
 
-Best takes
-Record another performance in the same Live lyrics project and key. Singlight automatically compares the takes from this session. Singlight compares the timing, coverage, pitch and clipping of whole Me phrases. It uses a different take only when the score is clearly better. Listen in Mastered or Mix. Original still plays your latest raw take. In Record, choose Takes to undo the blend or restore an earlier take.
+Recording and takes
+Record and Live lyrics remember their listening volumes separately. Volume changes what you hear during playback. Use the vocal and instrumental levels to balance the exported mix.
+
+Choose a take in the Record sidebar to listen to it. The trash icon removes one take. Clear removes all session takes for the current song and key. Exported files stay on disk.
+
+Record a second take in the same Live lyrics project and key. Best take compares whole phrases assigned to Me and uses an earlier phrase only if it scores clearly better for pitch, timing, coverage and clipping. Listen in Mastered or Mix. Uncheck Best take to use the selected recording alone and turn off automatic combining. Check it again to compare takes.
+
+In Vocal studio, turn on Mute mic between lyrics to fade the microphone out between displayed phrases, including hidden duet replies. Leave it off for ad-libs or if the lyric timing is off. Original keeps the unprocessed recording.
+
+Changing the singing key now uses separate processing for sustained notes and sharp attacks. Give the track a few seconds to load. Choose 0 to return to the original key.
 
 Only exports are permanent. Singlight forgets session takes when you close it without asking. For long sessions, older takes may use private temporary storage that Windows removes on close. Existing projects, imported files and exports are unchanged.
 

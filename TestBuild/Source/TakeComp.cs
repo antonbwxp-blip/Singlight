@@ -45,7 +45,7 @@ namespace VoiceRoom {
     internal float[] Load(){return Raw??(Raw=Read(0,Length));}
     public void Dispose(){if(cache!=null)cache.Dispose();cache=null;Raw=null;Analysis=null;}
     internal string File;
-    internal int Key,Start,Latency,Correction;
+    internal int Key,Start,Latency,Correction,Number;
     internal int Origin{get{return Start-Latency+Correction;}}
  }
  internal static class TakeComp {
@@ -154,6 +154,9 @@ namespace VoiceRoom {
     readonly List<KeptVocal> keeps=new List<KeptVocal>();
     KeptVocal activeTake;
     float[] composite;
+    // Comparing may find that this take already wins every phrase.
+    bool bestUnchanged;
+    bool BestActive{get{return composite!=null||bestUnchanged;}}
     float[] RenderInput{get{return composite??source;}}
     string TakeSong {
         get {
@@ -171,7 +174,7 @@ namespace VoiceRoom {
         if(restored!=null)return;
         activeTake=new KeptVocal{Raw=source,File=TakeSong,Key=HasTrack?sessionKey:0,
             Start=takeStart,Latency=takeDelay,Recorded=recorded};
-        keeps.Add(activeTake);
+        activeTake.Number=AvailableTakes().Select(t=>t.Number).DefaultIfEmpty(0).Max()+1;keeps.Add(activeTake);
     }
     void EndTakeSession(){
         foreach(var take in keeps)take.Dispose();
@@ -188,13 +191,26 @@ namespace VoiceRoom {
             if(take.Park())used-=size;
         }
     }
+    KeptVocal[] shownTakes=new KeptVocal[0];
+    KeptVocal highlighted;
+    TextBlock playingMark;
     void RefreshComp(bool idle){
-        var button=Btn("Comp");
-        int count=AvailableTakes().Count();
-        button.Visibility=!Recording&&(composite!=null||count>1||count==1&&(!Have||!AvailableTakes().Contains(activeTake)))?Visibility.Visible:Visibility.Collapsed;
-        button.IsEnabled=idle;
-        button.Content="Takes ("+count+") ▾";
-        button.ToolTip="Restore a take or change the best mix. Only exported files are kept after closing.";
+        var button=Get<CheckBox>("BestTake");
+        button.Visibility=!Recording&&(composite!=null||CanCompare())?Visibility.Visible:Visibility.Collapsed;
+        if(idle)button.IsChecked=BestActive;
+        button.IsEnabled=idle&&!ToolsOpen;
+        var rows=Get<StackPanel>("TakeRows");
+        var items=AvailableTakes().Reverse().ToArray();
+        var current=composite==null?activeTake:null;
+        rows.IsEnabled=idle&&!ToolsOpen;
+        Btn("ClearTakes").IsEnabled=rows.IsEnabled&&items.Length>0;
+        Label("TakeHeader").Text=items.Length==0?"Takes":"Takes ("+items.Length+")";
+        Label("NoTakes").Visibility=items.Length==0?Visibility.Visible:Visibility.Collapsed;
+        if(highlighted!=current||!items.SequenceEqual(shownTakes)){
+            rows.Children.Clear();playingMark=null;highlighted=current;shownTakes=items;
+            foreach(var item in items)rows.Children.Add(TakeRow(item,item==current));
+        }
+        if(playingMark!=null)playingMark.Text=play!=null&&!Recording?"Ⅱ":"▶";
     }
     bool CanCompare(){
         return recordParts!=null&&Have&&activeTake!=null&&activeTake.Recorded&&
@@ -202,31 +218,78 @@ namespace VoiceRoom {
     }
     void InitComp(){
         Win.Closed+=delegate{EndTakeSession();};
-        var b=Btn("Comp");
-        b.Click+=delegate{OpenTakes(b);};
-        b.PreviewMouseRightButtonUp+=(s,e)=>{OpenTakes(b);e.Handled=true;};
+        var best=Get<CheckBox>("BestTake");
+        best.Click+=async delegate{
+            if(ToolsOpen||Locked){best.IsChecked=BestActive;return;}
+            bool use=best.IsChecked==true;
+            if(!use&&bestUnchanged){bestUnchanged=false;Say("Using this take alone.");}
+            else if(use!=BestActive)await CombineTakes();
+            Preferences.Data.DisableAutoBestTake=!BestActive;
+            Preferences.Save();
+            best.IsChecked=BestActive;
+        };
+        Btn("ClearTakes").Click+=delegate{ConfirmRemoval(null);};
     }
-    void OpenTakes(Button button){
-        if(Locked)return;
-        var menu=new ContextMenu();
-        if(composite!=null||CanCompare()){
-            var best=new MenuItem{Header=composite!=null?"Undo best takes":"Build best take"};
-            best.Click+=async delegate{await CombineTakes();};
-            menu.Items.Add(best);menu.Items.Add(new Separator());
-        }
-        var choices=AvailableTakes().ToList();
-        for(int i=choices.Count-1;i>=0;i--){
-            var item=choices[i];
-            var restore=new MenuItem{Header="Take "+(i+1)+"   ·   "+Time(item.Length/48000.0),
-                IsChecked=item==activeTake&&composite==null,IsEnabled=item!=activeTake||composite!=null};
-            restore.Click+=async delegate{await RestoreLane(item);};
-            menu.Items.Add(restore);
-        }
-        if(menu.Items.Count==0)return;
-        menu.PlacementTarget=button;menu.IsOpen=true;
+    DockPanel TakeRow(KeptVocal item,bool current){
+        var row=new DockPanel{Margin=new Thickness(0,0,0,4)};
+        string name=(item.Recorded?"Take ":"Import ")+item.Number;
+        var trash=new Button{Width=29,Height=32,Padding=new Thickness(0),Margin=new Thickness(5,0,0,0),
+            FontFamily=new System.Windows.Media.FontFamily("Segoe MDL2 Assets"),FontSize=15,Content="\uE74D",
+            ToolTip="Remove "+name+" from this session"};
+        trash.SetResourceReference(Control.BackgroundProperty,"SlDangerWash");
+        trash.SetResourceReference(Control.ForegroundProperty,"SlDanger");
+        System.Windows.Automation.AutomationProperties.SetName(trash,"Remove "+name);
+        trash.Click+=delegate{ConfirmRemoval(item);};
+        DockPanel.SetDock(trash,Dock.Right);row.Children.Add(trash);
+        var content=new DockPanel();
+        var mark=new TextBlock{Text="▶",Width=21,FontSize=12,VerticalAlignment=VerticalAlignment.Center};
+        mark.SetResourceReference(TextBlock.ForegroundProperty,current?"SlAccent":"SlSecond");
+        if(current)playingMark=mark;
+        content.Children.Add(mark);
+        var time=new TextBlock{Text=Time(item.Length/48000.0),FontSize=12,VerticalAlignment=VerticalAlignment.Center};
+        DockPanel.SetDock(time,Dock.Right);content.Children.Add(time);
+        content.Children.Add(new TextBlock{Text=name,FontSize=13,TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center});
+        var listen=new Button{Content=content,Padding=new Thickness(8,0,8,0),Height=32,HorizontalContentAlignment=HorizontalAlignment.Stretch,
+            ToolTip=current?"Play or pause this take":"Select and play "+name};
+        listen.SizeChanged+=delegate{content.Width=Math.Max(40,listen.ActualWidth-20);};
+        listen.SetResourceReference(Control.BackgroundProperty,current?"SlAccentWash":"SlTray");
+        System.Windows.Automation.AutomationProperties.SetName(listen,"Play or pause "+name+" "+time.Text);
+        listen.Click+=async delegate{await ListenToTake(item);};
+        row.Children.Add(listen);return row;
     }
-    async Task RestoreLane(KeptVocal take){
-        if(Locked||!AvailableTakes().Contains(take))return;
+    async Task ListenToTake(KeptVocal item){
+        if(Locked||ToolsOpen||!OnRecord||!AvailableTakes().Contains(item))return;
+        if(item!=activeTake||composite!=null){
+            if(!await RestoreLane(item)||!OnRecord)return;
+            if(selected==2)position=Math.Min(seconds,Math.Max(0,(takeStart-result.MixFrom)/48000.0));
+        }
+        Listen();
+    }
+    void ConfirmRemoval(KeptVocal item){
+        if(Locked||ToolsOpen||!OnRecord)return;
+        var items=AvailableTakes().Where(t=>item==null||t==item).ToArray();
+        if(items.Length==0)return;
+        string which=item==null?"all "+items.Length+" takes for this song and key":(item.Recorded?"Take ":"Import ")+item.Number;
+        if(MessageBox.Show(Win,"Remove "+which+" from this session? This cannot be undone. Saved files stay on disk.",
+            "Session takes",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
+            RemoveSessionTakes(items);
+    }
+    void RemoveSessionTakes(KeptVocal[] items){
+        if(Locked||ToolsOpen||items.Length==0||items.Any(t=>!AvailableTakes().Contains(t)))return;
+        if(items.Contains(activeTake)){
+            ForgetRecognition();ClearPriorTake();
+        }else if(composite!=null){
+            StopPlaying();CancelUpdate();composite=null;result=null;dirty=true;
+            saved[1]=saved[2]=false;Choose(0);
+        }
+        bestUnchanged=false;
+        foreach(var item in items){keeps.Remove(item);item.Dispose();}
+        Refresh();Say("Removed from this session. Your files are unchanged.");
+    }
+
+
+    async Task<bool> RestoreLane(KeptVocal take){
+        if(Locked||!AvailableTakes().Contains(take))return false;
         Working("Restoring");
         try{
             var all=keeps.ToArray();
@@ -237,14 +300,14 @@ namespace VoiceRoom {
             });
             Adopt(raw,take.Latency,take.Start,take);
             takeShift=(int)Math.Round(take.Correction/48.0);
-            await Render();Say("Restored this take. Save a version to keep it after closing.");
-        }catch(Exception ex){Recover(ex);}finally{busy=false;Refresh();}
+            await Render();Say("Restored this take. Save a version to keep it after closing.");return true;
+        }catch(Exception ex){Recover(ex);return false;}finally{busy=false;Refresh();}
     }
     async Task PrepareTake(){
         var latest=activeTake;var all=keeps.ToArray();
         await Task.Run(()=>LimitTakeMemory(all,latest,SessionSamples));
         await Render();
-        if(CanCompare())await CombineTakes(true);
+        if(!Preferences.Data.DisableAutoBestTake&&CanCompare())await CombineTakes(true);
     }
     async Task CombineTakes(bool automatic=false){
         if((!automatic&&Locked)||!Have)return;
@@ -258,6 +321,7 @@ namespace VoiceRoom {
                 Working("Comparing");Say("Comparing pitch, phrase coverage and clipping in your parts…");
                 var picked=await Task.Run(()=>TakeComp.Combine(raw,choices,arrangement,melody));
                 if(picked.Replaced==0){
+                    bestUnchanged=picked.Checked>0;
                     if(!automatic)Say(picked.Checked>0?"This take already has the strongest phrases.":"No complete Me phrases to compare in this recording.");
                     return;
                 }

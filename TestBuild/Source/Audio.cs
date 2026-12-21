@@ -11,11 +11,14 @@ namespace VoiceRoom {
     public const int Rate=48000,MaxSeconds=1200;
     internal static string Ffmpeg=Singlight.Studio.Engine("ffmpeg.exe");
     public static float[] Decode(string input,bool stereo,bool timestamps=false,double from=0,int sampleSeconds=0,int shift=0,bool leadIn=false){
+        return DecodeCore(input,stereo,timestamps,from,sampleSeconds,shift,leadIn,false);
+    }
+    static float[] DecodeCore(string input,bool stereo,bool timestamps,double from,int sampleSeconds,int shift,bool leadIn,bool legacy){
         if(!File.Exists(Ffmpeg))throw new Exception("Extract the whole ZIP including the engine folder.");
         string filter=timestamps?"aresample=48000:async=1:first_pts=0,":"";
         if(shift!=0){
             if(leadIn)filter+="atrim=start=3,asetpts=PTS-STARTPTS,";
-            filter+=SongKey.Filter(shift);
+            filter+=SongKey.Filter(shift,legacy);
             if(leadIn)filter+="adelay=3000:all=1,";
         }
         string args="-hide_banner -loglevel error -nostdin -y -protocol_whitelist file,pipe -i \""+input+"\" -map 0:a:0 -vn -ar 48000 "+(from>0?"-ss "+Singlight.Studio.F(from):"")+" -t "+(sampleSeconds>0?sampleSeconds:1201)+" -ac "+(stereo?"2":"1")+
@@ -25,7 +28,14 @@ namespace VoiceRoom {
         using(var p=Process.Start(start))using(var pcm=new MemoryStream()){
             var errors=p.StandardError.ReadToEndAsync();
             p.StandardOutput.BaseStream.CopyTo(pcm);p.WaitForExit();
-            if(p.ExitCode!=0||pcm.Length==0)throw new Exception("Could not open audio. "+errors.Result.Substring(0,Math.Min(240,errors.Result.Length)));
+            if(p.ExitCode!=0||pcm.Length==0){
+                string error=errors.Result;
+                // Some installations use a custom FFmpeg without Rubber Band.
+                if(shift!=0&&!legacy&&(error.IndexOf("No such filter",StringComparison.OrdinalIgnoreCase)>=0||
+                    error.IndexOf("Option not found",StringComparison.OrdinalIgnoreCase)>=0))
+                    return DecodeCore(input,stereo,timestamps,from,sampleSeconds,shift,leadIn,true);
+                throw new Exception("Could not open audio. "+error.Substring(0,Math.Min(240,error.Length)));
+            }
             if(pcm.Length/2>Rate*MaxSeconds*(stereo?2:1))throw new Exception("Choose a recording up to 20 minutes long.");
             return Unpack(pcm,Rate);
         }

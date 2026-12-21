@@ -235,6 +235,16 @@
               Data="M 3,4 L 3,10 L 9,10 M 3,10 A 9,9 0 1 1 5,18 M 12,7 L 12,12 L 15,14"/>
        </Button>
        </Grid>
+       <Grid Margin="0,0,0,13">
+        <Expander x:Name="TakeGroup" IsExpanded="True" Foreground="{DynamicResource SlSecond}" FontWeight="SemiBold" ToolTip="Session takes for the current song and key. Export before closing.">
+         <Expander.Header><TextBlock x:Name="TakeHeader" Text="Takes"/></Expander.Header>
+         <StackPanel Margin="0,9,0,0">
+          <TextBlock x:Name="NoTakes" FontWeight="Normal" FontSize="12" Foreground="{DynamicResource SlSubtle}" Text="Your takes will appear here."/>
+          <ScrollViewer MaxHeight="144" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="TakeRows"/></ScrollViewer>
+         </StackPanel>
+        </Expander>
+        <Button x:Name="ClearTakes" Height="25" Margin="0,0,2,0" VerticalAlignment="Top" HorizontalAlignment="Right" FontSize="12" Padding="9,0" Foreground="{DynamicResource SlSecond}" Background="{DynamicResource SlSecondWash}" ToolTip="Clear session takes for this song and key">Clear</Button>
+       </Grid>
        <StackPanel x:Name="KeyPanel" Visibility="Collapsed" Margin="0,2,0,14">
         <TextBlock FontWeight="SemiBold" Text="Singing key" FontSize="15" Margin="0,0,0,7"/>
         <Grid>
@@ -408,7 +418,7 @@
         <Button x:Name="Record" Height="55" Width="190" FontSize="18" Background="{DynamicResource SlCoral}" Foreground="{DynamicResource SlOnCoral}" HorizontalAlignment="Center" ToolTip="Record or stop  •  Ctrl + R">
         <StackPanel Orientation="Horizontal"><Border x:Name="Dot" Background="{DynamicResource SlOnCoral}" CornerRadius="10" Width="17" Height="17" Margin="0,1,12,0"/><TextBlock x:Name="RecordText" Text="Record"/></StackPanel>
         </Button>
-        <Button x:Name="Comp" HorizontalAlignment="Right" Height="44" Width="128" Margin="12,0,0,0" Padding="6,0" Foreground="{DynamicResource SlAccent}" Visibility="Collapsed">Takes</Button>
+        <CheckBox x:Name="BestTake" VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="18,0,6,0" Foreground="{DynamicResource SlAccent}" Visibility="Collapsed" ToolTip="Combine the strongest phrases from your takes for this song and key. Uncheck to use the selected take alone and stop automatic combining.">Best take</CheckBox>
        </StackPanel>
       </Viewbox>
       <Viewbox x:Name="TakeExports" Grid.Column="2" StretchDirection="DownOnly" HorizontalAlignment="Right">
@@ -434,6 +444,7 @@
        <Grid Height="34"><TextBlock Text="Vocal studio" FontWeight="Bold" FontSize="20"/>
                <CheckBox HorizontalAlignment="Right" x:Name="Filters" Foreground="{DynamicResource SlAccent}" VerticalAlignment="Center" VerticalContentAlignment="Center" IsChecked="True" ToolTip="Turn off all vocal processing, including pitch correction. Trim is independent.">Vocal filters</CheckBox>
        </Grid>
+       <CheckBox x:Name="MuteBetweenLyrics" Margin="0,7,0,1" VerticalContentAlignment="Center" Foreground="{DynamicResource SlText}" ToolTipService.ShowOnDisabled="True" ToolTip="With timed lyrics, fade out the mic between displayed phrases. Music and the original take stay intact.">Mute mic between lyrics</CheckBox>
        <DockPanel x:Name="PresetRow" Margin="0,12,0,8">
         <Button x:Name="SavePreset" DockPanel.Dock="Right" Height="35" Margin="8,0,0,0" Padding="13,0" ToolTip="Name a new preset or update a saved one">Save preset</Button>
         <ComboBox x:Name="Tone" ToolTip="Studio and custom presets"/>
