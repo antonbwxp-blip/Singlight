@@ -1,7 +1,7 @@
 {
-  "version": "3.1.17",
-  "run": "50733562379",
-  "sha": "1c7d15ea7aa09a8bc446582271460a4801475b82",
-  "digest": "sha256:12d92e2f6ffc6a3cfff17be6778cbe691a24480946ae9f7edf9c41af9e57fedc",
-  "notes": "Play, rewind, trim and start a new take from one centered group in Record. Save stays on the right. In Live lyrics, the next line scrolls up smoothly, paragraph breaks come from matching lyric sources, and Full vocals stays selected when you record. Create karaoke now shows a brighter animated glow, progress messages and an estimate of how much time is left."
+  "version": "3.1.48",
+  "run": "50811790303",
+  "sha": "3fbcdb12808ba77aa48e3fc37c8b817f1a23e0c4",
+  "digest": "sha256:40cd06bfcbf742728f7652896f724e6b9d188523d3cb17d30bc1a8dc1c12d77a",
+  "notes": "Bring an MP3 or WAV into Create karaoke, then rehearse with timed color fills, a bouncing cue ball and countdowns centered above the lyrics. Combine music-responsive backgrounds in Settings. Check online lyrics and Auto calibrate timing help with missed words and drifting lines. In Record, Create video sits beside the audio save button. Choose a soundtrack, including your recorded mix, and export at 1080p or use the faster 720p option. Singer assignments save automatically. Export any recordings you want to keep before closing Singlight."
 }
