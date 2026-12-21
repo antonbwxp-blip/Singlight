@@ -53,8 +53,10 @@ namespace Singlight {
         foreach(Match m in Regex.Matches(html,@"(?is)<(span|div|p)\b[^>]{0,1200}?\b(?:class|id)\s*=\s*[""'][^""']*\b(?:artist_lyrics_text|artist_lyrics_txt|lyrics_text|lyrics_txt|song_lyrics|lyrics)\b[^""']*[""'][^>]*>(.*?)</\1\s*>",RegexOptions.None,ShironetLimit)){
             var body=m.Groups[2].Value;
             if(body.Length>100000||Regex.IsMatch(body,@"(?i)<(?:script|iframe|style|aside|nav|a)\b"))continue;
-            var rows=HebrewRows(ShironetText(Regex.Replace(body,@"(?i)<br\b[^>]*>|</p>","\n")));
-            if(rows!=null)return String.Join("\n",rows);
+            body=Regex.Replace(body,@"(?i)</p\s*>","\n\n");
+            string text=ShironetText(Regex.Replace(body,@"(?i)<br\b[^>]*>","\n"));
+            var rows=HebrewRows(text);
+            if(rows!=null)return HebrewLayout(text,rows);
         }
         return null;
     }

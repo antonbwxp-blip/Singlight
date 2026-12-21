@@ -141,7 +141,10 @@ namespace VoiceRoom {
     // Keep the record and singer cues stationary. Four rows cover the outgoing
     // line, the completed line, the current line and the next preview.
     const double WidthUnits=646;
-    readonly Canvas lyrics=new Canvas{Width=WidthUnits,Height=180,ClipToBounds=true};
+    // The canvas sets the resting layout. Only the outer stage clips motion.
+    readonly Canvas lyrics=new Canvas{Width=WidthUnits,Height=180,IsHitTestVisible=false};
+    double stageBottom=180,artworkEdge=0,outro;
+    bool Animating{get{return progress<1||outro>0&&outro<1;}}
     sealed class Row {
         internal int First,Last;
         internal Run[] Words;
@@ -151,7 +154,8 @@ namespace VoiceRoom {
         internal void Position(double y,double zoom,double opacity){
             double z=zoom*Zoom;
             Transform.Matrix=new Matrix(z,0,0,z,(WidthUnits-Line.DesiredSize.Width*z)/2,y-Line.DesiredSize.Height*z/2);
-            Line.Opacity=opacity;
+            // Ease out the final few pixels before tiny glyphs alias into a dash.
+            Line.Opacity=opacity*Fade(zoom/.135);
         }
     }
     Row leaving,finished,active,coming;
@@ -162,7 +166,6 @@ namespace VoiceRoom {
     readonly LinearGradientBrush bg=new LinearGradientBrush();
     readonly Viewbox holder=new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.Both};
     readonly Grid body=new Grid();
-    readonly LinearGradientBrush edges=new LinearGradientBrush{StartPoint=new Point(.5,0),EndPoint=new Point(.5,1)};
     internal bool LiveControls;
     readonly TranslateTransform recordOffset=new TranslateTransform();
     readonly SpinningRecord cover=new SpinningRecord{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top};
@@ -174,13 +177,6 @@ namespace VoiceRoom {
     internal static FlowDirection Flow(string line){return Regex.IsMatch(line??"",@"^[^\p{L}]*[\u0590-\u08FF]")?FlowDirection.RightToLeft:FlowDirection.LeftToRight;}
     public LyricStage(){
         CornerRadius=new CornerRadius(14);
-        // Feather only the two edges where rows enter and leave the clip.
-        var mask=edges;
-        mask.GradientStops.Add(new GradientStop(Colors.Transparent,0));
-        mask.GradientStops.Add(new GradientStop(Colors.Black,.045));
-        mask.GradientStops.Add(new GradientStop(Colors.Black,.955));
-        mask.GradientStops.Add(new GradientStop(Colors.Transparent,1));
-        mask.Freeze();
         // Reserve the solo count-in even while hidden so the lyrics never jump.
         solo.Count.FontSize=46;
         solo.Count.FontWeight=FontWeights.ExtraBold;
@@ -237,6 +233,22 @@ namespace VoiceRoom {
             // The outer tips of the spectrum can reach 62% of the diameter.
             double target=Math.Max(safeTop+diameter*.62,cue*.5);
             recordOffset.Y=target-center;
+        }
+        // Convert the visible limits to lyric coordinates after layout.
+        // The Viewbox may leave considerable space above and below the text.
+        if(score!=null&&body.ActualHeight>0&&lyrics.ActualHeight>0){
+            double origin=lyrics.TranslatePoint(new Point(),body).Y;
+            double unit=(lyrics.TranslatePoint(new Point(0,180),body).Y-origin)/180;
+            if(unit>.0001){
+                double bottom=(body.ActualHeight-origin)/unit;
+                double rim=band.Visibility==Visibility.Visible?
+                    cover.TranslatePoint(new Point(0,cover.ActualHeight*1.10),body).Y:origin;
+                double edge=Math.Min(0,(rim-origin)/unit);
+                if(bottom!=stageBottom||edge!=artworkEdge){
+                    stageBottom=bottom;artworkEdge=edge;
+                    if(active!=null&&progress>=0)PositionRows();
+                }
+            }
         }
         return result;
     }
@@ -367,55 +379,91 @@ namespace VoiceRoom {
     // Only interpolate the vertical movement. Word fill, singer cues and
     // playback position stay on the original device clock.
     Device moving;
-    double clockOffset,renderTime,sampleTime;
+    double clockOffset,renderTime,sampleTime,lastFrame,lastBuffer;
     readonly System.Diagnostics.Stopwatch frameClock=new System.Diagnostics.Stopwatch();
     internal void StopMotion(){
         if(moving!=null)CompositionTarget.Rendering-=RenderScroll;
         moving=null;frameClock.Reset();
     }
     void MoveRows(double seconds,Device playback){
-        if(playback==null||playback.Ended||!IsVisible||finished==null){
+        if(playback==null||playback.Ended||!IsVisible||(finished==null&&coming!=null)){
             StopMotion();Scroll(seconds);return;
         }
         if(moving==playback&&Math.Abs(seconds-renderTime)<.10)return;
         StopMotion();Scroll(seconds);
-        if(progress>=1)return;
+        if(!Animating)return;
         moving=playback;renderTime=seconds;sampleTime=playback.Seconds;
-        clockOffset=seconds-sampleTime;
+        clockOffset=seconds-sampleTime;lastFrame=lastBuffer=0;
         frameClock.Restart();
         CompositionTarget.Rendering+=RenderScroll;
     }
     void RenderScroll(object sender,EventArgs e){
         if(moving==null||moving.Ended||!IsVisible){StopMotion();return;}
         double sample=moving.Seconds;
-        if(sample!=sampleTime){sampleTime=sample;frameClock.Restart();}
-        double age=frameClock.Elapsed.TotalSeconds;
-        if(age>.10){StopMotion();return;}
-        // The driver reports whole audio buffers. Bridge only the small gaps
-        // between them and never let a late sample pull the picture backwards.
-        renderTime=Math.Max(renderTime,sample+clockOffset+Math.Min(.02,age));
+        double elapsed=frameClock.Elapsed.TotalSeconds;
+        if(sample!=sampleTime){sampleTime=sample;lastBuffer=elapsed;}
+        if(elapsed-lastBuffer>.10){StopMotion();return;}
+        // Move at display cadence. Correct slowly for buffer timing noise and
+        // limit the prediction if the output device stops advancing.
+        renderTime=NextFrame(renderTime,sample+clockOffset,elapsed-lastFrame);
+        lastFrame=elapsed;
         Scroll(renderTime);
-        if(progress>=1)StopMotion();
+        if(!Animating)StopMotion();
+    }
+    static double NextFrame(double prior,double audio,double dt){
+        double predicted=prior+dt;
+        double error=audio-predicted;
+        double drift=error>0?error:Math.Min(0,error+.020);
+        double step=Math.Min(.08*dt,Math.Abs(drift)*Math.Min(1,dt*8));
+        return Math.Max(prior,Math.Min(audio+.040,predicted+Math.Sign(drift)*step));
+    }
+    // Integrate a smooth speed ramp at each end. Speed and acceleration
+    // both reach zero when a line settles, with a steady glide in between.
+    internal static double Glide(double t){
+        if(t<=0)return 0;
+        if(t>=1)return 1;
+        const double ramp=.32;
+        double edge=Math.Min(t,1-t),x=edge/ramp;
+        double distance=(x<1?ramp*x*x*x*(1-.5*x):edge-.5*ramp)/(1-ramp);
+        return t<.5?distance:1-distance;
     }
     void Scroll(double seconds){
         double t=1;
         if(finished!=null){
             double began=score.Words[left-1].End;
-            double span=Math.Min(.64,Math.Max(.001,(score.Words[right].End-began)*.78));
-            t=Math.Min(1,Math.Max(0,(seconds-began)/span));t=t*t*(3-2*t);
+            double span=Math.Min(1.28,Math.Max(.001,(score.Words[right].End-began)*.86));
+            t=Glide((seconds-began)/span);
         }
-        if(t==progress)return;
-        progress=t;
-        lyrics.OpacityMask=t<1?edges:null;
+        double tail=coming==null?Glide((seconds-score.Words[right].End-.18)/2.30):0;
+        if(t==progress&&tail==outro)return;
+        progress=t;outro=tail;
+        PositionRows();
+    }
+    void PositionRows(){
+        double t=progress;
         bool first=finished==null,second=!first&&leaving==null;
-        if(leaving!=null)leaving.Position(25-42*t,.61-.1*t,.76*(1-t)*(1-t));
+        double start=second?127:155;
+        if(leaving!=null){
+            // A solo count-in can occupy the path beneath the record.
+            // Stop at its lower edge for the duration of that handoff.
+            double gap=score.Words[left].Start-score.Words[left-1].End;
+            double end=!duet&&gap>=2&&gap<=9.28?0:artworkEdge;
+            leaving.Position(25+(end-25)*t,.61*(1-t),.76);
+        }
         if(finished!=null){
             double from=second?62:90;
-            finished.Position(from+(25-from)*t,1-.39*t,1-.24*t);
+            double y=from+(25-from)*t;
+            double depart=1-(1-outro)*(1-outro);
+            finished.Position(y+(artworkEdge-y)*depart,(1-.39*t)*(1-depart),1-.24*t);
         }
-        double start=second?127:155;
-        active.Position(first?62:start+(90-start)*t,.68+.32*t,.67+.33*t);
-        if(coming!=null)coming.Position(first?127:201-46*t,.58+.1*t,.67*t);
+        double focus=first?62:start+(90-start)*t;
+        active.Position(focus+(artworkEdge-focus)*outro,(.68+.32*t)*(1-outro),.67+.33*t);
+        if(coming!=null){
+            // Begin with the entire measured row below the stage. The stage
+            // clip reveals real glyphs, including wrapped and RTL previews.
+            double entry=Math.Max(start+54,stageBottom+2+coming.Line.DesiredSize.Height*coming.Zoom*.34);
+            coming.Position(first?127:155+(entry-155)*(1-t),.68,.67);
+        }
     }
     internal void Paint(double seconds,Device playback=null){
         if(score==null)return;

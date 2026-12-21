@@ -14,8 +14,14 @@ namespace VoiceRoom {
     internal Singlight.Project Song;internal Arrangement Score;internal string File;
     internal int Revision=-1,Mode;
     internal static readonly string[] Modes={"My arrangement","With vocals","A cappella","Instrumental"};
+    // File and video imports keep their original four choices. Live tracks
+    // can also render the two individual voices heard in the lyric editor.
+    internal static readonly string[] LiveModes={Modes[0],"Full vocals",Modes[2],Modes[3],"Second singer only","Lead only"};
+    // PartPlan orders instrumental before the individual voices. The recorder
+    // reserves index 2 for a cappella, which isn't in the editor.
+    internal static readonly int[] EditorModes={0,1,3,4,5};
     internal PartRequest WithMode(int mode){
-        if(mode<0||mode>=Modes.Length)throw new ArgumentOutOfRangeException("mode");
+        if(mode<0||mode>=LiveModes.Length)throw new ArgumentOutOfRangeException("mode");
         var other=(PartRequest)MemberwiseClone();other.Mode=mode;return other;
     }
     internal static PartRequest FromFile(Singlight.Project song,string file){
@@ -23,7 +29,13 @@ namespace VoiceRoom {
         return new PartRequest{Audio=source,Score=book.Active,Song=song,File=file,Plan=new PartPlan(book.Active,0,source.Shared,source)};
     }
     internal float[] Render(int key){
-        var mixed=Mode==0?Audio.Render(Plan):Audio.Reference(Mode);
+        float[] mixed;
+        if(Mode==0){
+            if(Plan==null)Plan=new PartPlan(Score,0,Audio.Shared,Audio);
+            mixed=Audio.Render(Plan);
+        }else if(Mode==4||Mode==5){
+            mixed=Audio.Render(new PartPlan(Score,Array.IndexOf(EditorModes,Mode),Audio.Shared,Audio));
+        }else mixed=Audio.Reference(Mode);
         if(key==0)return mixed;
         return Shift(mixed,key);
     }
@@ -105,7 +117,7 @@ namespace VoiceRoom {
         versionChange=true;
         try{
             var mode=Pick("BackingMode");
-            mode.ItemsSource=PartRequest.Modes;mode.SelectedIndex=selectedMode;mode.Visibility=Visibility.Visible;
+            mode.ItemsSource=PartRequest.LiveModes;mode.SelectedIndex=selectedMode;mode.Visibility=Visibility.Visible;
         }finally{versionChange=false;}
     }
     void InitRecordSize(){

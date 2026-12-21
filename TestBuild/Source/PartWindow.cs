@@ -61,8 +61,8 @@ namespace VoiceRoom {
         timer.Tick+=delegate{PlaybackTick();};saveLater.Tick+=delegate{saveLater.Stop();Save();};
         Pick("Songs").ItemsSource=titles;
         Pick("Songs").SelectionChanged+=delegate{if(!updating&&Pick("Songs").SelectedIndex>=0)SelectSong(Pick("Songs").SelectedIndex);};
-        Pick("Mode").ItemsSource=new[]{"My arrangement","Full vocals","Instrumental","Second singer only","Lead only"};
-        Pick("Mode").ToolTip="Listen to your arrangement or a reference track. Recording always uses your word choices.";
+        Pick("Mode").ItemsSource=PartRequest.EditorModes.Select(m=>PartRequest.LiveModes[m]).ToArray();
+        Pick("Mode").ToolTip="Choose the backing track for playback, recording and your mix. My arrangement follows your singer choices.";
         Pick("Mode").SelectedIndex=0;
         Pick("Mode").SelectionChanged+=delegate{if(!updating&&book!=null){Plan();Paint();}};
         ActionOn("Undo",()=>History(undo,redo));ActionOn("Redo",()=>History(redo,undo));
@@ -224,7 +224,7 @@ namespace VoiceRoom {
             Info("Length",Clock(p.Duration));ResetArrangement();
             loading=false;State();Status("Preparing synchronized audio on this computer...");
             if(online&&!book.LoadedFromDisk&&!book.LookedUp&&A.Words.Any(w=>!w.Manual)&&A.Words.All(w=>w.Voice==null))Search();
-            if(!book.LoadedFromDisk&&A.Words.Any(w=>w.Voice!=null))Change();
+            if(!book.LoadedFromDisk&&A.Words.Any(w=>w.Voice!=null||w.BreakBefore))Change();
             Ready=LoadAudio();await Ready;
         }catch(Exception e){loading=false;Status(e.Message);State();}
     }
@@ -260,13 +260,14 @@ namespace VoiceRoom {
         if(book==null||lookup!=null||inTake||recognizing!=null)return;
         var job=lookup=new CancellationTokenSource();job.CancelAfter(24000);
         var p=project;var target=A;string[] words=target.Words.Select(w=>w.Text).ToArray();
-        State();Status(deep?"Checking lyrics online and comparing chorus timing with your audio...":"Checking online lyrics for verse and chorus credits...");
+        State();Status(deep?"Checking words, paragraphs, singers and chorus timing...":"Checking online lyrics for paragraphs and singer credits...");
         try{
             var revised=(string[])words.Clone();
             var baseline=deep?Arrangement.Create(p):null;
             var protect=deep?SingerCredits.Protected(target,baseline):null;
             var timed=deep?target.Copy():null;var track=audio;
             int repaired=0;
+            int[] paragraphs=null;
             var report=await Task.Run(()=>{
                 var data=new SingerCredits.Evidence();
                 string[] sheets;
@@ -279,6 +280,7 @@ namespace VoiceRoom {
                 }
                 var check=deep?data.Compare(revised,protect,job.Token):new SingerCredits.Review();
                 job.Token.ThrowIfCancellationRequested();
+                paragraphs=SingerCredits.Paragraphs(revised,sheets.Concat(data.Bodies),job.Token);
                 check.Credits=SingerCredits.Best(revised,sheets);
                 return check;
             });
@@ -289,6 +291,7 @@ namespace VoiceRoom {
             if(!words.SequenceEqual(A.Words.Select(w=>w.Text))){Status("Lyrics changed. Check online lyrics again to match the new words.");return;}
             var copy=A.Copy();
             if(map!=null)copy.Credits(map);
+            int added=copy.AddParagraphs(paragraphs);
             for(int i=0;i<words.Length;i++){
                 var word=copy.Words[i];
                 word.Text=revised[i];
@@ -298,10 +301,10 @@ namespace VoiceRoom {
                 }
             }
             int changes=copy.Words.Where((w,i)=>w.Role!=A.Words[i].Role).Count();
-            if(repaired>0||report.Changed!=0||changes!=0||(map!=null&&!book.LookedUp)||copy.Words.Where((w,i)=>w.Voice!=A.Words[i].Voice||w.Section!=A.Words[i].Section).Any()){
+            if(added>0||repaired>0||report.Changed!=0||changes!=0||(map!=null&&!book.LookedUp)||copy.Words.Where((w,i)=>w.Voice!=A.Words[i].Voice||w.Section!=A.Words[i].Section).Any()){
                 Remember();book.Active=copy;if(map!=null)book.LookedUp=true;RefreshParts();Change(true);
             }
-            if(!dirty)Status((repaired>0?"Repaired timing on "+repaired+" lines from repeated vocals. Undo to revert. ":"")+(deep?report.Summary()+" ":"")+(map==null?"No matching singer credits.":map.Named+" words with credits. "+changes+" assignments changed."));
+            if(!dirty)Status((added>0?added+(added==1?" paragraph break added. ":" paragraph breaks added. "):"")+(repaired>0?"Repaired timing on "+repaired+" lines from repeated vocals. Undo to revert. ":"")+(deep?report.Summary()+" ":"")+(map==null?"No matching singer credits.":map.Named+" words with credits. "+changes+" assignments changed."));
         }catch(OperationCanceledException){if(job==lookup)Status("Online lookup timed out. Your choices are unchanged.");}
         catch(Exception){if(job==lookup)Status("Couldn't check online lyrics. Your choices are unchanged.");}
         finally{if(lookup==job){lookup=null;State();}job.Dispose();}
@@ -375,7 +378,7 @@ namespace VoiceRoom {
         if(book==null||inTake||L<=0||L>=A.Words.Length)return;
         int first=L;
         Remember();
-        var word=A.Words[first];word.BreakBefore=!word.BreakBefore;
+        var word=A.Words[first];word.BreakBefore=!word.BreakBefore;word.BreakEdited=true;
         RefreshParts();Change(true);
         UI<StackPanel>("Rows").Focus();
         Reveal(first);
@@ -398,8 +401,9 @@ namespace VoiceRoom {
         if(!dirty)Status(message);
     }
     float Gain{get{return (float)(Slide("Volume").Value*.01);}}
-    PartPlan NewPlan(bool listen=false){
-        return new PartPlan(A,listen?Pick("Mode").SelectedIndex:0,audio!=null&&audio.Shared,audio);
+    int EditorMode{get{return Math.Max(0,Pick("Mode").SelectedIndex);}}
+    PartPlan NewPlan(){
+        return new PartPlan(A,EditorMode,audio!=null&&audio.Shared,audio);
     }
     bool planning,planPending;
     void Plan(){
@@ -416,7 +420,7 @@ namespace VoiceRoom {
             while(planPending&&pipe!=null&&audio!=null&&!ended){
                 planPending=false;
                 var target=pipe;var source=audio;int version=revision;
-                var snapshot=A.Copy();int mode=Pick("Mode").SelectedIndex;
+                var snapshot=A.Copy();int mode=EditorMode;
                 try{
                     int before=Environment.TickCount;
                     CrashReports.Note(CrashReports.Step.PlanStarted);
@@ -476,7 +480,7 @@ namespace VoiceRoom {
                 speaker.Start();timer.Start();B("PreviewTake").Content="Pause take";Paint();return;
             }
             reviewing=false;B("PreviewTake").Content="Preview take";
-            pipe=new PartPipe(audio,NewPlan(true),audio.Frames);
+            pipe=new PartPipe(audio,NewPlan(),audio.Frames);
             speaker=Device.Playback(audio.Music,2,start,Gain,null,pipe,true);speaker.Start();timer.Start();B("Play").Content="Pause";Paint();
         }catch(Exception e){PlaybackFault(e);}
     }
@@ -510,8 +514,8 @@ namespace VoiceRoom {
            (speaker==null&&!tracking)||(!tracking&&view.IsMouseOver)){
             StopFollowing();return;
         }
-        double t=Math.Min(1,followClock.Elapsed.TotalSeconds/.38);
-        double offset=followFrom+(followTo-followFrom)*t*t*(3-2*t);
+        double t=LyricStage.Glide(followClock.Elapsed.TotalSeconds/.72);
+        double offset=followFrom+(followTo-followFrom)*t;
         if(t>=1)StopFollowing();
         view.ScrollToVerticalOffset(offset);
     }
@@ -579,7 +583,7 @@ namespace VoiceRoom {
     internal PartRequest Request(PartRequest current,bool force){
         if(audio==null||book==null||loading||!Save()||!File.Exists(CurrentFile))return null;
         if(!force&&current!=null&&current.Revision==revision&&SongKey.SameFile(current.File,CurrentFile))return null;
-        return new PartRequest{Song=project,File=CurrentFile,Plan=NewPlan(),Score=A.Copy(),Audio=audio,Revision=revision};
+        return new PartRequest{Song=project,File=CurrentFile,Mode=PartRequest.EditorModes[EditorMode],Score=A.Copy(),Audio=audio,Revision=revision};
     }
     void Transfer(){
         var request=Request(null,true);

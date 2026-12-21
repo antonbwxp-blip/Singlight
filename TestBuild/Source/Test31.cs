@@ -61,8 +61,38 @@ namespace VoiceRoom {
         try{repeat.Compare(h,new bool[h.Length],new CancellationToken(true));throw new Exception("cancel");}catch(OperationCanceledException){}
         Console.WriteLine("PASS online word checks, plain provider fallback, conflict, duplicates, edited words, Hebrew repeats, wrong song and cancellation");
     }
+    static void ParagraphChecks(){
+        var ct=CancellationToken.None;
+        string[] lines={"we follow the water","past the harbour lights","we follow the water","home before the dawn"};
+        string plain=String.Join(" ",lines);
+        string sheet=lines[0]+"\r\n"+lines[1]+"\r\n \r\n"+lines[2]+"\r\n"+lines[3];
+        Func<string,int[]> find=s=>SingerCredits.Paragraphs(plain.Split(' '),new[]{s},ct);
+        Check(find(sheet).SequenceEqual(new[]{8}),"plain stanzas / repeated line");
+        Check(!find(String.Join("\n",lines)).Any()&&!find(String.Join("\n\n",lines)).Any(),"ordinary and double-spaced lines");
+        Check(find("[Verse]\n"+lines[0]+"\n[Chorus]\n"+lines[1]+"\n(Bridge)\n"+lines[2]+"\n"+lines[3]).SequenceEqual(new[]{4,8}),"uncredited headings");
+        Check(find(Singlight.Lyrics.GeniusRaw("<div data-lyrics-container='true'><p>"+lines[0]+"<br>"+lines[1]+"</p><p>"+lines[2]+"<br>"+lines[3]+"</p></div>")).SequenceEqual(new[]{8}),"HTML paragraphs");
+        Check(!find("a different track\n\nwe follow the water").Any(),"unrelated source");
+        Check(!find(lines[0]+"\n[00:06.00]\n"+String.Join(" ",lines.Skip(1))).Any(),"silence is not a stanza");
+        string hebrew="מחר נצא לדרך נלך ביחד עד הבית";
+        Check(SingerCredits.Paragraphs(hebrew.Split(' '),new[]{"[בית א]\nמחר נצא לדרך\n[פזמון]\nנלך ביחד עד הבית"},ct).SequenceEqual(new[]{3}),"Hebrew sections");
+        var p=new Singlight.Project{Title="paragraph fixture",Artist="A",Duration=15,Folder=Singlight.Studio.Temp()};
+        try{
+            for(int i=0;i<4;i++)p.Lines.Add(new Singlight.Line(i*3,i*3+2.5,lines[i]));
+            SingerCredits.Capture(p.Artist,p.Title,sheet);
+            p.Save();
+            var reload=Singlight.Studio.Json().Deserialize<Singlight.Project>(System.IO.File.ReadAllText(p.PathFor("Song.singlight")));
+            var a=Arrangement.Create(reload);
+            Check(a.Words[8].BreakBefore&&a.Words.Count(w=>w.BreakBefore)==1,"paragraph in saved project");
+            var lrc=System.IO.File.ReadAllText(p.PathFor("Lyrics.lrc")).Replace("\r","");
+            Check(lrc.Contains("\n\n")&&Singlight.Studio.ImportText(lrc,p.Duration).Count==4,"LRC spacing");
+            a.Words[8].BreakBefore=false;a.Words[8].BreakEdited=true;
+            a.Words[3].BreakBefore=true;
+            Check(a.AddParagraphs(new[]{0,4,8})==1&&a.Words[3].BreakBefore&&!a.Words[8].BreakBefore&&a.AddParagraphs(new[]{4})==0,"respect joins and splits");
+        }finally{Singlight.Studio.Cleanup(p.Folder);}
+        Console.WriteLine("PASS first import, blank lines, headings, HTML, Hebrew, repeats, manual joins and LRC roundtrip");
+    }
     internal static void Run(){
-        WordChecks();
+        WordChecks();ParagraphChecks();
         const int r=48000;
         var a=new Arrangement{Words=new[]{
             new PartWord{Text="You",Start=.15,End=.78,Role=PartRole.Me},
@@ -92,6 +122,18 @@ namespace VoiceRoom {
         var plan=new PartPlan(a,0,true,reference);
         var mixed=reference.Render(plan);
         Check(mixed[20024]==reference.Music[20024],"normal Me must be instrumental");
+        var request=new PartRequest{Score=a.Copy(),Audio=reference,Mode=1};
+        foreach(int m in new[]{1,2,3,4,0}){
+            var chosen=request.WithMode(PartRequest.EditorModes[m]);
+            Check(chosen.Render(0).SequenceEqual(reference.Render(new PartPlan(a,m,true,reference))),
+                "recorded backing differs from live playback for "+PartRequest.LiveModes[chosen.Mode]);
+        }
+        reference.Original=(float[])mixed.Clone();
+        reference.Original[20024]+=.2f;
+        Check(request.Render(0).SequenceEqual(reference.Original),"full vocals must use original audio on Me");
+        Check(request.WithMode(0).Render(0)[20024]==reference.Music[20024],"switch back to arrangement");
+        reference.Original=null;
+        Console.WriteLine("PASS all five Live mixes, Full vocals on Me and switching back to My arrangement");
         a.Words[0].Group=3;
         var together=reference.Render(new PartPlan(a,0,true,reference));
         Check(together[20024]!=mixed[20024]&&Math.Abs(together[20024]+together[20025]-2*mixed[20024])<.000001,"joint voice, no centered lead");

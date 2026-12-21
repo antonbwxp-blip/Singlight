@@ -37,6 +37,7 @@ namespace Singlight {
         if(String.IsNullOrWhiteSpace(html))return null;
         var blocks=Regex.Matches(html,@"(?is)<div\b[^>]*\bdata-lyrics-container\s*=\s*['""]true['""][^>]*>(.*?)</div>",RegexOptions.None,TimeSpan.FromSeconds(1));
         var body=String.Join("\n",blocks.Cast<Match>().Select(x=>x.Groups[1].Value));
+        body=Regex.Replace(body,@"(?i)</p\s*>","\n\n");
         body=Regex.Replace(body,@"(?i)<br\s*/?>","\n");
         body=WebUtility.HtmlDecode(Regex.Replace(body,"<[^>]*>",""));
         return body;
@@ -260,7 +261,11 @@ namespace Singlight {
         string artist=SearchSlug(Lead(p.Artist??"")),title=SearchSlug(BaseTitle(p.Title??""));
         if(artist.Length<2||title.Length<1||artist.Length+title.Length>165||artist=="unknown-artist")return null;
         string slug=artist+"-"+title;
-        if(genius)return GeniusSheet(fetch("https://genius.com/"+Char.ToUpperInvariant(slug[0])+slug.Substring(1)+"-lyrics",ct));
+        if(genius){
+            var htmlText=fetch("https://genius.com/"+Char.ToUpperInvariant(slug[0])+slug.Substring(1)+"-lyrics",ct);
+            VoiceRoom.SingerCredits.Capture(p.Artist,p.Title,GeniusRaw(htmlText));
+            return GeniusSheet(htmlText);
+        }
         var html=fetch("https://lirik.web.id/"+artist[0]+"/"+artist+"/lirik-lagu-"+slug+"/",ct);
         ct.ThrowIfCancellationRequested();
         if(String.IsNullOrEmpty(html)||html.Length>3000000)return null;
@@ -274,13 +279,15 @@ namespace Singlight {
         part=part.Substring(heading.Index+heading.Length);
         part=Regex.Split(part,@"(?is)</article\s*>|<h[123]\b|<div[^>]{0,300}(?:entry-footer|related-post|post-footer|sharedaddy|comments-area)",RegexOptions.None,timeout)[0];
         part=Regex.Replace(part,@"(?is)<a\b[^>]*>.*?</a\s*>","",RegexOptions.None,timeout);
-        part=Regex.Replace(part,@"(?i)<(?:br\s*/?|/p|/div|/li)\s*>","\n");
+        part=Regex.Replace(part,@"(?i)</p\s*>","\n\n");
+        part=Regex.Replace(part,@"(?i)<(?:br\s*/?|/div|/li)\s*>","\n");
         string body=WebUtility.HtmlDecode(Regex.Replace(part,"<[^>]*>","",RegexOptions.None,timeout));
         var blocks=body.Replace("\r","").Split('\n').Select(t=>t.Trim()).ToArray();
         int start=Array.FindIndex(blocks,t=>Regex.IsMatch(t,@"(?i)^\[(intro|verse|chorus|pre-chorus|refrain)\b"));
         var annotated=String.Join("\n",blocks.Skip(Math.Max(0,start))
             .TakeWhile(t=>!Regex.IsMatch(t,@"(?i)^(lirik lagu |lyrics by |share\b|posted by |related\b|tags:|baca juga|lihat juga|copyright|advertisement)")));
         if(credits!=null)credits(annotated);
+        else VoiceRoom.SingerCredits.Capture(p.Artist,p.Title,annotated);
         var rows=CleanSheet(annotated);
         return rows.Length>=4&&rows.Length<=700?String.Join("\n",rows):null;
     }

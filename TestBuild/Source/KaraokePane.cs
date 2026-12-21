@@ -361,6 +361,7 @@ namespace VoiceRoom {
         owner.Activated+=delegate{Activate();};
         Bind("GlowPreview",()=>{if(!Busy)RenderLight(!lightTime.IsRunning);});
         motion.Tick+=delegate{MoveGlow();};timer.Tick+=delegate{
+            UpdateEstimate();
             if(playing&&Player.Status("mode")!="playing")Stop();
             if(active!=null&&active.Site!="YouTube"&&waiting.Elapsed.TotalSeconds>=12){
                 if(TrackLink.Backup(active)==null)Show("HelpImport",true);
@@ -598,6 +599,62 @@ namespace VoiceRoom {
         }
         else Say("Import cancelled. Your previous song and settings are unchanged.");
     }
+    // The pipeline reserves 80 points for preparation on a new song. Once
+    // encoding starts, estimate from the encoder's own clock and progress.
+    sealed class CreationEstimate {
+        readonly bool fresh,video;
+        bool rendering,finishing;
+        int last,baseline;
+        double started,updated,secondsLeft=-1;
+        public CreationEstimate(bool analyze,bool export){fresh=analyze;video=export;}
+        public void Report(int value,bool encoding,double now){
+            if(encoding&&!rendering){
+                rendering=true;last=baseline=0;
+            }
+            finishing=value>=99||(!video&&value>=79);
+            if(value<=last||finishing||(!rendering&&!fresh))return;
+            last=value;
+            // Loading a model and designing the first frame are one-off
+            // costs. Measure speed between actual progress samples.
+            if(!rendering&&value<=3)return;
+            if(baseline==0){baseline=value;started=now;return;}
+            double elapsed=now-started;
+            if(elapsed<1.5||value-baseline<2)return;
+            // Before the first encoded frame, allow roughly half of a new
+            // video job for export. Live lyrics finish after preparation.
+            double total=rendering?99:80.0/(video ? .55 : 1);
+            secondsLeft=elapsed*(total-value)/(value-baseline);updated=now;
+        }
+        public string TimeLeft(double now){
+            if(finishing)return "Finishing up…";
+            if(secondsLeft<0)return "Estimating time…";
+            double age=now-updated;
+            if(age>Math.Min(40,Math.Max(8,secondsLeft)))return "Updating estimate…";
+            double left=Math.Max(5,secondsLeft-age);
+            if(left>=90)return "About "+Math.Floor(left/60+.5)+" min left";
+            if(left>=55)return "About 1 min left";
+            return "About "+(5*Math.Ceiling(left/5))+" sec left";
+        }
+        public string Message(){
+            if(finishing||(rendering&&(last>=85||(last>=60&&secondsLeft>0&&secondsLeft<=10))))return "Almost there. It’ll be ready soon.";
+            if(rendering)return last<50?"Your video is taking shape.":"You’re past the halfway mark!";
+            if(last>=58)return "Getting your lyrics ready to sing.";
+            if(last>=3)return "Bringing out the music in your song.";
+            return "Getting your song ready…";
+        }
+    }
+    CreationEstimate estimate;
+    void UpdateEstimate(){
+        if(estimate==null||!Busy||task.IsCancellationRequested)return;
+        Label("TimeLeft").Text=estimate.TimeLeft(lightTime.Elapsed.TotalSeconds);
+    }
+    void CreationProgress(int value,string message,bool encoding){
+        estimate.Report(value,encoding,lightTime.Elapsed.TotalSeconds);
+        Label("Encouragement").Text=estimate.Message();
+        UpdateEstimate();
+        int start=encoding&&Song==null?80:0;
+        Progress(encoding?start+(100-start)*value/100:value,message);
+    }
     void Progress(int percent,string text){Get<ProgressBar>("Progress").Value=percent;Say(text);}
     void Warn(string text){Say(text);if(View.IsVisible)MessageBox.Show(owner,text,"Singlight Studio",MessageBoxButton.OK,MessageBoxImage.Information);}
     public void Stop(){CloseColorPreview();if(playing)Player.Stop();playing=false;Btn("Preview").Content="Preview";Btn("Listen").Content=Song!=null&&Song.ACappella?"A cappella":Song!=null&&Song.KeepVocals?"Full mix":"Backing MP3";}
@@ -608,8 +665,8 @@ namespace VoiceRoom {
         Btn(file==path?"Preview":"Listen").Content="Stop";
     }
 
-    // Render directly against the Song panel color. No translucent WPF
-    // gradient or blur surface is left to clip at the edge of the halo.
+    // The halo overflows the disc. Store only premultiplied light so the
+    // current panel shows through, including when the theme changes mid-spin.
     static ImageBrush DiscBloom(Color c){
         const int n=474;
         int[] pix=new int[n*n];
@@ -619,14 +676,14 @@ namespace VoiceRoom {
             double distance=Math.Sqrt(dx*dx+dy*dy);
             double u=Math.Min(1,Math.Max(0,(distance-79)/75));
             double w=1-u*u*u*(10+u*(-15+6*u));
-            double a=.225*w*Math.Exp(-Math.Max(0,distance-90)/34);
-            double d=rng.NextDouble();
-            int r=(int)(27+(c.R-27)*a+d);
-            int g=(int)(29+(c.G-29)*a+(d+.333333)%1);
-            int b=(int)(41+(c.B-41)*a+(d+.666667)%1);
-            pix[y*n+x]=(r<<16)|(g<<8)|b;
+            double a=.285*w*Math.Exp(-Math.Max(0,distance-90)/34);
+            int alpha=(int)(a*c.A+rng.NextDouble());
+            int r=(c.R*alpha+127)/255;
+            int g=(c.G*alpha+127)/255;
+            int b=(c.B*alpha+127)/255;
+            pix[y*n+x]=(alpha<<24)|(r<<16)|(g<<8)|b;
         }
-        var bitmap=BitmapSource.Create(n,n,96,96,PixelFormats.Bgr32,null,pix,n*4);
+        var bitmap=BitmapSource.Create(n,n,96,96,PixelFormats.Pbgra32,null,pix,n*4);
         bitmap.Freeze();
         var brush=new ImageBrush(bitmap);brush.Freeze();return brush;
     }
@@ -648,9 +705,9 @@ namespace VoiceRoom {
     }
     internal void PaintSky(double t){
         // Open diagonal washes with no circular boundary.
-        double shift=.105*Math.Sin(t*.87),tilt=.24*Math.Cos(t*.73);
+        double shift=.19*Math.Sin(t*.87),tilt=.34*Math.Cos(t*.73);
         spotCenter=new Point(shift,tilt);
-        double left=.37+.045*Math.Cos(t),right=.42+.05*Math.Sin(.92*t);
+        double left=.44+.075*Math.Cos(t),right=.46+.08*Math.Sin(.92*t);
         var ground=StudioColors.Get("Canvas").Color;
         for(int y=0;y<GH;y++){
             double h=y/(double)GH, offset=shift+(h-.5)*tilt;
@@ -721,14 +778,19 @@ namespace VoiceRoom {
     void MoveGlow(){
         if(!lightTime.IsRunning||disposed||!View.IsVisible||owner.WindowState==WindowState.Minimized)return;
         double t=lightTime.Elapsed.TotalSeconds*.78;
-        SizeSky(false);PaintSky(t);
+        SizeSky(false);PaintSky(t*1.65);
         spin.Angle=(t*102)%360;
+        Get<FrameworkElement>("DiscLight").Opacity=.84+.16*Math.Cos(spin.Angle*Math.PI/90);
     }
     void RenderLight(bool active){
         var field=(Grid)owner.FindName("MakerLight");
         var halo=Get<System.Windows.Shapes.Rectangle>("DiscLight");
         var ring=Get<System.Windows.Shapes.Ellipse>("Orbit");
         motion.Stop();lightTime.Reset();
+        bool creating=active&&Busy;
+        Show("GlowPreview",!creating);Show("TimeLeft",creating);
+        Show("Details",!creating);Show("Encouragement",creating);
+        if(!creating)estimate=null;
         Btn("GlowPreview").Content=active&&!Busy?"Stop glow":"Preview glow";
         field.Opacity=active?1:0;
         Show("DiscLight",active);Show("Orbit",active);
@@ -938,6 +1000,7 @@ namespace VoiceRoom {
     public void Cancel(bool close){
         if(task==null)return;
         exiting|=close;task.Cancel();Btn("Go").IsEnabled=false;Say("Cancelling conversion...");
+        Label("TimeLeft").Text="Cancelling…";Label("Encouragement").Text="";
     }
     void Start(){StartRendering(false);}
     async void StartRendering(bool acceptPreview){
@@ -967,11 +1030,13 @@ namespace VoiceRoom {
         string lang=codes[Choice("Language").SelectedIndex],theme=SelectedVideoColors;
         int height=Choice("Resolution").SelectedIndex==0?1080:720;
         task=new CancellationTokenSource();var token=task.Token;
-        State();RenderLight(true);Progress(0,"Starting local processing...");
+        estimate=new CreationEstimate(analyze,!liveOnly);
+        State();RenderLight(true);CreationProgress(0,"Starting local processing...",false);
         string phase="Reading the MP3";
-        var job=new Pipeline{Cancel=token,Song=Song,Report=(n,m)=>owner.Dispatcher.BeginInvoke((Action)(()=>{
-            if(task!=null&&task.Token==token&&!token.IsCancellationRequested){phase=m;Progress(n,m);}
-        }))};
+        Action<int,string,bool> report=(n,m,encoding)=>owner.Dispatcher.BeginInvoke((Action)(()=>{
+            if(task!=null&&task.Token==token&&!token.IsCancellationRequested){phase=m;CreationProgress(n,m,encoding);}
+        }));
+        var job=new Pipeline{Cancel=token,Song=Song,Report=(n,m)=>report(n,m,false)};
         if(liveOnly)review=false;
         job.CreateLive=live;
         job.SelectVersions((videos&1)!=0,(videos&2)!=0,(videos&4)!=0);
@@ -1010,7 +1075,10 @@ namespace VoiceRoom {
                 job.Song.Theme=theme;job.Song.Height=height;
                 if(job.Song.Lines.Count==0)review=false;
                 if(!review){
-                    job.Render(job.Song,analyze?80:1);
+                    // Keep the full encoder range for the estimate, even when
+                    // the overall progress bar already shows 80 percent.
+                    job.Report=(n,m)=>report(n,m,true);
+                    job.Render(job.Song,0);
                 }
             });
             token.ThrowIfCancellationRequested();
@@ -1078,16 +1146,30 @@ namespace VoiceRoom {
         File.WriteAllText(lrc,"[00:00.65]A little light in the room\n[00:03.20]A little rhythm in my shoes\n[00:06.00]Sing along tonight\n[00:09.50]Take it from the top");
         Start();
         if(!Busy)throw new Exception("Conversion did not start");
+        if(!Label("TimeLeft").IsVisible||!Label("Encouragement").IsVisible||Btn("GlowPreview").IsVisible)
+            throw new Exception("Missing conversion estimate or encouragement");
+        var timing=new CreationEstimate(true,true);
+        timing.Report(4,false,3);timing.Report(22,false,30);
+        if(timing.TimeLeft(30)!="About 3 min left"||timing.TimeLeft(80)!="Updating estimate…")throw new Exception("Preparation estimate");
+        timing.Report(0,true,125);timing.Report(1,true,130);timing.Report(50,true,160);
+        if(timing.TimeLeft(160)!="About 30 sec left")throw new Exception("Encoding estimate");
+        timing.Report(92,true,185);
+        if(!timing.Message().Contains("soon"))throw new Exception("Finishing message");
         await Task.Delay(230);double angle=spin.Angle;var spot=spotCenter;
         var glowField=(Grid)owner.FindName("MakerLight");
         if(sky==null||!(glowField.Background is ImageBrush)||!(Get<System.Windows.Shapes.Rectangle>("DiscLight").Fill is ImageBrush))
             throw new Exception("Missing soft light layers");
+        var bloom=(BitmapSource)((ImageBrush)Get<System.Windows.Shapes.Rectangle>("DiscLight").Fill).ImageSource;
+        var corner=new int[1];bloom.CopyPixels(new Int32Rect(0,0,1,1),corner,4,0);
+        if(bloom.Format!=PixelFormats.Pbgra32||corner[0]!=0)throw new Exception("Opaque glow backdrop");
         CheckUI.Shot(owner,"glow-start.png");
         await Task.Delay(1150);
         if(angle==spin.Angle||spot==spotCenter||!motion.IsEnabled)throw new Exception("Static maker glow");
         if(!Get<FrameworkElement>("DiscLight").IsVisible)throw new Exception("Missing glow");
         CheckUI.Shot(owner,"glow.png");
         for(int i=0;i<2400&&Busy;i++)await Task.Delay(100);
+        if(Label("TimeLeft").IsVisible||Label("Encouragement").IsVisible||!Btn("GlowPreview").IsVisible)
+            throw new Exception("Conversion labels left visible");
         if(motion.IsEnabled||Get<FrameworkElement>("Orbit").Visibility!=Visibility.Collapsed||((Grid)owner.FindName("MakerLight")).Opacity!=0||Get<FrameworkElement>("DiscLight").Visibility!=Visibility.Collapsed)throw new Exception("Glow after completion");
         if(Busy||!CanSend||Song==null||Song.Lines.Count==0||!File.Exists(Song.PathFor("Karaoke.mp4")))
             throw new Exception("Failed conversion in maker. "+Label("Status").Text);

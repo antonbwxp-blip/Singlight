@@ -91,7 +91,6 @@ namespace VoiceRoom {
     }
     internal void TakeState(bool reserved,bool listening,string message){
         if(reserved&&!inTake){
-            Custom();
             EndDrag();StopRecognition();Pause();scrub=scrubPlay=false;
             if(lookup!=null){lookup.Cancel();lookup=null;}
         }
@@ -137,7 +136,7 @@ namespace VoiceRoom {
             if(request==null||!MayReplace())return;
             bool same=songProject!=null&&SongKey.SameFile(request.File,songProject.PathFor("Song.singlight"));
             takingInEditor=true;
-            livePane.TakeState(true,false,"Preparing your arrangement. The microphone is still off.");
+            livePane.TakeState(true,false,"Preparing the selected mix. The microphone is still off.");
             // Retain the previous take until the microphone has actually started.
             await LoadTrack(request.Song.PathFor("Instrumental.mp3"),request.Song,false,same?sessionKey:0,false,request);
             if(!OnLive||Locked||recordParts!=request||!HasTrack||!Win.IsLoaded)return;

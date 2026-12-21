@@ -26,6 +26,7 @@ namespace Singlight {
   public string Title,Artist,Original,Hash,Theme;
   public List<Line> Draft;
   public string LyricSource;
+  public double[] ParagraphTimes;
   [ScriptIgnore] public string Reference;
   [ScriptIgnore] public List<Line> TimingPreview;
   [ScriptIgnore] public bool TranscriptPreview;
@@ -108,8 +109,11 @@ namespace Singlight {
   }
   public bool OutputsSelected;
   public void Save(){
+   VoiceRoom.SingerCredits.StoreParagraphs(this);
+   var breaks=new HashSet<double>(ParagraphTimes??new double[0]);
    var b=new StringBuilder();
    for(int i=0;i<Lines.Count;i++){var l=Lines[i];
+    if(i>0&&breaks.Contains(Math.Round(l.A,5)))b.AppendLine();
     b.AppendLine("["+Studio.Clock(l.A)+"]"+l.Text);
     if(l.B+.3<(i+1<Lines.Count?Lines[i+1].A:Duration))b.AppendLine("["+Studio.Clock(l.B)+"]");
    }

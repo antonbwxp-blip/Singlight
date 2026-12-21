@@ -37,8 +37,9 @@
      <Grid.RowDefinitions><RowDefinition Height="32"/><RowDefinition Height="*"/><RowDefinition Height="46"/><RowDefinition Height="31"/><RowDefinition Height="58"/></Grid.RowDefinitions>
      <TextBlock Text="Song" FontSize="19" FontWeight="SemiBold"/>
      <Button x:Name="GlowPreview" HorizontalAlignment="Center" Padding="6,0" Height="26" FontSize="13" Foreground="{DynamicResource SlAccent}" Background="Transparent" Content="Preview glow"/>
+     <TextBlock x:Name="TimeLeft" Visibility="Collapsed" HorizontalAlignment="Center" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource SlAccent}"/>
      <TextBlock x:Name="Source" HorizontalAlignment="Right" Foreground="{DynamicResource SlAccent}" FontSize="13" Text="MP3"/>
-     <Viewbox Grid.Row="1" Stretch="Uniform" StretchDirection="DownOnly" Margin="0,9,0,9">
+     <Viewbox Grid.Row="1" Panel.ZIndex="-1" Stretch="Uniform" StretchDirection="DownOnly" Margin="0,9,0,9">
      <Grid Width="185" Height="185">
       <Rectangle x:Name="DiscLight" Width="316" Height="316" Margin="-65.5" IsHitTestVisible="False" Visibility="Collapsed"/>
       <Ellipse Fill="#11131E" Stroke="#454355" StrokeThickness="2"/>
@@ -54,6 +55,7 @@
      </Grid>
      </Viewbox>
      <TextBlock x:Name="SongTitle" Grid.Row="2" FontSize="20" FontWeight="SemiBold" TextAlignment="Center" TextTrimming="CharacterEllipsis" Text="Drop an MP3 here"/>
+     <TextBlock x:Name="Encouragement" Visibility="Collapsed" Grid.Row="3" FontSize="15" Foreground="{DynamicResource SlAccent}" TextAlignment="Center"/>
      <TextBlock x:Name="Details" Grid.Row="3" Style="{StaticResource small}" TextAlignment="Center" TextTrimming="CharacterEllipsis" Text="Or choose a recording on this PC"/>
      <Grid Grid.Row="4" VerticalAlignment="Bottom">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="127"/></Grid.ColumnDefinitions>

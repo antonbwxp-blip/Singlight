@@ -14,7 +14,7 @@ namespace VoiceRoom {
     public string Text,Voice,Section,Cast;
     public double Start,End;
     public int Row,Group;
-    public bool TextEdited,Manual,Estimate,BreakBefore,Sound;
+    public bool TextEdited,Manual,Estimate,BreakBefore,BreakEdited,Sound;
     public PartRole Role;
     public string Label(){return Cast??Voice??(Group==3?"Both":Group==2?"Voice B":"Voice A");}
     internal PartWord Copy(){return (PartWord)MemberwiseClone();}
@@ -28,7 +28,7 @@ namespace VoiceRoom {
     internal Arrangement Copy(){
         var c=(Arrangement)MemberwiseClone();c.Words=Words.Select(w=>w.Copy()).ToArray();return c;
     }
-    // Paragraphs are local layout edits. The source row remains stable for
+    // Paragraphs are layout markers. The source row remains stable for
     // repeat matching, and each token retains its original audio interval.
     internal bool StartsLine(int index){
         return index==0||Words[index].BreakBefore||Words[index-1].Row!=Words[index].Row;
@@ -68,7 +68,19 @@ namespace VoiceRoom {
             row++;
         }
         if(words.Count==0||words.Count>15000)throw new InvalidDataException("Open a project with timed lyrics and up to 15,000 words.");
+        if(song.ParagraphTimes!=null){
+            var breaks=new HashSet<double>(song.ParagraphTimes);
+            for(int i=1;i<words.Count;i++)words[i].BreakBefore=breaks.Contains(Math.Round(words[i].Start,5));
+        }
         return new Arrangement{Words=words.ToArray()};
+    }
+    internal int AddParagraphs(IEnumerable<int> starts){
+        int count=0;
+        foreach(int i in starts){
+            if(i<=0||i>=Words.Length||Words[i].BreakBefore||Words[i].BreakEdited)continue;
+            Words[i].BreakBefore=true;count++;
+        }
+        return count;
     }
     internal string[] Voices(){
         return Words.SelectMany(w=>SingerCredits.Names(w.Label())).Where(s=>!SingerCredits.Shared(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -115,7 +127,7 @@ namespace VoiceRoom {
         if(index>0&&(Words[index-1].End>start||Math.Abs(Words[index-1].End-target.Start)<.001))Words[index-1].End=start;
         if(index+1<Words.Length&&(Words[index+1].Start<end||Math.Abs(Words[index+1].Start-target.End)<.001))Words[index+1].Start=end;
         var tokens=Regex.Split(text.Trim(),@"\s+");
-        var newWords=tokens.Select((t,i)=>{var w=target.Copy();w.TextEdited=true;w.Text=t;w.BreakBefore=i==0&&target.BreakBefore;w.Start=start+(end-start)*i/tokens.Length;
+        var newWords=tokens.Select((t,i)=>{var w=target.Copy();w.TextEdited=true;w.Text=t;w.BreakBefore=i==0&&target.BreakBefore;w.BreakEdited=i==0&&target.BreakEdited;w.Start=start+(end-start)*i/tokens.Length;
             w.End=start+(end-start)*(i+1)/tokens.Length;w.Estimate=tokens.Length>1;return w;}).ToArray();
         Words=Words.Take(index).Concat(newWords).Concat(Words.Skip(index+1)).ToArray();return newWords.Length;
     }
@@ -224,7 +236,10 @@ namespace VoiceRoom {
             var sheets=SingerCredits.Cached(song);
             if(File.Exists(lrc)&&new FileInfo(lrc).Length<200000)sheets.Add(File.ReadAllText(lrc));
             sheets.Add(String.Join("\n",song.Lines.Select(l=>l.Text)));
-            var map=SingerCredits.Best(book.Active.Words.Select(w=>w.Text).ToArray(),sheets);
+            var text=book.Active.Words.Select(w=>w.Text).ToArray();
+            if(song.ParagraphTimes==null)
+                book.Active.AddParagraphs(SingerCredits.Paragraphs(text,sheets,System.Threading.CancellationToken.None));
+            var map=SingerCredits.Best(text,sheets);
             if(map!=null)book.Active.Credits(map);
         }
         var edits=LocalWordEdits.Read(path);

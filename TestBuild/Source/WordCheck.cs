@@ -29,7 +29,8 @@ namespace Singlight {
         else if(marker.Success)part=part.Substring(marker.Index);
         var stop=Regex.Match(part,@"(?i)<(?:iframe|footer|/article|h[234])\b|(?:class|id)=['""](?:song-footer|comments|song-node-info|translation-info)\b",RegexOptions.None,limit);
         if(stop.Success)part=part.Substring(0,stop.Index);
-        part=Regex.Replace(part,@"(?i)<(?:br\b[^>]*|/p|/div|/li)>","\n",RegexOptions.None,limit);
+        part=Regex.Replace(part,@"(?i)</p\s*>","\n\n",RegexOptions.None,limit);
+        part=Regex.Replace(part,@"(?i)<(?:br\b[^>]*|/div|/li)>","\n",RegexOptions.None,limit);
         var text=System.Net.WebUtility.HtmlDecode(Regex.Replace(part,"<[^>]*>","",RegexOptions.None,limit));
         if(text.Length>180000)return;
         add(translate?"LyricsTranslate":"LyricsBull",text.Trim());
@@ -54,6 +55,7 @@ namespace VoiceRoom {
     // A split decision needs a clear majority and the same evidence in a repeated phrase.
     internal sealed class Evidence {
         readonly Dictionary<string,HashSet<string>> sheets=new Dictionary<string,HashSet<string>>();
+        internal IEnumerable<string> Bodies{get{return sheets.Values.SelectMany(set=>set);}}
         internal void Add(string site,string body){
             if(String.IsNullOrWhiteSpace(body)||body.Length>180000)return;
             HashSet<string> set;

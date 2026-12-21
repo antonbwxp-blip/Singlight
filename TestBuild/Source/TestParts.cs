@@ -511,12 +511,64 @@ namespace VoiceRoom {
         }
         Console.WriteLine("PASS record centered above lyrics at 30 pane sizes, positions and control layouts");
     }
+    static void CheckCarousel(){
+        var stage=new LyricStage();
+        var song=Arrangement.Create(new Project{Duration=15,Lines=new List<Line>{
+            new Line(0,3,"Starting out"),new Line(3,6,"Second phrase"),
+            new Line(6,9,"Moving upwards"),new Line(9,12,"הנה אנחנו ממשיכים לשיר את המילים בשורה ארוכה במיוחד") }});
+        song.Assign(2,3,PartRole.Backing);
+        foreach(bool live in new[]{true,false}){
+            stage.LiveControls=live;
+            foreach(var size in new[]{new Size(378,740),new Size(650,435),new Size(1720,900)}){
+                foreach(int height in new[]{15,50,85}){
+                    song.Height=height;stage.Reset(song);stage.Paint(6);
+                    stage.Measure(size);stage.Arrange(new Rect(size));stage.UpdateLayout();
+                    var preview=stage.coming;
+                    double top=preview.Line.TranslatePoint(new Point(),stage).Y;
+                    PartChecks.Must(top>=size.Height-.01&&preview.Line.Opacity>.6,"preview starts outside stage at "+size+" / "+height);
+                    double old=stage.leaving.Transform.Matrix.M11;
+                    double y=stage.leaving.Transform.Matrix.OffsetY+stage.leaving.Line.DesiredSize.Height*old/2;
+                    for(int frame=1;frame<=32;frame++){
+                        stage.Paint(6+frame*.04);
+                        var matrix=stage.leaving.Transform.Matrix;
+                        double next=matrix.OffsetY+stage.leaving.Line.DesiredSize.Height*matrix.M11/2;
+                        double incoming=preview.Line.TranslatePoint(new Point(),stage).Y;
+                        PartChecks.Must(matrix.M11<old&&next<y&&incoming<top,"continuous carousel travel");
+                        old=matrix.M11;y=next;top=incoming;
+                    }
+                    PartChecks.Must(old==0&&Math.Abs(y-stage.artworkEdge)<.001&&top<size.Height,"shrink to record");
+                    stage.Paint(9);
+                    PartChecks.Must(preview==stage.active&&stage.active.Line.FlowDirection==FlowDirection.RightToLeft,"RTL handoff");
+                    stage.Paint(14.9);
+                    PartChecks.Must(stage.active.Transform.Matrix.M11==0&&stage.finished.Transform.Matrix.M11==0,"final line exit");
+                }
+            }
+        }
+        song.Assign(0,song.Words.Length-1,PartRole.Me);
+        song.Words[4].Start=8.1;song.Words[4].End=8.5;song.Words[5].Start=8.5;
+        stage.Reset(song);stage.Paint(6.64);
+        PartChecks.Must(stage.solo.Count.Visibility==Visibility.Visible&&stage.leaving.Transform.Matrix.OffsetY>=0,"clear solo countdown");
+        Console.WriteLine("PASS bottom entry, RTL handoff, shrinking exit, outro and solo countdown clearance");
+    }
     internal static void CheckScroll(){
+        CheckCarousel();
         var stage=new LyricStage();
         var song=Arrangement.Create(new Project{Duration=8,Lines=new List<Line>{
             new Line(0,2,"Start"),new Line(2,4,"Here"),new Line(4,6,"מחר"),new Line(6,8,"End")}});
         song.Assign(1,2,PartRole.Backing);stage.Reset(song);stage.Paint(2.1);
         var offset=stage.active.Transform.Matrix.OffsetY;
+        PartChecks.Must(stage.progress>0&&stage.progress<.01,"gentle initial acceleration");
+        stage.Paint(2.64);
+        PartChecks.Must(Math.Abs(stage.progress-.5)<.001,"gradual line motion");
+        stage.Paint(3.29);
+        PartChecks.Must(stage.progress==1,"settled line");
+        double frame=0;
+        for(int i=1;i<=120;i++){
+            double audio=Math.Floor(i*1000.0/120/20)*.020;
+            double next=NextFrame(frame,audio,1.0/120);
+            PartChecks.Must(Math.Abs((next-frame)*120-1)<.01,"continuous motion between audio buffers");
+            frame=next;
+        }
         stage.Paint(2.3);
         PartChecks.Must(stage.active.Transform.Matrix.OffsetY<offset&&stage.finished.Words[0].Foreground==stage.RoleInk(PartRole.Me),"upward transition");
         stage.Paint(3);
@@ -721,7 +773,8 @@ namespace VoiceRoom {
         ClickEditor("Undo");Select(1,1);ClickEditor("Me");ToggleParagraph();
         if(A.Words[1].Role!=PartRole.Me)throw new Exception("manual assignment");
         Pick("Mode").SelectedIndex=1;
-        if(NewPlan().Main[1]!=0||NewPlan().Harmony[1]!=0)throw new Exception("reference mix leaked into recording");
+        if(NewPlan().Main[1]!=1||NewPlan().Harmony[1]!=1||Request(null,true).Mode!=1)
+            throw new Exception("full vocals recording mode");
         Custom();ClickEditor("Recognize");
         for(int i=0;i<200&&recognizing!=null;i++)await Task.Delay(70);
         if(recognizing!=null||!A.Words[1].Manual||A.Words[1].Role!=PartRole.Me||!A.Words[1].BreakBefore)throw new Exception("recognition lost manual assignments");

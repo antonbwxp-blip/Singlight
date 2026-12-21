@@ -9,6 +9,21 @@ namespace Singlight {
     static bool HebrewTitle(Project p){
         return p!=null&&Regex.IsMatch(p.Title??"", @"[א-ת]");
     }
+    // Keep the validated text, transferring only spaces between stanzas.
+    static string HebrewLayout(string body,string[] rows){
+        if(rows==null)return null;
+        int i=0;bool gap=false;
+        foreach(var raw in body.Replace("\r","").Split('\n')){
+            if(i==rows.Length)break;
+            if(String.IsNullOrWhiteSpace(raw)||Regex.IsMatch(raw.Trim(),@"^\[(?:בית|פזמון|גשר|פתיחה|מעבר|סיום)\b.*\]$")){
+                gap=i>0;continue;
+            }
+            if(VoiceRoom.SingerCredits.Key(raw)!=VoiceRoom.SingerCredits.Key(rows[i]))continue;
+            if(gap)rows[i]="\n"+rows[i];
+            i++;gap=false;
+        }
+        return String.Join("\n",rows);
+    }
     static string[] HebrewRows(string body){
         if(String.IsNullOrWhiteSpace(body)||body.Length>100000)return null;
         var rows=CleanSheet(Regex.Replace(body,@"[\u200e\u200f\u202a-\u202e\u2066-\u2069]","").Replace('־',' '));
@@ -36,6 +51,8 @@ namespace Singlight {
                    names.Any(a=>HebrewCredit(a,r.artistName??""))))
                 .OrderByDescending(r=>!String.IsNullOrWhiteSpace(r.syncedLyrics)).ThenBy(r=>Math.Abs(r.duration.Value-p.Duration)).Take(6)){
                 token.ThrowIfCancellationRequested();
+                VoiceRoom.SingerCredits.Capture(p.Artist,p.Title,r.plainLyrics);
+                VoiceRoom.SingerCredits.Capture(p.Artist,p.Title,r.syncedLyrics);
                 KeepPreviewClock(p,r);
                 if(!String.IsNullOrWhiteSpace(r.syncedLyrics)&&r.syncedLyrics.Length<=100000){
                     try{

@@ -18,10 +18,10 @@ namespace Singlight {
         var pages=VoiceRoom.SingerCredits.Cached(p);
         Action<string,string> add=(provider,text)=>{
             if(String.IsNullOrWhiteSpace(text)||text.Length>180000)return;
-            bool labeled=VoiceRoom.SingerCredits.HasLabel(text);
+            bool useful=VoiceRoom.SingerCredits.UsefulSheet(text);
             lock(pages){
                 if(evidence!=null){evidence(provider,provider=="Video"?String.Join("\n",CleanSheet(text)):text);received=true;}
-                if(labeled&&!pages.Contains(text))pages.Add(text);
+                if(useful&&!pages.Contains(text))pages.Add(text);
             }
         };
         // Each source gets its own worker. Preserve replies even if a later request times out.
@@ -93,10 +93,10 @@ namespace VoiceRoom {
     static readonly Regex meta=new Regex(@"(?i)^(?:ar|ti|by|offset|re|ve|al|au|length|lang|tool|id|la|lyrics|written by|produced by|translated by|credits|music|words|מילים|לחן|תרגום)\s*[:：]|^(?:instrumental|music|repeat|spoken|ad[ -]?libs?|guitar|x\s*\d+|פזמון חוזר|пауза)$");
     static readonly Regex word=new Regex(@"[\p{L}\p{N}\p{M}]+(?:['’\-][\p{L}\p{M}]+)*");
     // Bounded in-process handoff from the ordinary lyrics lookup. Only
-    // aligned credit labels are saved, never an extra transcript.
+    // aligned labels and paragraph positions are saved, never an extra transcript.
     static readonly List<KeyValuePair<string,string>> captured=new List<KeyValuePair<string,string>>();
     internal static void Capture(string artist,string title,string text){
-        if(String.IsNullOrEmpty(text)||text.Length>180000||String.IsNullOrEmpty(title)||(!text.Contains("[")&&!text.Contains(":")))return;
+        if(String.IsNullOrEmpty(text)||text.Length>180000||String.IsNullOrEmpty(title)||!UsefulSheet(text))return;
         lock(captured){
             string key=Key(title);
             if(captured.Any(k=>k.Key==key&&k.Value==text))return;
@@ -129,7 +129,7 @@ namespace VoiceRoom {
         if(!Regex.IsMatch(s,@"\p{L}")||Regex.IsMatch(s,@"[\[\]{}<>=:：]")||section.IsMatch(s)||meta.IsMatch(s)||s.Split(' ').Length>12)return null;
         return Regex.Replace(s,@"\s+"," ").Trim();
     }
-    sealed class Token{internal string Text,Raw,Who,Section;}
+    sealed class Token{internal string Text,Raw,Who,Section;internal bool RowStart,Heading;internal int Gap;}
     static IEnumerable<string> ShortLines(string line){
         int start=0;
         while(line.Length-start>1024){
@@ -146,33 +146,101 @@ namespace VoiceRoom {
         var heading=Regex.Match(body,Singlight.Lyrics.LyricsHeader);
         if(heading.Success)body=body.Substring(heading.Index+heading.Length);
         string singer=null,part=null;
-        foreach(string raw in body.Replace("\r","").Split('\n').SelectMany(ShortLines)){
+        int gap=0;bool boundary=false;
+        foreach(string raw in body.Replace("\r\n","\n").Replace('\r','\n').Split('\n').SelectMany(ShortLines)){
+            if(String.IsNullOrWhiteSpace(raw)){if(result.Count>0)gap++;continue;}
+            // A timestamp alone marks the end of singing, not a paragraph.
+            bool first=true;
             string line=time.Replace(raw,"").Trim();
             if(line.StartsWith("#")||line.StartsWith("https://"))continue;
             line=Regex.Replace(line,@"^\(([^()]{1,90}[:：][^()]{1,60})\)","[$1]");
+            if(line.StartsWith("(")&&line.EndsWith(")")&&section.IsMatch(line.Substring(1,line.Length-2).Trim()))
+                line=line.Substring(1,line.Length-2).Trim();
             line=Regex.Replace(line,@"^\[([^\]]+)\]\s*[:：]\s*","[$1] ");
             if(line.Length==0||line.Length>1024)continue;
             var plain=Regex.Match(line,@"^([^:：\[\]]{1,60})[:：]\s*(.*)$");
             if(plain.Success&&!meta.IsMatch(line)){
                 string left=plain.Groups[1].Value.Trim(),right=plain.Groups[2].Value.Trim();
-                if(section.IsMatch(left)){part=left;singer=Name(right);continue;}
+                if(section.IsMatch(left)){boundary=true;part=left;singer=Name(right);continue;}
                 if(left.Split(' ').Length<=4){singer=Name(left);line=right;}
             }
-            if(section.IsMatch(line)){part=line;singer=null;continue;}
+            if(section.IsMatch(line)){boundary=true;part=line;singer=null;continue;}
             foreach(Match piece in Regex.Matches(line,@"\[([^\[\]]{1,100})\]|[^\[\]]+")){
                 if(piece.Groups[1].Success){
                     string label=piece.Groups[1].Value.Trim();
-                    if(meta.IsMatch(label))continue;
                     var head=Regex.Split(label,@"\s*[:：]\s*|\s+[-–]\s+")[0];
-                    if(section.IsMatch(head))part=head;
+                    if(section.IsMatch(head)){boundary=true;part=head;}
+                    else if(meta.IsMatch(label))continue;
                     singer=Name(label);continue;
                 }
                 foreach(Match m in word.Matches(piece.Value)){
-                    string key=Key(m.Value);if(key.Length>0)result.Add(new Token{Raw=m.Value,Text=key,Who=singer,Section=part});
+                    string key=Key(m.Value);if(key.Length==0)continue;
+                    result.Add(new Token{Raw=m.Value,Text=key,Who=singer,Section=part,
+                        RowStart=first,Heading=boundary&&result.Count>0,Gap=gap});
+                    gap=0;first=false;boundary=false;
                 }
             }
         }
         return result;
+    }
+    internal static bool UsefulSheet(string body){
+        return Parse(body).Any(w=>w.Who!=null||w.Heading||w.Gap>0);
+    }
+    // Keep one coherent layout. Combining every site's breaks fragments a
+    // stanza when two editions wrap or divide a chorus differently.
+    internal static int[] Paragraphs(string[] target,IEnumerable<string> sheets,CancellationToken ct){
+        int m=target.Length;
+        int[] best=new int[0];
+        if(m<2||m>5500)return best;
+        var keys=target.Select(Key).ToArray();
+        double quality=0;
+        foreach(var body in sheets.Where(s=>!String.IsNullOrWhiteSpace(s)).Distinct().Take(32)){
+            ct.ThrowIfCancellationRequested();
+            var text=Parse(body);
+            int n=text.Count,hits;
+            if(n<2||(long)m*n>12000000||Math.Min(m,n)<.7*Math.Max(m,n))continue;
+            var rows=text.Where(t=>t.RowStart).Skip(1).ToArray();
+            // Some sites double-space every row. Only larger gaps on those
+            // pages (or explicit headings) distinguish actual stanzas.
+            int spacing=rows.Length>=3&&rows.All(t=>t.Gap>0)?rows.Min(t=>t.Gap):0;
+            if(!text.Any(t=>t.Heading||t.Gap>spacing))continue;
+            int[] index;
+            if(m==n&&text.Select(t=>t.Text).SequenceEqual(keys)){
+                index=Enumerable.Range(0,m).ToArray();hits=m;
+            }else index=Indices(keys,text,ct,out hits);
+            if(hits<Math.Max(m,n)*.70||hits<Math.Min(6,Math.Max(m,n)))continue;
+            var breaks=new List<int>();int headers=0;
+            for(int i=1;i<m;i++){
+                int j=index[i];
+                if(j<=0)continue;
+                var source=text[j];
+                if(!source.Heading&&source.Gap<=spacing)continue;
+                // Both sides must meet at the same boundary. Never guess
+                // across a missing verse, ad lib or skipped repetition.
+                if(index[i-1]!=j-1)continue;
+                if(i>=2&&i+1<m&&index[i-2]!=j-2&&index[i+1]!=j+1)continue;
+                breaks.Add(i);
+                if(source.Heading)headers++;
+            }
+            if(breaks.Count==0)continue;
+            double rank=2.0*hits/(m+n)+.04*headers/breaks.Count;
+            if(rank>quality||rank==quality&&breaks.Count>best.Length){
+                best=breaks.ToArray();quality=rank;
+            }
+        }
+        return best;
+    }
+    // Retain only the matched word times in the project, so a new
+    // arrangement can recover the layout offline after a restart.
+    internal static void StoreParagraphs(Singlight.Project song){
+        if(song.Lines.Count==0||song.ParagraphTimes!=null)return;
+        var sheets=Cached(song);
+        if(!String.IsNullOrWhiteSpace(song.Reference))sheets.Add(song.Reference);
+        if(sheets.Count==0)return;
+        Arrangement a;
+        try{a=Arrangement.Create(song);}catch(InvalidDataException){return;}
+        var starts=Paragraphs(a.Words.Select(w=>w.Text).ToArray(),sheets,CancellationToken.None);
+        if(starts.Length>0)song.ParagraphTimes=starts.Select(i=>Math.Round(a.Words[i].Start,5)).ToArray();
     }
     internal static bool HasLabel(string text){return Parse(text).Any(t=>t.Who!=null);}
     internal static bool HasCredits(string sheet){

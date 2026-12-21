@@ -51,9 +51,11 @@ namespace Singlight {
             if(!Same(WebUtility.HtmlDecode(s.Groups[1].Value),"מילות השיר "+title))continue;
             string body=s.Groups[2].Value;
             if(body.Length>100000||Regex.IsMatch(body,@"(?i)<(?:script|style|iframe|aside|nav)\b"))continue;
-            body=Regex.Replace(body,@"(?i)<(?:br\b[^>]*|/p|/div)>","\n");
-            string[] rows=HebrewRows(WebUtility.HtmlDecode(Regex.Replace(body,@"<[^>]+>","")));
-            if(rows!=null&&rows.Length>0)return String.Join("\n",rows);
+            body=Regex.Replace(body,@"(?i)</p\s*>","\n\n");
+            body=Regex.Replace(body,@"(?i)<(?:br\b[^>]*|/div)>","\n");
+            var text=WebUtility.HtmlDecode(Regex.Replace(body,@"<[^>]+>",""));
+            var rows=HebrewRows(text);
+            if(rows!=null)return HebrewLayout(text,rows);
         }
         return null;
     }
