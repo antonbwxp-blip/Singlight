@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -40,34 +40,362 @@ namespace VoiceRoom {
     readonly int[] edges=new int[Bands+1];
     readonly VoiceMask fft=new VoiceMask();
     internal readonly double[] Level=new double[Bands];
-    internal double Bass;
+    internal double Bass,Intensity,Impact,Onset,Air;
+    double sustained,bassFloor,floor;
     internal RecordSpectrum(){
         edges[0]=1;
         for(int i=1;i<=Bands;i++)
             edges[i]=Math.Max(edges[i-1]+1,(int)Math.Round(5*(Math.Pow(118,i/(double)Bands)-1)));
     }
-    internal void Clear(){Array.Clear(Level,0,Bands);Bass=0;}
-    internal void Sample(OutputWindow source,int sample,double elapsed){
+    internal void Clear(){Array.Clear(Level,0,Bands);Bass=Intensity=sustained=Impact=Onset=Air=bassFloor=floor=0;}
+    internal void Sample(OutputWindow source,int sample,double elapsed,double gain=1){
         source.Read(sample,left,right);
         fft.Analyze(left,0,re,im);
         for(int i=1;i<edges[Bands];i++)power[i]=re[i]*re[i]+im[i]*im[i];
         fft.Analyze(right,0,re,im);
         // A Hann window and a little more weight at the high end keep
         // quiet consonants, hats and bass notes legible at the same time.
-        double low=0,attack=1-Math.Exp(-elapsed/.024),release=1-Math.Exp(-elapsed/.106);
+        double total=0,mid=0,low=0,attack=1-Math.Exp(-elapsed/.024),release=1-Math.Exp(-elapsed/.106);
         for(int b=0;b<Bands;b++){
             double energy=0;
             for(int k=edges[b];k<edges[b+1];k++){
                 double p=(power[k]+re[k]*re[k]+im[k]*im[k])/(.375*N*N);
                 energy+=p;
                 if(k<=6)low+=p;
+                else if(k<=195)mid+=p;
             }
+            total+=energy;
             double weight=1+2.8*b/(Bands-1);
             double value=Math.Min(1,Math.Log(1+47*weight*Math.Sqrt(energy))/2.35);
             Level[b]+=(value-Level[b])*(value>Level[b]?attack:release);
         }
+        // Follow sustained musical energy at the playback cursor. Favor the
+        // vocal range over isolated kick hits and compensate for preview volume.
+        double strength=(.42*Math.Sqrt(total)+.58*Math.Sqrt(mid))/Math.Max(.02,gain);
+        // Smooth before limiting. Compressed masters can have peaks at the
+        // ceiling all through a verse while the mean still rises in the chorus.
+        sustained+=(Math.Min(.42,strength)-sustained)*(1-Math.Exp(-elapsed/.34));
+        double target=Math.Min(1,Math.Max(0,(sustained-.092)/.182));
+        Intensity+=(target-Intensity)*(1-Math.Exp(-elapsed/(target>Intensity?.105:.44)));
+        // Compare bass and overall energy with their recent levels. A sustained
+        // note can open the background without retriggering a ring every frame.
+        double volume=Math.Max(.02,gain);
+        double kick=Math.Min(1,Math.Sqrt(low)*4.4/volume);
+        double loud=Math.Min(1,strength*3.1);
+        double crisp=Math.Min(1,Math.Sqrt(Math.Max(0,total-low-mid))*12/volume);
+        Onset=Math.Max(0,Math.Min(1,(kick-bassFloor)*1.24+(loud-floor)*.63-.12));
+        bassFloor+=(kick-bassFloor)*(1-Math.Exp(-elapsed/.20));
+        floor+=(loud-floor)*(1-Math.Exp(-elapsed/.38));
+        Impact+=(Onset-Impact)*(1-Math.Exp(-elapsed/(Onset>Impact?.045:.24)));
+        Air+=(crisp-Air)*(1-Math.Exp(-elapsed/(crisp>Air?.08:.31)));
         double bass=Math.Min(1,Math.Sqrt(low)*4.2);
         Bass+=(bass-Bass)*(bass>Bass?attack:release);
+    }
+ }
+ // The stage and MP4 encoder both supply an audio clock. No animation timer
+ // or independent microphone feed is needed, including while recording.
+ internal sealed class MusicBackdrop : FrameworkElement {
+    internal static readonly string[] Styles={"Off","Silk Waves","Starfield","Echo Rings","Northern Lights","Fireflies","Pulse Bars"};
+    const int Waves=1,Field=2,Rings=4,Northern=8,Flies=16,Bars=32;
+    const double RingStrength=.40;
+    internal static int Parse(string names){
+        int mask=0;
+        foreach(string name in (names??"").Split('|')){
+            int index=Array.IndexOf(Styles,name.Trim());
+            if(index>0)mask|=1<<(index-1);
+        }
+        return mask;
+    }
+    bool Has(int flag){return (style&flag)!=0;}
+    int layers;
+    double blend;
+    readonly BitmapSource[] veils=new BitmapSource[2],glints=new BitmapSource[2];
+    readonly Pen[][] bars=new Pen[10][];
+    readonly double[] levels=new double[RecordSpectrum.Bands];
+    // Build the translucent fabric and the soft firefly cores just once per
+    // palette. The frame loop only positions these small frozen textures.
+    static BitmapSource Texture(Color c,Color other,bool veil,int variant,double opacity=1){
+        int w=veil?640:40,h=veil?260:40;
+        var pixels=new byte[w*h*4];
+        for(int x=0;x<w;x++){
+            double u=(x+.5)/w;
+            double p=Tau*u+variant*1.91;
+            double bottom=.62+.14*Math.Sin(p*1.4)+.075*Math.Sin(p*2.7)+.023*Math.Cos(p*6.2);
+            double folds=.68+.16*Math.Cos(5*p+2*Math.Sin(3*p))+.09*Math.Sin(31*p)+.055*Math.Sin(61*p);
+            double taper=Math.Pow(Math.Sin(u*Math.PI),.68);
+            for(int y=0;y<h;y++){
+                double v=(y+.5)/h,alpha;
+                Color ink;
+                if(veil){
+                    double d=bottom-v;
+                    double rim=Math.Exp(-Math.Abs(d)*23);
+                    alpha=opacity*taper*folds*(.46*Math.Exp(-Math.Abs(d)*(d<0?14:3.7))+.34*rim);
+                    ink=Tint(c,other,.15+.3*u+.42*rim);
+                }else{
+                    double dist=(u-.5)*(u-.5)+(v-.5)*(v-.5);
+                    double core=Math.Exp(-dist*280);
+                    alpha=Math.Min(1,.26*Math.Exp(-dist*23)+.93*core);
+                    ink=Tint(c,other,core*.86);
+                }
+                int at=4*(x+w*y);
+                pixels[at]=(byte)(ink.B*alpha);pixels[at+1]=(byte)(ink.G*alpha);
+                pixels[at+2]=(byte)(ink.R*alpha);pixels[at+3]=(byte)(255*alpha);
+            }
+        }
+        var image=BitmapSource.Create(w,h,96,96,PixelFormats.Pbgra32,null,pixels,4*w);
+        image.Freeze();return image;
+    }
+    const double Tau=2*Math.PI;
+    const int Stars=234;
+    readonly double[] phase=new double[Stars],dx=new double[Stars],dy=new double[Stars];
+    readonly double[] ripples=new double[6];
+    readonly Pen[][] strands=new Pen[12][],dust=new Pen[6][],rings=new Pen[3][];
+    Color baseLeft,baseRight;
+    readonly StreamGeometry[] ribbons=new StreamGeometry[24];
+    double center,radius,last=-1,travel,drive,beat,treble,lastRing;
+    int style,head;
+    Color a,b;
+    bool paper;
+    internal MusicBackdrop(){
+        IsHitTestVisible=false;
+        RenderOptions.SetBitmapScalingMode(this,BitmapScalingMode.NearestNeighbor);
+        var seed=new Random(516);
+        for(int i=0;i<Stars;i++){
+            double angle=Tau*seed.NextDouble();
+            dx[i]=Math.Cos(angle);dy[i]=Math.Sin(angle);phase[i]=seed.NextDouble();
+        }
+        for(int i=0;i<ribbons.Length;i++)ribbons[i]=new StreamGeometry();
+        Restart();
+    }
+    internal void CenterOn(double y,double r){
+        if(center==y&&radius==r)return;
+        center=y;radius=r;
+        if(style>0)InvalidateVisual();
+    }
+    internal void Restart(){
+        last=-1;drive=beat=treble=travel=0;lastRing=-10;head=0;
+        for(int i=0;i<ripples.Length;i++)ripples[i]=-10;
+    }
+    static Color Tint(Color x,Color y,double k){
+        return Color.FromRgb((byte)(x.R+(y.R-x.R)*k),(byte)(x.G+(y.G-x.G)*k),(byte)(x.B+(y.B-x.B)*k));
+    }
+    // Opacity groups force software rendering to composite an extra surface
+    // for each star or curve. Cache alpha on the strokes themselves instead.
+    static Pen[] Stroke(Brush brush,double width){
+        var p=new Pen(brush,width){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
+        p.Freeze();
+        var ramp=new Pen[65];ramp[64]=p;return ramp;
+    }
+    static Pen Fade(Pen[] ramp,double value){
+        int k=Math.Min(64,Math.Max(0,(int)(value*64+.5)));
+        if(ramp[k]==null){
+            var pen=ramp[64].Clone();
+            pen.Brush.Opacity=k/64.0;
+            pen.Freeze();ramp[k]=pen;
+        }
+        return ramp[k];
+    }
+    internal void Configure(string name,Color left,Color right,bool light,LinearGradientBrush sky){
+        baseLeft=sky.GradientStops[0].Color;baseRight=sky.GradientStops[2].Color;
+        int next=Parse(name);
+        if(style==next&&a==left&&b==right&&paper==light)return;
+        if(style!=next)Restart();
+        bool palette=a!=left||b!=right||paper!=light;
+        style=next;a=left;b=right;paper=light;
+        layers=0;
+        for(int bits=style;bits>0;bits>>=1)layers+=bits&1;
+        blend=1/Math.Sqrt(1+.42*Math.Max(0,layers-1));
+        Visibility=style==0?Visibility.Collapsed:Visibility.Visible;
+        if(style==0){
+            // Palette changes while disabled must also invalidate the cached art.
+            if(palette){Array.Clear(veils,0,2);Array.Clear(glints,0,2);Array.Clear(strands,0,strands.Length);}
+            return;
+        }
+        Color bright=paper?Colors.Black:Colors.White;
+        for(int side=0;side<2;side++){
+            Color c=side==0?a:b;
+            if(palette){veils[side]=null;glints[side]=null;}
+            if(Has(Northern)&&veils[side]==null)veils[side]=Texture(c,side==0?b:a,true,side,paper?.34:.56);
+            if(Has(Flies)&&glints[side]==null)glints[side]=Texture(c,bright,false,side);
+            if(!palette&&strands[side*6]!=null)continue;
+            for(int j=0;j<5;j++)
+                bars[side*5+j]=Stroke(new SolidColorBrush(Tint(c,side==0?b:a,j*.16)),3.2);
+            for(int i=0;i<6;i++){
+                Color tint=Tint(c,side==0?b:a,i*.095);
+                var ink=new LinearGradientBrush(Tint(tint,bright,i==0?.49:.07),tint,side==0?0:180);
+                ink.GradientStops.Add(new GradientStop(Tint(tint,bright,.28),.4));
+                ink.GradientStops[1].Color=Color.FromArgb(0,c.R,c.G,c.B);
+                strands[side*6+i]=Stroke(ink,i==0?2.2:i==5?7:1.3);
+            }
+            for(int i=0;i<3;i++)
+                dust[side*3+i]=Stroke(new SolidColorBrush(Tint(c,bright,i*.29)),1.55+1.37*i);
+        }
+        for(int i=0;i<3;i++)
+            rings[i]=Stroke(new SolidColorBrush(Tint(Tint(a,b,i==0?.23:i==1?.76:.5),bright,.18)),i==0?2.45:i==1?1.35:8);
+        InvalidateVisual();
+    }
+    internal void Update(double seconds,RecordSpectrum s,LinearGradientBrush sky){
+        if(style==0)return;
+        // Tint only the existing edge stops. The center behind the text
+        // stays the same shade, with no additional full-frame blend pass.
+        double lift=(paper?.54:1)*(.11*s.Intensity+.075*s.Impact+.035*s.Air);
+        sky.GradientStops[0].Color=Tint(baseLeft,a,lift);
+        sky.GradientStops[2].Color=Tint(baseRight,b,lift);
+        if(last==seconds)return;
+        double dt=seconds-last;
+        if(last<0||dt<0||dt>.15){
+            Restart();travel=seconds*.37;dt=.02;
+        }
+        last=seconds;
+        drive=s.Intensity;beat=s.Impact;treble=s.Air;
+        // Integrate velocity rather than scaling absolute time by volume.
+        // A drop accelerates the particles without teleporting them.
+        travel+=dt*(.37+.94*drive+1.5*beat+.33*treble);
+        if(Has(Bars))Array.Copy(s.Level,levels,levels.Length);
+        if(Has(Rings)&&s.Onset>.28&&seconds-lastRing>.31){
+            ripples[head]=lastRing=seconds;head=(head+1)%ripples.Length;
+        }
+        InvalidateVisual();
+    }
+    protected override void OnRender(DrawingContext dc){
+        double w=ActualWidth,h=ActualHeight;
+        if(style==0||w<2||h<2||last<0)return;
+        double y=radius>0?center:h*.30;
+        if(Has(Northern))Lights(dc,w,h,y);
+        if(Has(Rings))Echo(dc,w,h,y);
+        if(Has(Waves))Silk(dc,w,h,y);
+        if(Has(Field))Sky(dc,w,h,y);
+        if(Has(Flies))Fireflies(dc,w,h);
+        if(Has(Bars))Pulse(dc,w,h,y);
+    }
+    void Lights(DrawingContext dc,double w,double h,double y){
+        double strength=.75*drive+.25*treble;
+        double span=Math.Min(h*.80,Math.Max(h*.34,y*1.55));
+        for(int side=0;side<2;side++){
+            double t=.36*travel+side*2.53;
+            double height=span*(.78+.32*strength+.075*Math.Cos(1.37*t));
+            double width=w*(.82+.095*Math.Cos(t));
+            double x=(side==0?-.13*w:w*1.13-width)+.09*w*Math.Sin(t);
+            double top=height*(-.26+.065*Math.Sin(t*1.47)+.09*strength-.15*(1-blend));
+            dc.DrawImage(veils[side],new Rect(x,top,width,height));
+        }
+    }
+    void Fireflies(DrawingContext dc,double w,double h){
+        int count=layers<=2?66:42;
+        double scale=Math.Max(.62,Math.Min(1.45,h/720))*(paper?.78:1);
+        for(int i=0;i<count;i++){
+            double z=phase[i]+travel*(.041+.008*(i%6));
+            z-=Math.Floor(z);
+            double flutter=Math.Sin(travel*(.57+phase[i])+i*3.79);
+            double x=w*(.5+dx[i]*.442+.045*flutter);
+            double y=h*(1.05-z*1.12)+12*Math.Cos(i+travel*.61);
+            double size=(i%6==0?47:14+i%5*3)*scale*(.82+.27*flutter+.19*drive+.24*treble);
+            size*=Math.Min(1,Math.Abs(dx[i])*2.6)*Math.Min(1,Math.Min(z,1-z)*11)*Math.Sqrt(blend);
+            if(size<3||y+size<0||y-size>h)continue;
+            dc.DrawImage(glints[i%2],new Rect(x-size*.5,y-size*.5,size,size));
+        }
+    }
+    void Pulse(DrawingContext dc,double w,double h,double y){
+        // Mirror the measured frequency bands along the outside edges,
+        // leaving the center free for the two singer prompts and the lyrics.
+        int n=Math.Max(12,Math.Min(48,(int)(h*.064)));
+        double step=Math.Min(12,h*.52/n),mid=Math.Max(step*n*.5,y);
+        double reach=Math.Min(w*.125,h*.22);
+        for(int i=0;i<n;i++){
+            int band=i*(levels.Length-1)/(n-1);
+            double u=i/(double)(n-1),falloff=Math.Sin(Math.PI*(.04+.92*u));
+            double energy=levels[band]*.78+.22*levels[Math.Min(levels.Length-1,band+1)];
+            double span=reach*falloff*(.035+.83*energy+.085*drive+.13*beat*(1-u));
+            double top=mid+step*((n-1)*.5-i);
+            double alpha=blend*(paper?.72:1)*falloff*(.22+.41*energy+.18*beat+.15*drive);
+            for(int side=0;side<2;side++){
+                double x=w*side,sign=side==0?1:-1;
+                var stroke=bars[side*5+(int)(u*4.99)];
+                dc.DrawLine(Fade(stroke,alpha),new Point(x,top),new Point(x+sign*span,top));
+                if(span>8&&alpha>.15){
+                    double cap=x+sign*(span+4);
+                    dc.DrawLine(Fade(stroke,Math.Min(1,alpha*1.48)),new Point(cap,top),new Point(cap+sign,top));
+                }
+            }
+        }
+    }
+    void Silk(DrawingContext dc,double w,double h,double y){
+        double strength=.70*drive+.30*beat;
+        double rise=Math.Min(h*.26,w*.19)*(.42+.65*strength);
+        for(int side=0;side<2;side++){
+            double x=side*w,sign=side==0?1:-1;
+            double t=travel*1.18+side*1.86;
+            for(int i=0;i<12;i++){
+                if(layers>=3&&i!=5&&i!=6&&i%2==1)continue;
+                double f=(i-5.5)/5.5;
+                double p=t+f*.74;
+                double start=y+rise*(.93*Math.Sin(p)+.60*f+.15);
+                double middle=y+rise*(.55*Math.Cos(t*.83+f*.9)-.24*f);
+                var path=ribbons[side*12+i];
+                using(var g=path.Open()){
+                    g.BeginFigure(new Point(x-sign*8,start),false,false);
+                    g.BezierTo(new Point(x+sign*w*.096,start+rise*Math.Cos(p)),
+                        new Point(x+sign*w*.15,middle+rise*(.81*Math.Sin(p+.9)+f*.63)),
+                        new Point(x+sign*w*.255,middle),true,true);
+                    g.BezierTo(new Point(x+sign*w*.36,middle-rise*(.81*Math.Sin(p+.9)+f*.63)),
+                        new Point(x+sign*w*.39,y+rise*(.48*f+.65*Math.Cos(t))),new Point(w*.5,y),true,true);
+                }
+                int pen=i==5?0:i==6?5:1+i%4;
+                double alpha=(pen==0?.49:pen==5?.068:.21)*(1-.51*Math.Abs(f));
+                dc.DrawGeometry(null,Fade(strands[side*6+pen],blend*alpha*(.65+1.12*strength)*(paper?.68:1)),path);
+            }
+        }
+    }
+    void Sky(DrawingContext dc,double w,double h,double y){
+        double distance=Math.Sqrt(w*w*.25+Math.Pow(Math.Max(y,h-y),2));
+        int count=layers<=1?Stars:layers<=3?166:114;
+        for(int i=0;i<count;i++){
+            double z=phase[i]+travel*(.093+.021*(i%4));
+            z-=Math.Floor(z);
+            double r=radius+(distance-radius)*z*z;
+            double x=w*.5+dx[i]*r,cy=y+dy[i]*r;
+            if(x<0||x>w||cy<0||cy>h)continue;
+            double dim=Math.Min(1,Math.Abs(dx[i]*r)*3/w);
+            double alpha=(.39+.36*drive+.24*treble)*(.73+.27*Math.Sin(phase[i]*53+last*(2+i%3)));
+            double streak=(.6+beat*beat*34+drive*5.6)*z*z;
+            alpha*=blend*dim*Math.Min(1,z*4)*(paper?.78:1);
+            var pen=dust[(dx[i]>0?3:0)+(i%7==0?2:i%3==0?1:0)];
+            dc.DrawLine(Fade(pen,alpha),new Point(x,cy),new Point(x+dx[i]*streak,cy+dy[i]*streak));
+            if(i%7==0&&alpha>.16){
+                var halo=Fade(pen,alpha*.13).Brush;
+                double size=5+alpha*6;
+                dc.DrawEllipse(halo,null,new Point(x,cy),size,size);
+                var ray=Fade(dust[dx[i]>0?3:0],alpha*.75);
+                dc.DrawLine(ray,new Point(x-size,cy),new Point(x+size,cy));
+                dc.DrawLine(ray,new Point(x,cy-size*1.3),new Point(x,cy+size*1.3));
+            }
+        }
+    }
+    void Echo(DrawingContext dc,double w,double h,double y){
+        var origin=new Point(w*.5,y);
+        double reach=Math.Max(radius+5,Math.Sqrt(w*w*.25+h*h*.18));
+        // A soft harmonic around the artwork persists between drum hits.
+        for(int i=0;i<5;i++){
+            double t=(travel*.23+i*.2)%1;
+            double r=radius*1.12+t*(reach-radius*1.12);
+            double opacity=RingStrength*blend*(paper?.62:1)*(.094+.23*drive)*Math.Sin(Math.PI*t);
+            if(opacity<.008)continue;
+            dc.DrawEllipse(null,Fade(rings[1],opacity),origin,r,r*.78+radius*.22);
+        }
+        for(int i=0;i<ripples.Length;i++){
+            double t=(last-ripples[i])/1.55;
+            if(t<0||t>=1)continue;
+            double r=radius*1.12+(reach-radius*1.12)*t*(1.8-.8*t);
+            double fade=RingStrength*blend*Math.Min(1,t*12)*(1-t)*(1-t)*(paper?.68:1);
+            for(int j=0;j<3;j++){
+                if(layers>=3&&j>0)continue;
+                double alpha=fade*(j==0?.59:j==1?.27:.135);
+                if(alpha<.008)continue;
+                double q=r-(j==1?9:j==2?2:0);
+                if(q<=0)continue;
+                dc.DrawEllipse(null,Fade(rings[j],alpha),origin,q,q*.78+radius*.22);
+            }
+        }
     }
  }
  // Retained vinyl, cover and glow. Only the spectrum, rotation and small
@@ -95,6 +423,12 @@ namespace VoiceRoom {
     Pen rim,needle,trace;
     Brush fallback;
     BitmapSource halo;
+    // Export uses WPF's CPU renderer. A group opacity around the record
+    // creates a full off-screen surface for every frame. Apply alpha to
+    // the brushes instead, leaving the cover and text at full quality.
+    internal bool Exporting;
+    ImageBrush bloomInk;
+    DrawingGroup bloomLayer;
     ImageBrush picture;
     Color primary,secondary;
     bool light;
@@ -114,11 +448,18 @@ namespace VoiceRoom {
         if(halo!=null&&primary==accent&&secondary==alternate&&light==paper)return;
         primary=accent;secondary=alternate;light=paper;
         halo=Bloom(accent,alternate);
+        if(Exporting){
+            bloomInk=new ImageBrush(halo);
+            bloomLayer=new DrawingGroup();
+            RenderOptions.SetBitmapScalingMode(bloomLayer,BitmapScalingMode.NearestNeighbor);
+            using(var dc=bloomLayer.Open())dc.DrawRectangle(bloomInk,null,Light);
+        }
         for(int i=0;i<Bars;i++){
             double t=.5+.5*rays[i].Y;
             Color shade=Blend(accent,alternate,t);
             bars[i]=Stroke(shade,2.02);
             sparks[i]=Stroke(Blend(shade,paper?Colors.Black:Colors.White,paper?.10:.55),1).Brush;
+            if(Exporting){bars[i]=bars[i].Clone();sparks[i]=sparks[i].Clone();}
         }
         rim=Stroke(Blend(accent,alternate,.5),.64);
         needle=Stroke(Blend(accent,Colors.White,.36),1.38);
@@ -126,14 +467,18 @@ namespace VoiceRoom {
         fallback=Stroke(Blend(accent,alternate,.32),4).Brush;
         InvalidateVisual();
     }
-    internal void Update(double time,OutputWindow output,int sample){
+    internal RecordSpectrum Spectrum{get{return spectrum;}}
+    internal double Intensity{get{return spectrum.Intensity;}}
+    internal void Update(double time,OutputWindow output,int sample,double gain=1){
         double dt=time-last;
         if(dt==0)return;
         last=time;
         spin.Angle=(time%24)*15;
         orbit.Angle=-(time%14)*360/14;
-        if(output!=null&&Visibility==Visibility.Visible)
-            spectrum.Sample(output,sample,dt<=0||dt>.15?1:dt);
+        if(output!=null){
+            if(dt<=0||dt>.15)spectrum.Clear();
+            spectrum.Sample(output,sample,dt<=0||dt>.15?.02:dt,gain);
+        }
         else if(Math.Abs(dt)>.12||time<=0)spectrum.Clear();
         InvalidateVisual();
     }
@@ -205,7 +550,9 @@ namespace VoiceRoom {
         double average=0;
         for(int i=0;i<RecordSpectrum.Bands;i++)average+=spectrum.Level[i];
         average/=RecordSpectrum.Bands;
-        dc.PushOpacity((light?.34:.56)+bass*(light?.28:.44));dc.DrawImage(halo,Light);dc.Pop();
+        double glow=(light?.34:.56)+bass*(light?.28:.44);
+        if(Exporting){bloomInk.Opacity=glow;dc.DrawDrawing(bloomLayer);}
+        else{dc.PushOpacity(glow);dc.DrawImage(halo,Light);dc.Pop();}
         // Mirror each band left to right, from the low end to the highs.
         // Smooth neighboring heights and keep both the cue and the cover clear.
         for(int i=0;i<Bars;i++){
@@ -214,17 +561,20 @@ namespace VoiceRoom {
             double energy=Math.Max(0,Math.Min(1,level*1.60-average*.92));
             height[i]=2.2+energy*energy*(14+15*Math.Abs(rays[i].X))+.65*Math.Abs(rays[i].X);
         }
-        dc.PushOpacity(.75+.24*bass);
+        double alpha=.75+.24*bass;
+        if(!Exporting)dc.PushOpacity(alpha);
         for(int i=0;i<Bars;i++){
             Point ray=rays[i];double h=104.5+.68*height[i]+.16*(height[(i+Bars-1)%Bars]+height[(i+1)%Bars]);
             var tip=new Point(h*ray.X,h*ray.Y);
+            if(Exporting)bars[i].Brush.Opacity=alpha;
             dc.DrawLine(bars[i],new Point(105*ray.X,105*ray.Y),tip);
             if(h>112){
                 double r=Math.Min(1.08,(h-112)*.19);
+                if(Exporting)sparks[i].Opacity=alpha;
                 dc.DrawEllipse(sparks[i],null,tip,r,r);
             }
         }
-        dc.Pop();
+        if(!Exporting)dc.Pop();
         // Rotate the grooves and reflections, keeping the artwork upright.
         dc.PushTransform(spin);
         dc.DrawImage(Vinyl,Face);

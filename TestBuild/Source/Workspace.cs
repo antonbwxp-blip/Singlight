@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -23,7 +23,7 @@ namespace VoiceRoom {
     public long Bytes,Created,Written;
     static string FilePath{
         get{
-#if PREVIEW || VERIFYAUDIO
+#if PREVIEW || VERIFYAUDIO || PARTCHECK
             return Path.Combine(Environment.CurrentDirectory,"download-list-test.json");
 #else
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Singlight Studio","download-list.json");
@@ -66,8 +66,12 @@ namespace VoiceRoom {
         return path;
     }
     public int RecentHeight,SessionWidth=292;
-    public bool VocalStudioHidden;
-    public int LiveWordSize=17,LiveEditorPercent=55,RecordLyricPercent=100;
+    public bool VocalStudioHidden,HideCueBall;
+    public bool SlideOnHeldNotes=true;
+    public int CueBallPercent=100,LetterOutlinePercent=100;
+    public string LyricEffect="Liquid Light";
+    public string MusicBackground="Silk Waves";
+    public int LiveWordSize=17,LiveEditorPercent=55,RecordLyricPercent=100,LiveLyricPercent=100;
     public int AudioFormat=1,TimelineHeight=200,ExportMode=0,VideoVersions;
     public string[] RecentVideos=new string[0];
     public bool HideRecents,RecentsInitialized,MuteCompletion,EnhancedRemoval,UltraRemoval;
@@ -127,12 +131,7 @@ namespace VoiceRoom {
         }catch(EntryPointNotFoundException){}
     }
     void InitCaption(Version version){
-        var icon=Get<Image>("CaptionIcon");icon.Source=Win.Icon;
         Label("CaptionVersion").Text=version.ToString(3);
-        icon.MouseLeftButtonDown+=(s,e)=>{
-            if(e.ClickCount==2)SystemCommands.CloseWindow(Win);
-            else SystemCommands.ShowSystemMenu(Win,icon.PointToScreen(new Point(0,icon.ActualHeight)));
-        };
         Btn("MinWindow").Click+=delegate{SystemCommands.MinimizeWindow(Win);};
         Btn("MaxWindow").Click+=delegate{
             if(Win.WindowState==WindowState.Maximized)SystemCommands.RestoreWindow(Win);
@@ -153,18 +152,121 @@ namespace VoiceRoom {
         var button=Btn("SettingsButton");
         var popup=Get<Popup>("SettingsPopup");
         var card=Get<Border>("SettingsCard");
+        var background=Get<UniformGrid>("MusicBackground");
+        var clear=Btn("BackgroundOff");
+        var layers=new List<CheckBox>();
+        var tips=new[]{
+            "Flowing strands swell with the chorus.",
+            "Stars rush past the record on strong beats.",
+            "Soft ripples spread out from the record on drum hits.",
+            "Curtains of light drift and unfold as the song grows.",
+            "Tiny glowing lights float up from the edges.",
+            "Twin banks of light follow the sound from bass to treble."
+        };
+        int selected=MusicBackdrop.Parse(Preferences.Data.MusicBackground);
+        Action describe=delegate{
+            int n=layers.Count(c=>c.IsChecked==true);
+            Label("LayerCount").Text=n==0?"Off":n==1?"1 active":n+" active";
+            clear.IsEnabled=n>0;
+        };
+        for(int i=1;i<MusicBackdrop.Styles.Length;i++){
+            string name=MusicBackdrop.Styles[i];
+            var choice=new CheckBox{Content=name,ToolTip=tips[i-1],IsChecked=(selected&(1<<(i-1)))!=0};
+            background.Children.Add(choice);layers.Add(choice);
+        }
+        describe();
+        var effect=Pick("LyricEffect");
+        var ball=Get<CheckBox>("ShowCueBall");
+        effect.ItemsSource=LyricStage.FillStyles;
+        effect.SelectedItem=LyricStage.FillStyles.Contains(Preferences.Data.LyricEffect)?Preferences.Data.LyricEffect:"Liquid Light";
+        ball.IsChecked=!Preferences.Data.HideCueBall;
+        var slide=Get<CheckBox>("SlideOnHeldNotes");
+        slide.IsChecked=Preferences.Data.SlideOnHeldNotes;
+        var options=Get<StackPanel>("BallOptions");
+        Action enableBall=delegate{
+            options.IsEnabled=ball.IsChecked==true;
+            options.Opacity=options.IsEnabled?1:.48;
+        };
+        enableBall();
+        var sizeSlider=Slide("BallSize");
+        var resetSize=Btn("DefaultBallSize");
+        var sample=Get<Border>("BallSample");
+        sizeSlider.Value=Preferences.Data.CueBallPercent;
+        Action showSize=delegate{
+            int percent=(int)Math.Round(sizeSlider.Value);
+            Preferences.Data.CueBallPercent=percent;
+            resetSize.Content=percent+"%";
+            sample.Width=sample.Height=12*percent/100.0;
+        };
+        showSize();
+        sizeSlider.ValueChanged+=delegate{
+            showSize();
+            // Only the cue needs redrawing. Leave the lyrics and playback clock alone.
+            if(livePane!=null)livePane.RefreshCueBall();
+            if(recordDisplay!=null)recordDisplay.RefreshCueBall();
+            persist.Stop();persist.Start();
+        };
+        resetSize.Click+=delegate{sizeSlider.Value=100;};
+        var outline=Slide("LetterOutline");
+        var outlineOptions=Get<DockPanel>("OutlineOptions");
+        var resetOutline=Btn("ResetOutline");
+        outline.Value=Preferences.Data.LetterOutlinePercent;
+        Action updateOutline=delegate{
+            Preferences.Data.LetterOutlinePercent=(int)Math.Round(outline.Value);
+            resetOutline.Content=Preferences.Data.LetterOutlinePercent+"%";
+            outlineOptions.IsEnabled=Preferences.Data.LyricEffect!="Simple";
+            outlineOptions.Opacity=outlineOptions.IsEnabled?1:.48;
+        };
+        updateOutline();
+        // Coalesce drag events before rebuilding the visible letter masks.
+        var outlineDelay=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(120)};
+        Action redrawLyrics=delegate{
+            outlineDelay.Stop();
+            if(livePane!=null)livePane.ThemeChanged();
+            if(recordDisplay!=null)recordDisplay.ThemeChanged();
+        };
+        outlineDelay.Tick+=delegate{redrawLyrics();};
+        outline.ValueChanged+=delegate{
+            updateOutline();
+            outlineDelay.Stop();outlineDelay.Start();
+            persist.Stop();persist.Start();
+        };
+        resetOutline.Click+=delegate{outline.Value=100;};
+        Action applyLyrics=delegate{
+            if(effect.SelectedIndex<0)return;
+            Preferences.Data.LyricEffect=(string)effect.SelectedItem;
+            Preferences.Data.HideCueBall=ball.IsChecked!=true;
+            Preferences.Data.SlideOnHeldNotes=slide.IsChecked==true;
+            enableBall();updateOutline();redrawLyrics();
+            if(!Preferences.Save())Say("Lyric display changed for this session only.");
+        };
+        Action applyBackground=delegate{
+            string names=string.Join("|",layers.Where(c=>c.IsChecked==true).Select(c=>(string)c.Content));
+            Preferences.Data.MusicBackground=names.Length==0?"Off":names;
+            describe();redrawLyrics();
+            if(!Preferences.Save())Say("Background changed for this session only.");
+        };
+        foreach(var choice in layers)choice.Click+=delegate{applyBackground();};
+        clear.Click+=delegate{
+            foreach(var choice in layers)choice.IsChecked=false;
+            applyBackground();
+        };
+        effect.SelectionChanged+=delegate{applyLyrics();};
+        ball.Click+=delegate{applyLyrics();};
+        slide.Click+=delegate{applyLyrics();};
         popup.CustomPopupPlacementCallback=(size,target,offset)=>new[]{
             new CustomPopupPlacement(new Point(target.Width-size.Width-32,target.Height-14),PopupPrimaryAxis.Horizontal)};
         button.Click+=delegate{popup.IsOpen=!popup.IsOpen;};
         popup.Opened+=delegate{
+            Get<ScrollViewer>("SettingsScroll").ScrollToTop();
             button.Background=BrushFor("AccentWash");
         };
         popup.Closed+=delegate{button.Background=BrushFor("Tray");};
         Action close=delegate{popup.IsOpen=false;button.Focus();};
         Btn("CloseSettings").Click+=delegate{close();};
-        card.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&!Pick("AppColors").IsDropDownOpen){close();e.Handled=true;}};
+        card.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&!Pick("AppColors").IsDropDownOpen&&!effect.IsDropDownOpen){close();e.Handled=true;}};
         Win.PreviewMouseDown+=delegate{
-            if(popup.IsOpen&&!card.IsMouseOver&&!button.IsMouseOver&&!Pick("AppColors").IsDropDownOpen)popup.IsOpen=false;
+            if(popup.IsOpen&&!card.IsMouseOver&&!button.IsMouseOver&&!Pick("AppColors").IsDropDownOpen&&!effect.IsDropDownOpen)popup.IsOpen=false;
         };
         Win.Deactivated+=delegate{popup.IsOpen=false;};
         Win.LocationChanged+=delegate{popup.IsOpen=false;};
@@ -189,6 +291,7 @@ namespace VoiceRoom {
         var transform=new ScaleTransform(zoom,zoom);transform.Freeze();
         Get<Grid>("Workspace").LayoutTransform=transform;
         Get<Border>("SettingsCard").LayoutTransform=transform;
+        Get<ScrollViewer>("SettingsScroll").MaxHeight=Math.Max(200,(SystemParameters.WorkArea.Height-84)/zoom-102);
         LayoutWorkspace();
         if(save&&!Preferences.Save())Say("Font size changed for this session only.");
     }
@@ -272,7 +375,7 @@ namespace VoiceRoom {
             info.SetValue(fx,button.IsChecked==true?last:0);Change();
         };
         reflect.Add(()=>{int old=(int)info.GetValue(fx);last=old>0?old:level;button.IsChecked=old>0;});
-        parent.Children.Add(button);
+        parent.Children.Add(button); 
     }
     void ControlRow(StackPanel parent,string name,string field,int min,int max,string suffix,string help){
         var info=typeof(Effects).GetField(field);
@@ -389,7 +492,7 @@ namespace VoiceRoom {
         ControlRow(dyn,"Compression","Comp",0,100,"%","Tame louder peaks and keep the lead forward. High values can flatten the performance.");
         ControlRow(space,"Saturation","Drive",0,100,"%","Blend in soft harmonic distortion. Start low for warmth or push it for a rock vocal.");
         ControlRow(space,"Smart double","Width",0,70,"%","Widen held notes and layered sections. Keep attacks and quieter passages closer to the center.");
-
+        
         ControlRow(space,"Decay","Decay",40,320,"s","Set the reverb tail length. Short works well for busy arrangements.");
 
         ControlRow(space,"Echo","Echo",0,45,"%","Add filtered repeats that recede during phrases and come forward between lines.");

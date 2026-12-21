@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Net;
 using System.Text;
@@ -403,7 +403,7 @@ namespace Singlight {
     static string ExactSheet(Project p,Record[] hits){
         if(String.IsNullOrWhiteSpace(p.Artist))return null;
         foreach(var r in Candidates(p,hits)){
-            if(!Same(BaseTitle(p.Title),BaseTitle(r.trackName))||!SharedArtist(p.Artist,r.artistName)||
+            if(!Same(CatalogTitle(p.Artist,p.Title),CatalogTitle(r.artistName,r.trackName))||!SharedArtist(p.Artist,r.artistName)||
                Math.Abs(p.Duration-r.duration.Value)>2.1||String.IsNullOrWhiteSpace(r.plainLyrics)||r.plainLyrics.Length>100000)continue;
             var rows=CleanSheet(r.plainLyrics);
             if(rows.Length>=4&&rows.Length<=700&&!rows.Any(x=>x.Length>180||Filler(x)))return String.Join("\n",rows);
@@ -530,6 +530,24 @@ namespace Singlight {
         ct.ThrowIfCancellationRequested();
         if(p.Pending&&p.TimingPreview==null&&OfferTranscript(p)&&!replies.TimingMismatch&&
            Profile(p)==null&&!IsHurricane(p)&&!IsEverlastingAcoustic(p)){
+            // Try the editor's additional sources before releasing unverified speech.
+            if(!HebrewTitle(p)&&p.Draft!=null&&p.Draft.Count>=4&&!String.IsNullOrWhiteSpace(p.Artist)&&!String.IsNullOrWhiteSpace(p.Title)){
+                using(var extra=CancellationTokenSource.CreateLinkedTokenSource(ct)){
+                    extra.CancelAfter(9500);
+                    try{
+                        var data=new VoiceRoom.SingerCredits.Evidence();
+                        CheckSheets(p,extra.Token,data.Add);
+                        var recovered=data.Recover(new Project{Title=p.Title,Artist=p.Artist,Hash=p.Hash,
+                            Duration=p.Duration,PitchGuide=p.PitchGuide,Lines=p.Draft},extra.Token);
+                        ct.ThrowIfCancellationRequested();
+                        if(recovered!=null){
+                            p.Lines=recovered.Lines;p.LyricSource=recovered.LyricSource;p.Report=recovered.Report;
+                            p.Draft=p.TimingPreview=null;p.TranscriptPreview=p.PartialTranscript=false;
+                            return;
+                        }
+                    }catch(Exception){ct.ThrowIfCancellationRequested();}
+                }
+            }
             string second=null;
             if(listenAgain!=null){
                 ct.ThrowIfCancellationRequested();

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.IO;
 using System.Collections.Generic;
@@ -203,7 +203,7 @@ namespace VoiceRoom {
             DisplayHits(list);
             if(selected!=null&&list.Contains(selected))Suggestions.SelectedItem=selected;
             LinkNote(list.Length==0?"No results. Try the artist and song title, or paste a link.":"Select a song or use ↑ ↓ and Enter. Only import audio you have permission to use.");
-        }catch(Exception){if(suggest==c&&!disposed)LinkNote("Online search unavailable. Choose a project, paste a link or open an MP3.");}
+        }catch(Exception){if(suggest==c&&!disposed)LinkNote("Online search unavailable. Choose a project, paste a link or open an MP3 or WAV.");}
         finally{if(suggest==c)suggest=null;c.Dispose();}
     }
  }
@@ -217,7 +217,7 @@ namespace Singlight {
         if(artist==""||title==""||artist=="unknown artist")return false;
         string channel=SongSearch.Key(Regex.Replace(hit.Artist,@"(?i)\s*(?:- Topic|VEVO)$",""));
         if(channel!=artist&&channel.Replace(" ","")!=artist.Replace(" ",""))return false;
-        string name=SongSearch.Key(Regex.Replace(hit.Title,@"(?i)\s*[\[(](?:official (?:music )?(?:audio|video)|official visuali[sz]er)[\])]\s*$",""));
+        string name=SongSearch.Key(Regex.Replace(CleanTitle(hit.Title),@"(?i)\s*[\[(](?:official (?:music )?(?:audio|video)|official visuali[sz]er)[\])]\s*$",""));
         return name==title||name==artist+" "+title;
     }
     static double SourceRate(Metadata m){

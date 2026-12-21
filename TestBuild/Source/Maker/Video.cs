@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -232,12 +232,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
      var l=p.Lines[i];var next=i+1<p.Lines.Count?p.Lines[i+1]:null;
      if(duet)color=palette.Voice(l.Singer);
      double a=3+l.A,b=3+l.B,prev=i==0?intro:3+p.Lines[i-1].B,gap=a-prev;
-     double show=i==0?intro:(gap<1.3?a:Math.Max(prev,a-3));
-     if(gap>3.3){
+     double count=i==0?intro:(gap<1.3?a:Math.Max(prev,a-3));
+     bool rest=(i==0?l.A:l.A-p.Lines[i-1].B)>=Timing.InstrumentalGap;
+     double show=rest?Math.Max(count,a-Timing.LyricLead):count;
+     if(rest&&i>0)
       Show(ass,0,prev,show,Format(630,67,dim)+@"\fad(240,240)\fsp5","INSTRUMENTAL");
-      Show(ass,0,prev,show,Format(763,Fit(g,l.Text,64),light),Escape(l.Text));
-     }
-     if(gap>=1.3)for(int k=3;k>=1;k--)Show(ass,2,Math.Max(show,a-k),a-k+1,Format(537,49,color),k.ToString());
+     if(gap>=1.3)for(int k=3;k>=1;k--)Show(ass,2,Math.Max(count,a-k),a-k+1,Format(537,49,color),k.ToString());
      string line=Escape(l.Text);int size=Fit(g,line,124);
      string cmd=Format(633,size,light);
      if(show<a)Show(ass,1,show,a,Format(633,size,dim),line);
@@ -258,7 +258,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
      double stop=next==null?Math.Min(total,b+.35):(next.A-l.B<1.3?3+next.A:b);
      if(stop>b)Show(ass,1,b,stop,Format(633,size,color),line);
      if(duet)Show(ass,1,show,stop,Format(865,35,color)+@"\fsp4",l.Singer==2?"VOICE B":l.Singer==3?"BOTH":"VOICE A");
-     if(next!=null && next.A-l.B<3.3)Show(ass,1,show,stop,Format(770,Fit(g,next.Text,80),duet?Shade(palette.Voice(next.Singer),.77):dim),Escape(next.Text));
+     if(next!=null && next.A-l.B<Timing.InstrumentalGap)Show(ass,1,show,stop,Format(770,Fit(g,next.Text,80),duet?Shade(palette.Voice(next.Singer),.77):dim),Escape(next.Text));
      if(next==null && stop<total){
       Show(ass,1,stop,total,Format(630,Fit(g,p.Title,123),light)+@"\fad(300,420)",Escape(p.Title));
       Show(ass,1,stop,total,Format(765,Fit(g,p.Artist,65),color)+@"\fad(300,420)",Escape(p.Artist));

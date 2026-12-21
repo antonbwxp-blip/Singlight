@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -73,6 +73,12 @@ namespace VoiceRoom {
         return !String.IsNullOrWhiteSpace(a)&&!String.IsNullOrWhiteSpace(b)&&
             String.Equals(Path.GetFullPath(a),Path.GetFullPath(b),StringComparison.OrdinalIgnoreCase);
     }
+    internal static string VersionName(string file,DateTime modified){
+        string folder=Path.GetFileName(Path.GetDirectoryName(file));
+        var kind=Regex.Match(folder,@" - (Live lyrics|Karaoke)(?: \(\d+\))?$",RegexOptions.IgnoreCase);
+        string name=kind.Success?kind.Value.Substring(3):"Project";
+        return name+"  ·  "+modified.ToLocalTime().ToString("d MMM yyyy HH:mm",CultureInfo.CurrentCulture);
+    }
     internal static IEnumerable<string> Projects(string folder){
         return Directory.EnumerateFiles(folder,"Song*.singlight").Where(f=>Regex.IsMatch(Path.GetFileName(f),
             @"^Song(?: \(\d{1,3}\))?\.singlight$",RegexOptions.IgnoreCase)).OrderByDescending(f=>File.GetLastWriteTimeUtc(f)).Take(100);
@@ -112,7 +118,7 @@ namespace VoiceRoom {
         return Fit(Audio.Decode(audio,true,false,0,0,key),size,video);
     }
     internal static string[] Remember(string[] list,string path){
-        return new[]{path}.Concat(list??new string[0]).Where(x=>!String.IsNullOrEmpty(x)).Distinct(StringComparer.OrdinalIgnoreCase).Take(12).ToArray();
+        return new[]{path}.Concat(list??new string[0]).Where(x=>!String.IsNullOrEmpty(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
  }
  internal partial class Studio {
@@ -125,6 +131,7 @@ namespace VoiceRoom {
     byte[] originalGuide;
     bool settingKey;
     int listRequest;
+    bool recoveringProjects;
     void KeepBacking(Project p,string path,float[] data,int key,bool movie,bool switching){
         bool same=!switching&&p==songProject&&p!=null;
         var previous=same&&sessionKey==key?stripped:null;
@@ -139,7 +146,7 @@ namespace VoiceRoom {
     }
     void ClearPriorTake(){
         ClearSmart();micWarning=null;takeDelay=takeStart=0;takeShift=null;
-        CancelUpdate();StopPlaying();composite=null;source=null;result=null;selected=0;position=seconds=0;dirty=unsaved=false;
+        CancelUpdate();StopPlaying();activeTake=null;composite=null;source=null;result=null;selected=0;position=seconds=0;dirty=unsaved=false;
         saved=new bool[3];cutIn=cutOut=-1;trimMusic=learned=false;
         wave.Children.Clear();points.Clear();cursor=null;Label("Length").Text=Time(0);ShowPosition();
     }
@@ -155,10 +162,12 @@ namespace VoiceRoom {
         Get<StackPanel>("KeyPanel").Visibility=HasTrack?Visibility.Visible:Visibility.Collapsed;
         Pick("BackingKey").IsEnabled=Btn("SuggestKey").IsEnabled=idle&&HasTrack;
         Get<StackPanel>("RecentItems").IsEnabled=idle;
+        Btn("RecoverProjects").IsEnabled=idle&&!recoveringProjects;
         if(HasTrack&&suggestedFor!=CurrentProfile())UpdateKeyHint();
     }
     void InitSessions(){
         WireGrip(true);WireGrip(false);
+        Btn("RecoverProjects").Click+=async delegate{await RecoverProjects();};
         var group=Get<Expander>("RecentGroup");
         group.IsExpanded=!Preferences.Data.HideRecents;
         group.Expanded+=delegate{Preferences.Data.HideRecents=false;Preferences.Save();};
@@ -437,11 +446,10 @@ namespace VoiceRoom {
             foreach(string rootDir in roots.Distinct(StringComparer.OrdinalIgnoreCase)){
                 try{
                     if(String.IsNullOrEmpty(rootDir)||!Directory.Exists(rootDir))continue;
-                    foreach(string dir in Directory.EnumerateDirectories(rootDir).Take(500)){
+                    foreach(string dir in new[]{rootDir}.Concat(Directory.EnumerateDirectories(rootDir).Take(500))){
                         try{
                             if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)continue;
-                            var path=SongKey.Projects(dir).FirstOrDefault();
-                            if(path!=null)found.Add(path);
+                            found.AddRange(SongKey.Projects(dir));
                         }catch(IOException){}catch(UnauthorizedAccessException){}
                     }
                 }catch(IOException){}catch(UnauthorizedAccessException){}
@@ -455,10 +463,57 @@ namespace VoiceRoom {
                 var song=Project.Open(path,true);
                 if(!File.Exists(song.PathFor("Karaoke.mp4"))&&!song.Pending&&!PlayAsLyrics(song))continue;
                 output.Add(new ListedProject{FileName=path,Modified=File.GetLastWriteTimeUtc(path),Caption=song.Title??"Untitled",Artist=song.Artist??""});
-                if(output.Count>=12)break;
+
             }catch(Exception){continue;}
         }
         return output;
+    }
+    async Task RecoverProjects(){
+        if(recoveringProjects||Locked||ToolsOpen)return;
+        var d=Preferences.Data;
+        var paths=d.RecentVideos??new string[0];
+        string root=d.Destination;
+        int request=++listRequest;
+        recoveringProjects=true;
+        Btn("RecoverProjects").IsEnabled=false;
+        try{
+            Say("Looking for saved projects…");
+            var entries=await Task.Run(()=>Existing(paths,true,root));
+            if(!Win.IsLoaded||request!=listRequest||Locked||ToolsOpen||!OnRecord)return;
+            var known=new HashSet<string>(paths,StringComparer.OrdinalIgnoreCase);
+            var added=entries.Where(x=>!known.Contains(x.FileName)).ToList();
+            if(added.Count==0){
+                Say("No missing projects found in the usual folders. You can choose a saved project.");
+                var dialog=new Microsoft.Win32.OpenFileDialog{
+                    Title="Add a saved project to Recent projects",InitialDirectory=root??"",
+                    Filter="Singlight projects|*.singlight|Older deleted projects|*.singlight.*.deleted"};
+                if(dialog.ShowDialog(Win)!=true)return;
+                string file=dialog.FileName;
+                if(file.EndsWith(".deleted",StringComparison.OrdinalIgnoreCase)){
+                    if(MessageBox.Show(Win,"Restore this project?\n\n"+file,"Restore project",
+                        MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
+                        RestoreProject(file);
+                    return;
+                }
+                added=await Task.Run(()=>Existing(new[]{file},false,root));
+                if(!Win.IsLoaded||request!=listRequest)return;
+                if(added.Count==0){Say("Could not recover this project. Check that the project and its audio files are together.");return;}
+            }
+            // Merge with the latest history without loading a track or altering the take.
+            var merged=added.Select(x=>x.FileName).Concat(d.RecentVideos??new string[0])
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            d.RecentVideos=merged;d.RecentsInitialized=true;
+            Get<Expander>("RecentGroup").IsExpanded=true;
+            bool saved=Preferences.Save();
+            var selected=new HashSet<string>(added.Select(x=>x.FileName),StringComparer.OrdinalIgnoreCase);
+            ShowRecents(added.Concat(entries.Where(x=>!selected.Contains(x.FileName))).ToList());
+            Get<ScrollViewer>("RecentScroll").ScrollToTop();
+            Say(saved?(added.Count==1?added[0].Caption+" is at the top of Recent projects.":added.Count+" projects recovered."):"Projects restored for this session only. Could not save the list.");
+        }catch(Exception ex){if(Win.IsLoaded)Alert(ex);}
+        finally{
+            recoveringProjects=false;
+            Btn("RecoverProjects").IsEnabled=Get<StackPanel>("RecentItems").IsEnabled;
+        }
     }
     async void RefreshRecents(bool scan){
         var d=Preferences.Data;string[] paths=d.RecentVideos;string dest=d.Destination;int request=++listRequest;
@@ -466,44 +521,77 @@ namespace VoiceRoom {
         try{entries=await Task.Run(()=>Existing(paths,scan,dest));}catch(Exception){return;}
         if(request!=listRequest||!Win.IsLoaded)return;
         if(scan&&entries.Count>0){
-            var recovered=entries.Select(x=>x.FileName).ToArray();
+            var recovered=entries.Select(x=>x.FileName).Concat(paths??new string[0]).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             if(!d.RecentsInitialized||paths==null||!paths.SequenceEqual(recovered,StringComparer.OrdinalIgnoreCase)){
                 d.RecentsInitialized=true;d.RecentVideos=recovered;Preferences.Save();
             }
         }
+        ShowRecents(entries);
+    }
+    void ShowRecents(List<ListedProject> entries){
         var list=Get<StackPanel>("RecentItems");list.Children.Clear();
         if(entries.Count==0)list.Children.Add(new TextBlock{Text="Your karaoke projects will appear here.",TextWrapping=TextWrapping.Wrap,FontSize=12,Foreground=lilac});
-        foreach(var entry in entries){
-            var item=entry;
-            var label=new TextBlock{FontSize=13,TextWrapping=TextWrapping.NoWrap,TextTrimming=TextTrimming.CharacterEllipsis};
-            label.Inlines.Add(new System.Windows.Documents.Run(item.Caption));
-            string artist=String.IsNullOrWhiteSpace(item.Artist)?"":" \u2014 "+item.Artist;
-            label.Inlines.Add(new System.Windows.Documents.Run(artist){FontSize=12,Foreground=lilac});
-            var b=new Button{Height=34,Content=label,ToolTip=item.Caption+artist+"\n"+item.FileName,Margin=new Thickness(0,0,0,4),
-                Padding=new Thickness(6,0,6,0),Background=SongKey.SameFile(item.FileName,songProject==null?null:songProject.PathFor("Song.singlight"))?BrushFor("AccentWash"):BrushFor("Tray")};
-            b.SizeChanged+=delegate{label.Width=Math.Max(48,b.ActualWidth-18);};
-            System.Windows.Automation.AutomationProperties.SetName(b,"Open "+item.Artist+" "+item.Caption);
-            b.Click+=delegate{OpenSession(item.FileName);};
-            var trash=new System.Windows.Shapes.Path{
-                Width=18,Height=20,Stroke=BrushFor("Danger"),StrokeThickness=1.65,
-                StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,StrokeLineJoin=PenLineJoin.Round,
-                Data=Geometry.Parse("M1,5 H17 M6,5 V3 Q6,1.5 7.5,1.5 H10.5 Q12,1.5 12,3 V5 M3,5 L4,16.5 Q4.1,18.5 6,18.5 H12 Q13.9,18.5 14,16.5 L15,5 M7,8.5 V15 M11,8.5 V15")};
-            var delete=new Button{Content=trash,ToolTip="Permanently delete project and files\n"+item.FileName,
-                Width=34,Height=34,Padding=new Thickness(0),Margin=new Thickness(5,0,0,4),
-                Background=BrushFor("DangerWash"),Foreground=BrushFor("Danger")};
-            System.Windows.Automation.AutomationProperties.SetName(delete,"Delete project "+item.Artist+" "+item.Caption);
-            delete.Click+=delegate{DeleteProject(item);};
-            var row=new DockPanel();
-            DockPanel.SetDock(delete,Dock.Right);row.Children.Add(delete);row.Children.Add(b);
-            list.Children.Add(row);
+        // Group only the presentation. Every file remains in recents and
+        // only an individual version ever has a delete action.
+        var groups=entries.GroupBy(e=>String.IsNullOrWhiteSpace(e.Artist)||String.IsNullOrWhiteSpace(e.Caption)||
+            e.Caption=="Untitled"?e.FileName:e.Caption.Trim()+"\0"+e.Artist.Trim(),StringComparer.OrdinalIgnoreCase);
+        foreach(var group in groups){
+            var versions=group.OrderByDescending(e=>e.Modified).ToArray();
+            if(versions.Length==1){list.Children.Add(RecentRow(versions[0],null,null));continue;}
+            var current=versions.FirstOrDefault(IsCurrentProject)??versions[0];
+            var details=new StackPanel{Visibility=Visibility.Collapsed,Margin=new Thickness(10,0,0,4)};
+            var toggle=new Button{Width=48,Height=34,Margin=new Thickness(5,0,0,4),Padding=new Thickness(1),
+                Background=BrushFor("Tray"),Foreground=BrushFor("Accent"),Content=versions.Length+"  ▾",
+                ToolTip="Show or hide versions of "+current.Caption};
+            System.Windows.Automation.AutomationProperties.SetName(toggle,versions.Length+" versions of "+current.Caption);
+            toggle.Click+=delegate{
+                bool open=details.Visibility!=Visibility.Visible;
+                details.Visibility=open?Visibility.Visible:Visibility.Collapsed;
+                toggle.Content=versions.Length+(open?"  ▴":"  ▾");
+            };
+            foreach(var v in versions)details.Children.Add(RecentRow(v,SongKey.VersionName(v.FileName,v.Modified),null));
+            var block=new StackPanel();
+            block.Children.Add(RecentRow(current,null,toggle));block.Children.Add(details);
+            list.Children.Add(block);
         }
+    }
+    bool IsCurrentProject(ListedProject item){
+        return songProject!=null&&SongKey.SameFile(item.FileName,songProject.PathFor("Song.singlight"));
+    }
+    DockPanel RecentRow(ListedProject item,string version,Button toggle){
+        var label=new TextBlock{FontSize=13,TextWrapping=TextWrapping.NoWrap,TextTrimming=TextTrimming.CharacterEllipsis};
+        label.Inlines.Add(new System.Windows.Documents.Run(version??item.Caption));
+        string artist=String.IsNullOrWhiteSpace(item.Artist)?"":" \u2014 "+item.Artist;
+        if(version==null)label.Inlines.Add(new System.Windows.Documents.Run(artist){FontSize=12,Foreground=lilac});
+        else label.FontSize=12;
+        var b=new Button{Height=34,Content=label,ToolTip=item.Caption+artist+"\n"+item.FileName,Margin=new Thickness(0,0,0,4),
+            Padding=new Thickness(6,0,6,0),Background=IsCurrentProject(item)?BrushFor("AccentWash"):BrushFor("Tray")};
+        b.SizeChanged+=delegate{label.Width=Math.Max(48,b.ActualWidth-18);};
+        string description=item.Artist+" "+item.Caption+(version==null?"":" "+version);
+        System.Windows.Automation.AutomationProperties.SetName(b,"Open "+description);
+        b.Click+=delegate{OpenSession(item.FileName);};
+        var row=new DockPanel();
+        if(toggle!=null){
+            DockPanel.SetDock(toggle,Dock.Right);row.Children.Add(toggle);row.Children.Add(b);
+            return row;
+        }
+        var trash=new System.Windows.Shapes.Path{
+            Width=18,Height=20,Stroke=BrushFor("Danger"),StrokeThickness=1.65,
+            StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,StrokeLineJoin=PenLineJoin.Round,
+            Data=Geometry.Parse("M1,5 H17 M6,5 V3 Q6,1.5 7.5,1.5 H10.5 Q12,1.5 12,3 V5 M3,5 L4,16.5 Q4.1,18.5 6,18.5 H12 Q13.9,18.5 14,16.5 L15,5 M7,8.5 V15 M11,8.5 V15")};
+        var delete=new Button{Content=trash,ToolTip="Permanently delete project and files\n"+item.FileName,
+            Width=34,Height=34,Padding=new Thickness(0),Margin=new Thickness(5,0,0,4),
+            Background=BrushFor("DangerWash"),Foreground=BrushFor("Danger")};
+        System.Windows.Automation.AutomationProperties.SetName(delete,"Delete project "+description);
+        delete.Click+=delegate{DeleteProject(item);};
+        DockPanel.SetDock(delete,Dock.Right);row.Children.Add(delete);row.Children.Add(b);
+        return row;
     }
     async void OpenSession(string file){
         if(Locked||ToolsOpen)return;
         try{
             var song=Project.Open(file,true);string movie=song.PathFor("Karaoke.mp4");
             if(PlayAsLyrics(song)){
-                if(!MayReplace())return;
                 Working("Preparing live mix");
                 try{
                     var live=await Task.Run(()=>PartRequest.FromFile(song,file));
@@ -515,7 +603,6 @@ namespace VoiceRoom {
                 if(maker.Busy){Say("Finish the current video before opening the lyric draft.");return;}
                 Make(file);return;
             }
-            if(!MayReplace())return;
             await LoadTrack(movie,song,true);
         }catch(Exception ex){Alert(ex);}
     }

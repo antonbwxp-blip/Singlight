@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.IO;
 using System.Windows;
@@ -10,6 +10,9 @@ using Microsoft.Win32;
 namespace VoiceRoom {
  internal sealed partial class LiveLyricsPane {
     bool Dialog(string title,string ok,Action<StackPanel> setup,Func<string> validate){
+        return Dialog(Win,title,ok,setup,validate);
+    }
+    internal static bool Dialog(Window Win,string title,string ok,Action<StackPanel> setup,Func<string> validate){
         var form=new Window{Title=title,Owner=Win,Icon=Win.Icon,SizeToContent=SizeToContent.Height,Width=460,ResizeMode=ResizeMode.NoResize,
             FontFamily=Win.FontFamily,FontSize=14,Background=Win.Background,Foreground=Win.Foreground,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         form.Resources.MergedDictionaries.Add(Win.Resources);
@@ -28,8 +31,8 @@ namespace VoiceRoom {
         actions.Children.Add(accept);body.Children.Add(actions);
         return form.ShowDialog()==true;
     }
-    void Caption(StackPanel box,string label){
-        box.Children.Add(new TextBlock{Text=label,TextWrapping=TextWrapping.Wrap,Foreground=subtle,Margin=new Thickness(0,7,0,6)});
+    internal static void Caption(StackPanel box,string label){
+        box.Children.Add(new TextBlock{Text=label,TextWrapping=TextWrapping.Wrap,Foreground=StudioColors.Get("Subtle"),Margin=new Thickness(0,7,0,6)});
     }
     TextBox Field(StackPanel box,string name,string value){
         Caption(box,name);var field=new TextBox{Text=value,FontSize=16,Padding=new Thickness(9,6,9,6),Background=playing,BorderThickness=new Thickness(0),Foreground=StudioColors.Get("Text"),CaretBrush=StudioColors.Get("Text")};
@@ -52,9 +55,30 @@ namespace VoiceRoom {
         },()=>{n=copy.Edit(L,word.Text,Seconds(start.Text),Seconds(end.Text),project.Duration);return null;}))return;
         Remember();int first=L;book.Active=copy;anchor=first;tip=first+n-1;RefreshParts();Change(true);Seek(A.Words[first].Start,false);
     }
+    void InitPreviewSize(){
+        ActionOn("StageSmaller",()=>PreviewSize(stage.DisplayPercent-10,true));
+        ActionOn("StageLarger",()=>PreviewSize(stage.DisplayPercent+10,true));
+        // Keep per-song overrides accessible without another toolbar button.
+        var menu=new ContextMenu();
+        var appearance=new MenuItem{Header="Song appearance…"};
+        menu.Opened+=delegate{appearance.IsEnabled=book!=null&&!loading&&!inTake;};
+        appearance.Click+=delegate{
+            if(book==null||loading||inTake)return;
+            try{Appearance();}catch(Exception e){Status(e.Message);}
+        };
+        menu.Items.Add(appearance);
+        B("StageSmaller").ContextMenu=B("StageLarger").ContextMenu=menu;
+        PreviewSize(Preferences.Data.LiveLyricPercent,false);
+    }
+    void PreviewSize(int percent,bool save){
+        percent=LyricStage.SizeButtons(B("StageSmaller"),B("StageLarger"),percent);
+        Preferences.Data.LiveLyricPercent=percent;
+        stage.SetScale(percent);
+        if(save)StoreLayout();
+    }
     void Appearance(){
         var copy=A.Copy();
-        Action paint=()=>{stage.Reset(copy);stage.Paint(now);};
+        Action paint=()=>{stage.Reset(copy,DisplayMode);stage.Paint(now);};
         bool done=Dialog("Lyric style","Apply",panel=>{
             Action<string,double,double,double,Action<double>> range=(label,value,min,max,change)=>{
                 Caption(panel,label);var slider=new Slider{Minimum=min,Maximum=max,Value=value,Height=30};
@@ -68,7 +92,8 @@ namespace VoiceRoom {
             var color=new ComboBox{ItemsSource=new[]{"Studio theme","Sunset","Blue hour","Midnight","Aurora"},SelectedIndex=A.Color};
             Caption(panel,"Background");panel.Children.Add(color);
             color.SelectionChanged+=delegate{copy.Color=color.SelectedIndex;paint();};
-            var glow=new CheckBox{Content="Soft text glow",IsChecked=A.Glow,Margin=new Thickness(0,14,0,0)};
+            var glow=new CheckBox{Content="Use lyric effect from Settings",IsChecked=A.Glow,Margin=new Thickness(0,14,0,0),
+                ToolTip="Turn off for plain lyrics in this song. Choose the effect and cue ball in Settings."};
             glow.Click+=delegate{copy.Glow=glow.IsChecked==true;paint();};panel.Children.Add(glow);
         },()=>null);
         if(done){Remember();
@@ -77,7 +102,7 @@ namespace VoiceRoom {
                 foreach(var chip in chips)((TextBlock)chip.Child).FontFamily=face;
             }
             A.Font=copy.Font;A.Size=copy.Size;A.Height=copy.Height;A.Color=copy.Color;A.Glow=copy.Glow;Change();}
-        stage.Reset(A);stage.Paint(now);
+        stage.Reset(A,DisplayMode);stage.Paint(now);
     }
  }
 }

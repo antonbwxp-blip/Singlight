@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -67,7 +67,7 @@ namespace VoiceRoom {
         Get<System.Windows.Shapes.Path>("PreviewRim").RenderTransform=previewSpin;
         Label("SampleSweep").Clip=lyricClip;
         Bind("PreviewColors",()=>{
-            if(Busy||VideoMask==0||active!=null||showingColors)return;
+            if(Busy||!Btn("PreviewColors").IsVisible||active!=null||showingColors)return;
             showGroup();
             showingColors=true;
             Show("Options",false);Show("ColorPreview",true);

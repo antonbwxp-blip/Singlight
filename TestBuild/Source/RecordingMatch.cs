@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Collections.Generic;
 
@@ -10,7 +10,7 @@ namespace Singlight {
         if(p.TimingPreview!=null||p.Lines==null||p.Lines.Where(l=>l!=null&&!Sparse(l)).Sum(l=>Words(l.Text,0).Count())>=12||
            !r.duration.HasValue||Math.Abs(p.Duration-r.duration.Value)>2.1||
            String.IsNullOrWhiteSpace(r.syncedLyrics)||r.syncedLyrics.Length>100000||
-           !Same(BaseTitle(r.trackName),BaseTitle(p.Title))||!SharedArtist(r.artistName,p.Artist))return false;
+           !Same(CatalogTitle(r.artistName,r.trackName),CatalogTitle(p.Artist,p.Title))||!SharedArtist(r.artistName,p.Artist))return false;
         try{
             var lines=Studio.ImportText(r.syncedLyrics,p.Duration+1);
             if(lines.Count<5||lines.Count>700||lines.First().A>p.Duration*.32||lines.Last().A<p.Duration*.55||
@@ -37,7 +37,7 @@ namespace Singlight {
         public bool Clock;
         public double Score;
     }
-    static Reading ReadCandidate(Project p,Project catalog,string name,string text,bool hebrew){
+    static Reading ReadCandidate(Project p,Project catalog,string name,string text,bool hebrew,bool timed=false){
         if(String.IsNullOrWhiteSpace(text)||text.Length>100000)return null;
         var rows=hebrew?HebrewRows(text):CleanSheet(text);
         if(rows==null||rows.Length<4||rows.Length>700||rows.Any(l=>l.Length>180||SectionCue(l)||Filler(l)))return null;
@@ -53,11 +53,24 @@ namespace Singlight {
         if(result.Starts.Last()!=words.Length)return null;
         var trial=CloneDraft(p);
         string body=String.Join("\n",rows);
-        if(name=="LRCLIB"&&catalog.Lines!=null&&catalog.Lines.Count==rows.Length&&
+        if((timed||name=="LRCLIB")&&catalog.Lines!=null&&catalog.Lines.Count==rows.Length&&
             (hebrew||catalog.Lines.Any(l=>l.Check=="Synced"))){
             var reverse=Enumerable.Repeat(-1,heard.Count).ToArray();
             for(int i=0;i<map.Length;i++)if(map[i]>=0)reverse[map[i]]=i;
             var cues=catalog.Lines.Select((l,i)=>new Line(l.A,l.B,rows[i])).ToList();
+            // LRC imports may cap a line at five seconds even when a sustained
+            // opening word pushes the rest of the phrase beyond that cutoff.
+            for(int row=0;row<cues.Count;row++){
+                var cue=cues[row];
+                double stop=Math.Min(cue.A+11.9,row+1<cues.Count?cues[row+1].A:p.Duration);
+                if(cue.B>=stop||cue.B-cue.A<4.95)continue;
+                int last=result.Starts[row+1]-1;
+                if(last<=result.Starts[row]||map[last]<0||map[last-1]<0)continue;
+                double tail=heard[map[last]].Time;
+                if(tail<cue.B-.05||tail>=stop||heard[map[last-1]].Time<cue.B-1)continue;
+                var phrase=p.Lines.FirstOrDefault(l=>l.A<=tail&&l.B>tail);
+                if(phrase!=null)cue.B=Math.Max(cue.B,Math.Min(stop,phrase.B));
+            }
             result.Clock=Synced(trial,cues,heard,words.ToList(),reverse,name)!=null;
         }
         if(!result.Clock)Compare(trial,body,name,false,true);
@@ -68,6 +81,94 @@ namespace Singlight {
         result.Lines=trial.Lines;
         result.Score=2.0*result.Matches/(heard.Count+words.Length)+.09*strong/rows.Length+(result.Clock?.075:0);
         return result;
+    }
+    // Recheck a rough speech transcript as a whole. A one-for-one spelling
+    // pass cannot remove invented phrases or restore missing words.
+    internal static Project RecoverTranscript(Project original,Dictionary<string,HashSet<string>> sites,System.Threading.CancellationToken token){
+        if(original==null||original.Lines==null||original.Lines.Count<4||Profile(original)!=null||
+           IsHurricane(original)||IsEverlastingAcoustic(original)||HebrewTitle(original))return null;
+        var p=CloneDraft(original);
+        var candidates=new List<Reading>();
+        foreach(var entry in sites){
+            Reading top=null;
+            foreach(var body in entry.Value.OrderByDescending(s=>s.Contains("[00:")).Take(6)){
+                token.ThrowIfCancellationRequested();
+                if(body.Length>100000)continue;
+                try{
+                    var catalog=new Project();
+                    string text=body,name=entry.Key;
+                    bool timed=System.Text.RegularExpressions.Regex.IsMatch(body,@"\[\d+:\d");
+                    if(timed){
+                        if(!KeepClockForReview(p,body,catalog))continue;
+                        text=String.Join("\n",catalog.Lines.Select(l=>l.Text));
+                    }
+                    var candidate=ReadCandidate(p,catalog,name,text,false,timed);
+                    if(candidate==null||candidate.Matches<Math.Max(12,.65*Math.Max(candidate.Heard.Count,candidate.Tokens.Length)))continue;
+                    if(top==null||candidate.Score>top.Score)top=candidate;
+                }catch(OperationCanceledException){throw;}
+                catch(Exception){token.ThrowIfCancellationRequested();}
+            }
+            if(top==null)continue;
+            foreach(var other in candidates)CompareReadings(top,other);
+            candidates.Add(top);
+        }
+        token.ThrowIfCancellationRequested();
+        var best=candidates.Where(r=>r.Sources.Count>0||
+            (r.Clock&&r.Matches>=.76*Math.Max(r.Heard.Count,r.Tokens.Length)&&
+             r.Lines.Count(l=>l.Check=="Synced")>=r.Rows.Length*.65))
+            .OrderByDescending(r=>r.Sources.Count).ThenByDescending(r=>r.Score).FirstOrDefault();
+        if(best==null)return null;
+        CompleteClock(best,candidates);
+        foreach(int i in best.Disputed)best.Lines[i].Check="Review";
+        p.Lines=best.Lines;
+        p.LyricSource=String.Join(" + ",new[]{best.Name}.Concat(best.Sources.OrderBy(s=>s)))+" + recorded vocals";
+        p.Report=p.LyricSource+". "+best.Matches+" matching words. "+p.Lines.Count(l=>l.Check=="Review")+" lines to review.";
+        Studio.Check(p);
+        return p;
+    }
+    // Preserve the timed edition's cue boundaries when two other sites print
+    // the same extra words and the recording supports the missing phrase.
+    static void CompleteClock(Reading best,List<Reading> candidates){
+        if(!best.Clock||best.Sources.Count<2)return;
+        var peers=candidates.Where(c=>best.Sources.Contains(c.Name)).ToArray();
+        for(int row=0;row<best.Rows.Length;row++){
+            int first=best.Starts[row],length=best.Starts[row+1]-first;
+            if(length<4)continue;
+            var keys=best.Tokens.Skip(first).Take(length).Select(t=>t.Key).ToArray();
+            var lines=peers.SelectMany(c=>c.Rows.Select((s,i)=>new {Peer=c,Row=i,Text=s}))
+                .Where(x=>x.Peer.Starts[x.Row+1]-x.Peer.Starts[x.Row]>length&&x.Peer.Starts[x.Row+1]-x.Peer.Starts[x.Row]<=length+4)
+                .ToArray();
+            foreach(var x in lines){
+                int start=x.Peer.Starts[x.Row],count=x.Peer.Starts[x.Row+1]-start;
+                var words=x.Peer.Tokens.Skip(start).Take(count).Select(w=>w.Key).ToArray();
+                int pos=0;while(pos<length&&keys[pos]==words[pos])pos++;
+                if(pos==0||pos>=length-1||!keys.Skip(pos).SequenceEqual(words.Skip(pos+count-length)))continue;
+                var line=best.Lines[row];
+                var phrase=words.Skip(pos-1).Take(count-length+3);
+                if(!lines.Any(g=>g.Peer!=x.Peer&&g.Peer.Starts[g.Row+1]-g.Peer.Starts[g.Row]==count&&
+                    g.Peer.Tokens.Skip(g.Peer.Starts[g.Row]+pos-1).Take(count-length+3).Select(t=>t.Key).SequenceEqual(phrase)))continue;
+                if(!x.Peer.OnRecording.Skip(start+pos).Take(count-length)
+                    .Any(i=>i>=0&&x.Peer.Heard[i].Time>=line.A-.25&&x.Peer.Heard[i].Time<line.B+.25))continue;
+                line.Text=String.Join(" ",x.Peer.Tokens.Skip(start).Take(count).Select(w=>w.Raw));line.Check="Review";
+                var marks=new double[count];
+                for(int i=1,prior=0;i<=count;i++){
+                    int at=i==count?-1:x.Peer.OnRecording[start+i];
+                    if(i<count&&at<0)continue;
+                    double end=i==count?1:(x.Peer.Heard[at].Time-line.A)/(line.B-line.A);
+                    if(i<count&&(end<=marks[prior]+.005*(i-prior)||end>=1-.005*(count-i)))continue;
+                    for(int j=prior+1;j<=i&&j<count;j++)marks[j]=marks[prior]+(end-marks[prior])*(j-prior)/(i-prior);
+                    prior=i;
+                }
+                line.Marks=marks;break;
+            }
+        }
+    }
+    static bool KeepClockForReview(Project p,string body,Project catalog){
+        var lines=Studio.ImportText(body,p.Duration+1);
+        if(lines.Count<5||lines.Count>700||lines.Any(l=>l.A>=p.Duration-.10||l.A<0))return false;
+        foreach(var line in lines){line.B=Math.Min(line.B,p.Duration);line.Check="Synced";}
+        Studio.Check(new Project{Lines=lines,Duration=p.Duration});
+        catalog.Lines=lines;return true;
     }
     // Find matching verse openings, then compare the saved vocal contours over
     // whole phrases. A tune may be transposed between repetitions. Require
@@ -200,7 +301,8 @@ namespace Singlight {
         // the gap, prefer it over a truncated but precisely timestamped copy.
         var richer=candidates.Where(r=>r.Sources.Contains(best.Name)&&r.Supported.Count>best.Supported.Count&&
             r.Matches>best.Matches&&r.Score>=best.Score-.09).OrderByDescending(r=>r.Supported.Count).FirstOrDefault();
-        if(richer!=null)best=richer;
+        if(richer!=null&&(!best.Clock||richer.Clock||richer.Matches>best.Matches+2))best=richer;
+        CompleteClock(best,candidates);
         foreach(int row in best.Disputed)best.Lines[row].Check="Review";
         p.Lines=best.Lines;
         p.LyricSource=best.Name+(best.Sources.Count>0?" + "+String.Join(" + ",best.Sources.OrderBy(s=>s)):"")+" + recorded vocals";

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -26,7 +26,7 @@ namespace VoiceRoom {
     internal static PartAudio Load(Project song,PartBook book,int key,CancellationToken token){
         if(song.Duration>Audio.MaxSeconds)throw new InvalidDataException("The live player supports songs up to 20 minutes.");
         string instrument=song.ForListening(song.KeepVocals?"Backing.singlight.mp3":"Instrumental.mp3");
-        if(!File.Exists(instrument))throw new IOException("This project has no instrumental track. Create a live project from the original MP3.");
+        if(!File.Exists(instrument))throw new IOException("This project has no instrumental track. Create a live project from the original MP3 or WAV.");
         int size=2*(int)Math.Round(song.Duration*Audio.Rate);
         var music=Read(instrument,size,key);token.ThrowIfCancellationRequested();
         var result=new PartAudio{Music=music};
@@ -107,12 +107,16 @@ namespace VoiceRoom {
             return correction;
         }
     }
+    void MixVocals(int start,float[] buffer,int frames){
+        for(int i=0,s=start*2;i<frames*2;i++,s++)buffer[i]=Lead[s]+Backing[s];
+    }
     internal float[] Reference(int mode){
         if(mode==3)return Music;
         if(mode==1&&Original!=null)return Original;
         if(mode!=1&&mode!=2)throw new ArgumentOutOfRangeException("mode");
         var data=new float[Music.Length];
-        for(int i=0;i<data.Length;i++)data[i]=(mode==1?Music[i]:0)+Lead[i]+Backing[i];
+        if(mode==2)MixVocals(0,data,Frames);
+        else for(int i=0;i<data.Length;i++)data[i]=Music[i]+Lead[i]+Backing[i];
         return data;
     }
     internal float[] Render(PartPlan plan){
@@ -120,6 +124,8 @@ namespace VoiceRoom {
         Mix(0,pcm,Frames,plan);return pcm;
     }
     internal void Mix(int start,float[] buffer,int frames,PartPlan plan){
+        // Both voices without the instrumental, even when an original mix is available.
+        if(plan.VocalsOnly){MixVocals(start,buffer,frames);return;}
         int next=Array.BinarySearch(plan.Starts,start);
         next=next>=0?next+1:~next;
         for(int i=0;i<frames;i++){
@@ -253,6 +259,10 @@ namespace VoiceRoom {
     }
  }
  internal sealed class PartPlan {
+    internal static bool PlaysSecondSinger(int mode,bool theirWord){
+        return mode==0?theirWord:mode==1||mode==2||mode==4;
+    }
+    internal readonly bool VocalsOnly;
     internal int[] Starts,Stops;
     bool[] mine;
     internal bool Mine(int frame){
@@ -272,6 +282,7 @@ namespace VoiceRoom {
     internal int[] MyEntries,Overlaps;
     internal SingerAttack[] Guards;
     internal PartPlan(Arrangement arrangement,int mode=0,bool sharedVocal=false,PartAudio audio=null){
+        VocalsOnly=mode==2;
         var words=arrangement.Words;
         var entries=new System.Collections.Generic.List<int>();
         var overlaps=new System.Collections.Generic.List<int>();
@@ -291,8 +302,8 @@ namespace VoiceRoom {
                 joint[i]=!sharedVocal||audio.Shape!=null&&audio.Shape.Wide(mid);
                 jointStart[i]=(int)(w.Start*Audio.Rate);jointEnd[i]=(int)(w.End*Audio.Rate);
             }
-            Main[i]=mode==0?(backing&&sharedVocal?1:0):(mode==1||mode==4?1:0);
-            Harmony[i]=mode==0?(backing?1:0):(mode==1||mode==3?1:0);
+            Main[i]=mode==0?(backing&&sharedVocal?1:0):(mode==1||VocalsOnly||mode==5?1:0);
+            Harmony[i]=PlaysSecondSinger(mode,backing)?1:0;
             if(i==0)continue;
             int cue=(int)Math.Ceiling(w.Start*Audio.Rate);
             int start=cue,stop=cue;

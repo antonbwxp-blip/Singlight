@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Collections.Generic;
 using System.Windows;
@@ -30,16 +30,6 @@ namespace VoiceRoom {
             var keys=Roles.Split(' ');var values=tones.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
             if(keys.Length!=values.Length)throw new ArgumentException(name);
             for(int i=0;i<keys.Length;i++)Colors[keys[i]]=(Color)ColorConverter.ConvertFromString("#"+values[i]);
-            // Give the five roles stable identities while adapting their contrast
-            // to the same canvas, selection and panel colors as the studio.
-            bool light=Colors["Panel"].R>145;
-            string[] labels=(light?"454F96 713798 155D9B 505664 894C05":"BFCCFF D2B3FF 95CDFF C2C5D3 FFD397").Split(' ');
-            for(int j=0;j<labels.Length;j++){
-                Color c=(Color)ColorConverter.ConvertFromString("#"+labels[j]);
-                Color panel=Colors["Panel"];
-                Colors["Part"+j]=c;
-                Colors["Part"+j+"Wash"]=Color.FromRgb((byte)((7*panel.R+c.R)/8),(byte)((7*panel.G+c.G)/8),(byte)((7*panel.B+c.B)/8));
-            }
             Item=new PaletteItem(name,Colors["Canvas"],Colors["Accent"],Colors["Second"],Colors["Coral"]);
         }
     }

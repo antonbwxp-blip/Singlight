@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -63,7 +63,7 @@ namespace VoiceRoom {
                 pos+=Math.Max(2,tokens[j].Length);
                 double b=j==n-1?1:timed?line.Marks[j+1]:pos/total;
                 words.Add(new PartWord{Text=tokens[j],Row=row,Group=line.Singer,Start=start+a*(end-start),End=start+b*(end-start),
-                    Role=line.Singer==2||line.Singer==3?PartRole.Backing:PartRole.Me,Estimate=!timed&&n>1});
+                    Role=line.Singer==2||line.Singer==3?PartRole.Backing:PartRole.Me,Estimate=(!timed||line.EstimatedMarks)&&n>1});
             }
             row++;
         }
@@ -220,7 +220,8 @@ namespace VoiceRoom {
         }
         string read=Newest(path,alternate);
         if(!File.Exists(read)){
-            string original=projectPath+"\n"+song.Hash+"\n"+Singlight.Studio.Json().Serialize(song.Lines.Count>0?song.Lines:song.Draft);
+            // Reconstruct the exact pre-word-calibration JSON for legacy file names.
+            string original=projectPath+"\n"+song.Hash+"\n"+Singlight.Studio.Json().Serialize(song.Lines.Count>0?song.Lines:song.Draft).Replace("\"EstimatedMarks\":false,","");
             using(var sha=SHA256.Create())read=Path.Combine(Storage,BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(original))).Replace("-","")+".json");
         }
         PartBook book;

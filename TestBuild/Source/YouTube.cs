@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -114,11 +114,93 @@ namespace Singlight {
                 ct.ThrowIfCancellationRequested();
                 if(Regex.IsMatch(ex.Message,@"(?i)private|unavailable|age.restrict|sign in|members.only"))
                     throw new IOException("This video is unavailable or requires sign-in. Choose a public video or a local file.");
-                throw new IOException("YouTube could not supply the audio. Check your connection or choose a local MP3.");
+                throw new IOException("YouTube could not supply the audio. Check your connection or choose a local MP3 or WAV.");
             }
             ct.ThrowIfCancellationRequested();note("Checking the video ID and converting the audio to MP3...");
             return ConvertVideo(job,link,Downloads.Imports(),note);
         }finally{Studio.Cleanup(job.Work);}
+    }
+    // Keep the chosen video's picture even if the audio comparison finds
+    // a better encoding. Never use arbitrary URLs from page metadata.
+    internal static string CleanTitle(string raw){
+        return Lyrics.BaseTitle(raw);
+    }
+    internal static string LocalCover(string folder,string artist,string title,double length){
+        if(String.IsNullOrWhiteSpace(folder)||String.IsNullOrWhiteSpace(artist)||String.IsNullOrWhiteSpace(title)||!(length>0))return null;
+        var stem=SongName.Stem(artist,title);
+        if(stem.Length>58)stem=stem.Substring(0,58);
+        foreach(string suffix in new[]{" - Karaoke"," - Live lyrics"}){
+            try{
+                var dir=Path.Combine(folder,stem.TrimEnd(' ','.')+suffix);
+                string art=Path.Combine(dir,"Cover.png");
+                var file=new FileInfo(Path.Combine(dir,"Song.singlight"));
+                if(!File.Exists(art)||!file.Exists||file.Length>4000000||
+                    (file.Directory.Attributes&FileAttributes.ReparsePoint)!=0||
+                    (file.Attributes&FileAttributes.ReparsePoint)!=0||
+                    (File.GetAttributes(art)&FileAttributes.ReparsePoint)!=0)continue;
+                var p=Studio.Json().Deserialize<Project>(File.ReadAllText(file.FullName));
+                if(p!=null&&Math.Abs(p.Duration-length)<=2&&String.Equals(p.Title,title,StringComparison.OrdinalIgnoreCase)&&
+                   String.Equals(p.Artist,artist,StringComparison.OrdinalIgnoreCase))return art;
+            }catch(IOException){}catch(UnauthorizedAccessException){}catch(ArgumentException){}catch(InvalidOperationException){}
+        }
+        return null;
+    }
+    internal static string ProjectCover(Project p){
+        string path=p.PathFor("Cover.png");
+        if(File.Exists(path))return path;
+        return LocalCover(Path.GetDirectoryName(p.Folder),p.Artist,p.Title,p.Duration);
+    }
+    static byte[] FetchJpeg(string url,CancellationToken token){
+        var req=(HttpWebRequest)WebRequest.Create(url);
+        req.Timeout=req.ReadWriteTimeout=2300;req.AllowAutoRedirect=false;
+        req.UserAgent="Singlight Studio";req.Accept="image/jpeg";
+        const int limit=4*1024*1024;
+        using(token.Register(req.Abort))
+        using(var res=(HttpWebResponse)req.GetResponse()){
+            if(res.StatusCode!=HttpStatusCode.OK||res.ContentLength>limit)return null;
+            using(var src=res.GetResponseStream())using(var data=new MemoryStream()){
+                byte[] block=new byte[32768];int n;
+                while((n=src.Read(block,0,block.Length))>0){
+                    token.ThrowIfCancellationRequested();
+                    if(data.Length+n>limit)return null;
+                    data.Write(block,0,n);
+                }
+                return data.ToArray();
+            }
+        }
+    }
+    internal static byte[] Thumbnail(Studio job,string id,Func<string,CancellationToken,byte[]> fetch){
+        if(!Regex.IsMatch(id??"",@"\A[A-Za-z0-9_-]{11}\z"))return null;
+        using(var limit=CancellationTokenSource.CreateLinkedTokenSource(job.Cancel)){
+            limit.CancelAfter(4800);
+            foreach(var size in new[]{"maxresdefault","hqdefault"}){
+                try{
+                    limit.Token.ThrowIfCancellationRequested();
+                    var data=fetch("https://i.ytimg.com/vi/"+id+"/"+size+".jpg",limit.Token);
+                    if(data==null||data.Length<256||data[0]!=255||data[1]!=216)continue;
+                    File.WriteAllBytes(job.W("thumb.jpg"),data);
+                    // Decode a single JPEG and discard small placeholder images.
+                    job.FF("-protocol_whitelist file,pipe -max_pixels 16777216 -f mjpeg -i thumb.jpg -frames:v 1 -vf \"select='gte(iw,320)*gte(ih,180)',scale=640:640:force_original_aspect_ratio=increase,crop=640:640\" -threads 1 "+size+".png");
+                    var file=new FileInfo(job.W(size+".png"));
+                    if(file.Exists&&file.Length>0&&file.Length<3000000)return File.ReadAllBytes(file.FullName);
+                }catch(Exception){job.Cancel.ThrowIfCancellationRequested();if(limit.IsCancellationRequested)break;}
+            }
+        }
+        return null;
+    }
+    internal static string AttachCover(Studio job,TrackLink link,Metadata m,string artist,string title,string mp3,
+        Func<string,CancellationToken,byte[]> fetch){
+        try{
+            string local=LocalCover(VoiceRoom.Preferences.Data.Destination,artist,title,m.duration.Value);
+            var picture=local!=null&&new FileInfo(local).Length<3000000?File.ReadAllBytes(local):Thumbnail(job,m.id,fetch);
+            if(picture==null)return mp3;
+            File.WriteAllBytes(job.W("picture.png"),picture);
+            job.FF("-protocol_whitelist file,pipe -i "+Studio.Q(mp3)+" -protocol_whitelist file,pipe -f image2 -pattern_type none -i picture.png "+
+                "-map 0:a:0 -map 1:v:0 -map_metadata 0 -c copy -id3v2_version 3 -disposition:v:0 attached_pic -metadata:s:v:0 title=Album -metadata:s:v:0 comment=\"Cover (front)\" pictured.mp3");
+            string covered=job.W("pictured.mp3");
+            if(BrowserRules.ValidMP3(covered)){link.Artwork=picture;return covered;}
+        }catch(Exception){job.Cancel.ThrowIfCancellationRequested();}
+        return mp3;
     }
     internal static string ConvertVideo(Studio job,TrackLink link,string root,Action<string> compare=null){
         var info=new FileInfo(job.W("video.json"));
@@ -132,7 +214,7 @@ namespace Singlight {
         string raw=SongName.Clean(m.title??m.track??m.id);
         var name=SongName.Parse(raw+".mp3",m.artist,m.track);
         if(String.IsNullOrWhiteSpace(name.Artist))name.Artist=Regex.Replace(m.channel??m.uploader??"Unknown Artist",@" - Topic$","");
-        string artist=SongName.Clean(name.Artist),title=SongName.Clean(Lyrics.BaseTitle(name.Title));
+        string artist=SongName.Clean(name.Artist),title=SongName.Clean(CleanTitle(name.Title));
         link.LyricsText=Lyrics.VideoSheet(m.description);
         if(compare!=null&&link.LyricsText!=null)VoiceRoom.SingerCredits.Capture(artist,title,m.description);
         string mp3=job.W("validated.mp3");
@@ -140,7 +222,11 @@ namespace Singlight {
             Studio.Q("artist="+artist)+" -metadata "+Studio.Q("title="+title)+" validated.mp3");
         job.Cancel.ThrowIfCancellationRequested();
         if(!BrowserRules.ValidMP3(mp3))throw new IOException("The downloaded audio failed the MP3 check.");
-        if(compare!=null)mp3=CompareImport(mp3,link,m,job.Cancel,compare);
+        if(compare!=null){
+            mp3=CompareImport(mp3,link,m,job.Cancel,compare);
+            job.Cancel.ThrowIfCancellationRequested();
+            mp3=AttachCover(job,link,m,artist,title,mp3,FetchJpeg);
+        }
         Directory.CreateDirectory(root);
         string stem=SongName.Stem(artist,title),dest=Path.Combine(root,stem+".mp3");
         for(int i=2;File.Exists(dest)||Directory.Exists(dest);i++)dest=Path.Combine(root,stem+" ("+i+").mp3");

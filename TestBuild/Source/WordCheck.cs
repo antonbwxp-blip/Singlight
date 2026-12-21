@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -56,6 +56,9 @@ namespace VoiceRoom {
     internal sealed class Evidence {
         readonly Dictionary<string,HashSet<string>> sheets=new Dictionary<string,HashSet<string>>();
         internal IEnumerable<string> Bodies{get{return sheets.Values.SelectMany(set=>set);}}
+        internal Singlight.Project Recover(Singlight.Project p,CancellationToken token){
+            return Singlight.Lyrics.RecoverTranscript(p,sheets,token);
+        }
         internal void Add(string site,string body){
             if(String.IsNullOrWhiteSpace(body)||body.Length>180000)return;
             HashSet<string> set;

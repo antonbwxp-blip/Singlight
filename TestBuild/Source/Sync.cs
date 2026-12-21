@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Collections.Generic;
 
@@ -50,6 +50,119 @@ namespace Singlight {
             p.Lines=moved;
             p.Report="Lyrics synced to the vocals. "+p.Report;return true;
         }catch(ArgumentException){return false;}
+    }
+ }
+ // Local 20 ms energy measurements. These are onset estimates, not a
+ // transcription. No pitch or text changes, and no shift of line starts.
+ internal static class VocalClock {
+    internal static double[] Energy(VoiceRoom.PartAudio track,System.Threading.CancellationToken cancel){
+        const int step=VoiceRoom.Audio.Rate/50*2;
+        var bins=new double[Math.Min(track.Lead.Length,track.Backing.Length)/step];
+        for(int i=0;i<bins.Length;i++){
+            if(i%100==0)cancel.ThrowIfCancellationRequested();
+            double sum=0;
+            for(int k=i*step;k<(i+1)*step;k++){
+                double x=track.Lead[k]+track.Backing[k];sum+=x*x;
+            }
+            bins[i]=Math.Sqrt(sum/step);
+        }
+        return bins;
+    }
+    internal static void Import(Project song,string path,System.Threading.CancellationToken cancel){
+        var levels=new List<double>();
+        using(var stream=System.IO.File.OpenRead(path)){
+            byte[] pcm=new byte[640];
+            while(stream.Read(pcm,0,pcm.Length)==pcm.Length){
+                if(levels.Count%100==0)cancel.ThrowIfCancellationRequested();
+                double sum=0;
+                for(int j=0;j<pcm.Length;j+=2){
+                    double x=BitConverter.ToInt16(pcm,j)/32768.0;sum+=x*x;
+                }
+                levels.Add(Math.Sqrt(sum/320));
+            }
+        }
+        var bins=levels.ToArray();
+        foreach(var line in song.Lines){
+            if(line.Marks!=null||line.Check=="Edited"||line.Check=="Restored")continue;
+            var words=System.Text.RegularExpressions.Regex.Split(line.Text.Trim(),@"\s+");
+            double[] times=Estimate(bins,line.A,line.B,words);
+            if(times==null)continue;
+            line.B=times.Last();
+            line.Marks=times.Take(words.Length).Select(t=>(t-line.A)/(line.B-line.A)).ToArray();
+            line.EstimatedMarks=true;
+        }
+    }
+    // Prefer a clear return of the voice near the proposed boundary. Require
+    // quiet on one side and sustained audio on the other to reject clicks.
+    static double Attack(double[] e,double guess,double radius,double gate,bool strict){
+        int near=(int)Math.Round(guess*50),range=(int)(radius*50);
+        double best=0,at=guess;
+        for(int i=Math.Max(5,near-range);i<=Math.Min(e.Length-5,near+range);i++){
+            double before=(e[i-1]+e[i-2]+e[i-3])/3;
+            double after=(e[i]+e[i+1]+e[i+2]+e[i+3])/4;
+            if(after<gate*2||before>after*(strict?.17:.48))continue;
+            if(strict&&(before>gate||e[i-4]>gate||e[i-5]>gate||e[i+3]<gate))continue;
+            double fit=(1-before/after)*(.6+.4*Math.Min(1,after/(gate*4)))-.49*Math.Abs(near-i)/Math.Max(1,range);
+            if(fit>best){best=fit;at=i*.02;}
+        }
+        return at;
+    }
+    internal static double[] Estimate(double[] e,double start,double end,string[] words,double[] known=null){
+        int n=words.Length,lo=(int)Math.Round(start*50),hi=Math.Min(e.Length,(int)Math.Round(end*50));
+        if(n<2||lo<0||hi-lo<Math.Max(20,n*6)||hi-lo>1500)return null;
+        var sorted=new double[hi-lo];Array.Copy(e,lo,sorted,0,sorted.Length);Array.Sort(sorted);
+        double high=sorted[sorted.Length*9/10],gate=Math.Max(.002,high*.15);
+        if(high<.009||sorted[sorted.Length/10]>high*.68)return null;
+        // Require a sustained foreground voice. Reverberation and the start
+        // of the following line can otherwise stretch every word in this one.
+        double tailGate=high*.28;
+        int tail=hi-2;
+        while(tail>lo+3&&(e[tail-1]<tailGate||e[tail-2]<tailGate||e[tail-3]<tailGate))tail--;
+        if(known==null&&hi-tail>=16&&tail-lo>=Math.Max(n*7,(hi-lo)*.42)){
+            // A sustained soft closing syllable is still singing.
+            int soft=0;
+            for(int i=tail;i<hi-2;i++)if(e[i]>=high*.18)soft++;
+            if(soft<(hi-tail)*.32)end=Math.Min(end,tail*.02+.10);
+        }
+        var times=new double[n+1];times[0]=start;times[n]=end;
+        // Count base letters only. Niqqud, vowel signs and punctuation do not
+        // add sung syllables. Leave room for the often sustained final word.
+        var weight=words.Select(t=>Math.Sqrt(Math.Max(2,t.Count(Char.IsLetterOrDigit)))).ToArray();
+        weight[n-1]*=1.28;
+        double total=weight.Sum(),sum=0;
+        for(int j=1;j<n;j++){
+            sum+=weight[j-1];
+            double guess=known==null?start+(end-start)*sum/total:known[j];
+            double next=known==null?start+(end-start)*(sum+weight[j])/total:j==n-1?end:known[j+1];
+            double range=Math.Min(known==null?.32:.17,.43*Math.Min(guess-times[j-1],next-guess));
+            double t=range>=.04?Attack(e,guess,range,gate,known!=null):guess;
+            if(t-times[j-1]<.075||end-t<.075)return null;
+            times[j]=t;
+        }
+        return times;
+    }
+    internal static int Calibrate(VoiceRoom.Arrangement copy,Project song,VoiceRoom.PartAudio track,System.Threading.CancellationToken cancel){
+        if(song.LyricSource=="Editor")return 0;
+        var baseline=VoiceRoom.Arrangement.Create(song);
+        var locked=song.Lines.Where(l=>l.Check=="Edited"||l.Check=="Restored"||l.Check=="Publisher").Select(l=>l.A).ToArray();
+        var words=copy.Words;
+        var original=baseline.Words.ToLookup(w=>w.Row);
+        var levels=Energy(track,cancel);
+        int count=locked.Length==0&&song.LyricSource!="Imported LRC"?VoiceRoom.ChorusTiming.Repair(copy,baseline,track,cancel):0;
+        foreach(var row in words.GroupBy(w=>w.Row)){
+            cancel.ThrowIfCancellationRequested();
+            var part=row.ToArray();var src=original[row.Key].ToArray();
+            if(src.Length!=part.Length||part.Length<2||locked.Any(t=>Math.Abs(t-part[0].Start)<.002)||part.Where((w,j)=>w.TextEdited||w.Text!=src[j].Text||
+                Math.Abs(w.Start-src[j].Start)>.001||Math.Abs(w.End-src[j].End)>.001).Any())continue;
+            bool estimated=part.All(w=>w.Estimate);
+            if(!estimated&&song.LyricSource=="Imported LRC")continue;
+            double[] known=estimated?null:part.Select(w=>w.Start).ToArray();
+            var times=Estimate(levels,part[0].Start,part.Last().End,part.Select(w=>w.Text).ToArray(),known);
+            if(times==null||!part.Where((w,j)=>Math.Abs(w.Start-times[j])>=.035||Math.Abs(w.End-times[j+1])>=.035).Any())continue;
+            for(int j=0;j<part.Length;j++){part[j].Start=times[j];part[j].End=times[j+1];}
+            count++;
+        }
+        return count;
     }
  }
 }

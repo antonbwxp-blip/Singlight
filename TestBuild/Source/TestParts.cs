@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -15,7 +15,30 @@ namespace VoiceRoom {
     internal static void Must(bool b,string what){if(!b)throw new Exception(what);}
     internal static string[] files;
     static string[] search(string path){return Directory.GetFiles(path,"*.singlight",SearchOption.AllDirectories);}
+    static void TranscriptChecks(){
+        var song=new Project{Title="Test Tune (Official HD Music Video) [4K]",Artist="Example",Duration=39,LyricSource="Automatic transcription",Lines=new List<Line>()};
+        Must(Lyrics.Queries(song).First().EndsWith("artist_name=Example&track_name=Test%20Tune"),"video tags leaked into lookup");
+        Must(Lyrics.BaseTitle("Tune (Live) [Official Music Video]")=="Tune (Live)"&&
+            Lyrics.BaseTitle("Tune (Acoustic)")=="Tune (Acoustic)","wrong edition");
+        string[] lines={"open up the window","birds fly past the station","walking in the morning","green leaves touch the river","someone meets the sunrise","let the sunlight through"};
+        for(int i=0;i<lines.Length;i++)song.Lines.Add(new Line(2+6*i,6+6*i,i==2?"walking invented phrase in the morning":lines[i]));
+        var a=Arrangement.Create(song);var original=a.Copy();
+        Must(LiveLyricsPane.CanRestore(song,a,original),"rough transcript");
+        a.Words[0].Manual=true;Must(!LiveLyricsPane.CanRestore(song,a,original),"manual singer");
+        a=original.Copy();a.Words[0].TextEdited=true;Must(!LiveLyricsPane.CanRestore(song,a,original),"manual text");
+        a=original.Copy();a.Words[3].BreakEdited=true;Must(!LiveLyricsPane.CanRestore(song,a,original),"manual paragraph");
+        var data=new SingerCredits.Evidence();string body=String.Join("\n",lines);
+        data.Add("first",body);data.Add("first",body+" ");
+        Must(data.Recover(song,CancellationToken.None)==null,"one untimed site voted twice");
+        data.Add("other",body);
+        var result=data.Recover(song,CancellationToken.None);
+        Must(result!=null&&result.Lines.Select(l=>l.Text).SequenceEqual(lines)&&song.Lines[2].Text.Contains("invented"),"full transcript recovery");
+        var rebuilt=LiveLyricsPane.Restored(original,result);
+        Must(rebuilt.Words.Length==original.Words.Length-2&&!LiveLyricsPane.CanRestore(song,rebuilt,original),"stale recheck");
+        Console.WriteLine("PASS cleaned video titles, version guards, whole-phrase recovery and manual edits");
+    }
     static void Text(){
+        TranscriptChecks();
         var map=SingerCredits.Align("north of home I see the stars we can fly again".Split(' '),"[Verse 1: Ana]\nnorth of home I see the stars\n[Chorus: Ben & Ana]\nwe can fly again");
         Must(map!=null&&map.Names[2]=="Ana"&&map.Names[7]=="Ben & Ana"&&map.Named==11,"section alignment");
         map=SingerCredits.Align("בוא נצא ביחד כי שמש בחוץ ועכשיו הזמן".Split(' '),"[בית 1: רון]\nבוא נצא ביחד כי שמש בחוץ\n[פזמון: דנה]\nועכשיו הזמן");
@@ -164,11 +187,29 @@ namespace VoiceRoom {
         ring.Read(cursor,left,right);
         Must(left.Any(v=>v>.4)&&left.Zip(right,(l,r)=>l+r).All(x=>x==0),"stereo ring wrap");
         levels.Sample(ring,cursor,1);
+        Must(levels.Onset>.7,"bass entry launches a ripple");
         Must(levels.Bass>.9&&levels.Level.Take(6).Max()>.85&&levels.Level.Skip(20).Max()<.02,"bass vs queued treble");
         levels.Sample(ring,200000+1920*23,1);
+        Must(levels.Air>.8,"treble lights starfield");
         Must(levels.Bass<.01&&levels.Level.Skip(32).Max()>.85,"treble on the played frame");
         levels.Sample(new OutputWindow(1,0),0,2);
         Must(levels.Level.Max()<.001,"silent playback");
+        levels.Clear();
+        var notes=new OutputWindow(1,0);
+        var note=new byte[4096];
+        for(int i=0;i<2048;i++){
+            short sample=(short)(13000*Math.Sin(2*Math.PI*i*440/48000));
+            note[2*i]=(byte)sample;note[2*i+1]=(byte)(sample>>8);
+        }
+        notes.Write(note,note.Length);
+        levels.Sample(notes,1024,.02);
+        Must(levels.Intensity<.08,"no flash on a single transient");
+        for(int i=0;i<85;i++)levels.Sample(notes,1024,.02);
+        Must(levels.Intensity>.95,"sustained chorus energizes the fill");
+        levels.Sample(new OutputWindow(1,0),0,.15);
+        Must(levels.Intensity>.70&&levels.Intensity<.99,"smooth decay between notes");
+        Must(levels.Onset==0&&levels.Impact<.01,"sustained note does not retrigger a drop");
+        levels.Clear();Must(levels.Impact==0&&levels.Air==0&&levels.Intensity==0,"new song clears intensity");
         Console.WriteLine("PASS spectrum timing, wrapped output, stereo phase, bass, treble and silence");
     }
     static void OverlapChecks(){
@@ -213,6 +254,32 @@ namespace VoiceRoom {
         Console.WriteLine("PASS held note vs new syllable, solo harmonics, cache, short words, seek and reference");
     }
     static void SignalChecks(){
+        {
+            var tagged=Singlight.Studio.ImportText("[offset:100]\n[00:02.10]<00:02.10>One <00:02.60>two<00:04.10>",6).First();
+            Must(tagged.Text=="One two"&&Math.Abs(tagged.B-4)<.001&&Math.Abs(tagged.Marks[1]-.25)<.001,"word timestamps and offset");
+            var samples=new double[200];
+            for(int i=0;i<100;i++)if(i<35||i>=43)samples[i]=.2;
+            var words=new[]{"one","two"};
+            var measured=VocalClock.Estimate(samples,0,4,words);
+            Must(measured!=null&&Math.Abs(measured[1]-.86)<.04&&measured.Last()<2.2,"silent tail and vocal attack");
+            Must(VocalClock.Estimate(new double[200],0,4,words)==null,"protect silent lines");
+            var raw=Path.GetTempFileName();
+            try{
+                var importSong=new Project{Duration=8,LyricSource="Imported LRC"};
+                var plain=new Line(0,4,"one two");
+                var explicitLine=new Line(4,8,"timed words"){Marks=new[]{0.0,.68}};
+                importSong.Lines.Add(plain);importSong.Lines.Add(explicitLine);
+                using(var pcm=new BinaryWriter(File.Create(raw))){
+                    for(int k=0;k<2;k++)foreach(var amplitude in samples)
+                        for(int j=0;j<320;j++)pcm.Write((short)(amplitude*32000));
+                }
+                VocalClock.Import(importSong,raw,System.Threading.CancellationToken.None);
+                var arrangement=Arrangement.Create(importSong);
+                Must(plain.EstimatedMarks&&Math.Abs(arrangement.Words[1].Start-.86)<.04&&arrangement.Words[1].Estimate,"automatic LRC calibration");
+                Must(!explicitLine.EstimatedMarks&&arrangement.Words[3].Start==4+4*.68&&!arrangement.Words[3].Estimate,"preserve enhanced LRC");
+            }finally{File.Delete(raw);}
+            Console.WriteLine("PASS LRC word timestamps and local vocal timing");
+        }
         SwitchChecks();SustainChecks();OverlapChecks();SpectrumChecks();IntroChecks();
         {
         var syncGuide=new byte[150+50*30];var p=new Project{Duration=30,LyricSource="Imported LRC"};
@@ -302,7 +369,7 @@ namespace VoiceRoom {
             }
         }
         Console.WriteLine("PASS "+meFrames+" instrumental and "+originalFrames+" original stereo frames");
-
+        
         var plan=new PartPlan(a,1);
         for(int k=0;k<source.Frames-1200;k+=58000){
             source.Mix(k,pcm,1200,plan);
@@ -388,7 +455,7 @@ namespace VoiceRoom {
             var s=new Studio(null);s.Win.WindowState=WindowState.Normal;s.Win.ShowInTaskbar=false;s.Win.Opacity=0;
             app.DispatcherUnhandledException+=(o,e)=>{Console.WriteLine("FAIL dispatcher "+e.Exception);e.Handled=true;app.Shutdown(3);};
             s.Win.Loaded+=async delegate{
-                try{if(args[1]=="convert")await s.TestLiveImport();else await s.TestParts(files);Console.WriteLine("PASS UI");app.Shutdown(0);}
+                try{if(args[1]=="convert")await s.TestLiveImport();else if(args[1]=="wav")await s.TestWaveImport();else await s.TestParts(files);Console.WriteLine("PASS UI");app.Shutdown(0);}
                 catch(Exception ex){Console.WriteLine("FAIL "+ex);app.Shutdown(2);}
             };
             s.Win.Show();try{return app.Run();}finally{CrashReports.Close();}
@@ -422,6 +489,16 @@ namespace VoiceRoom {
     }
     internal static void CheckCues(){
         var stage=new LyricStage();
+        var rests=Arrangement.Create(new Project{Duration=40,Lines=new List<Line>{
+            new Line(16.16,21.74,"One"),new Line(22.94,24.74,"Two"),new Line(26.37,27.83,"Three"),new Line(30.41,34.78,"Four")}});
+        stage.Reset(rests);stage.Paint(22);
+        PartChecks.Must(stage.solo.Count.Text=="","do not count past a brief breath");
+        stage.Paint(25);PartChecks.Must(stage.solo.Count.Text=="2","short rest points to the closest word");
+        stage.Paint(25.37);PartChecks.Must(stage.solo.Count.Text=="1","one second boundary");
+        stage.Paint(26.37);PartChecks.Must(stage.solo.Count.Text=="","hide at entry");
+        stage.Paint(28);PartChecks.Must(stage.solo.Count.Text=="3","following rest");
+        rests.Assign(3,3,PartRole.Backing);stage.Reset(rests);stage.Paint(25);
+        PartChecks.Must(stage.mine.Count.Text=="2"&&stage.second.Count.Text=="6","independent short duet rests");
         var song=Arrangement.Create(new Project{Duration=10,Lines=new List<Line>{
             new Line(1,3,"Start"),new Line(3,5,"Reply"),new Line(7,9,"Again") }});
         stage.Reset(song);stage.Paint(1.5);
@@ -435,7 +512,20 @@ namespace VoiceRoom {
         stage.Paint(3);
         PartChecks.Must(stage.solo.Count.Visibility==Visibility.Collapsed,"solo backward seek");
         song.Assign(1,1,PartRole.Backing);stage.Reset(song);stage.Paint(.2);
-        PartChecks.Must(stage.countSlot.Visibility==Visibility.Collapsed,"no center countdown in duet");
+        PartChecks.Must(stage.countSlot.Visibility==Visibility.Visible,"center countdown in duet");
+        foreach(bool export in new[]{false,true}){
+            var check=new LyricStage{LiveControls=!export};
+            if(export)check.PrepareExport();
+            check.Reset(song);check.Paint(.2);
+            var size=export?new Size(1920,1080):new Size(470,540);
+            check.Measure(size);check.Arrange(new Rect(size));check.UpdateLayout();
+            var a=check.mine.Count;var b=check.second.Count;
+            double x=a.TranslatePoint(new Point(a.ActualWidth,0),check).X;
+            double y=b.TranslatePoint(new Point(0,b.ActualHeight),check).Y;
+            PartChecks.Must(x<b.TranslatePoint(new Point(),check).X&&y<=check.lyrics.TranslatePoint(new Point(),check).Y+1,"duet counters above lyrics");
+            check.Paint(3);check.UpdateLayout();
+            PartChecks.Must(Math.Abs(a.TranslatePoint(new Point(a.ActualWidth/2,0),check).X-size.Width/2)<2,"single duet count centered");
+        }
         PartChecks.Must(stage.mine.Visibility==Visibility.Visible&&stage.second.Visibility==Visibility.Visible&&
             stage.mine.Opacity==stage.second.Opacity&&stage.mine.Opacity<.7,"instrumental intro");
         PartChecks.Must(stage.mine.Count.Text=="1"&&stage.second.Count.Text=="3","independent countdowns");
@@ -481,7 +571,7 @@ namespace VoiceRoom {
         PartChecks.Must(stage.mine.Count.Visibility==Visibility.Collapsed&&stage.second.Count.Visibility==Visibility.Collapsed,"hide solo countdowns");
         var late=Arrangement.Create(new Project{Duration=18,Lines=new List<Line>{new Line(10,12,"First"),new Line(15,17,"Next")}});
         stage.Reset(late);stage.Paint(1.9);
-        PartChecks.Must(stage.solo.Count.Visibility==Visibility.Collapsed,"before eight seconds");
+        PartChecks.Must(stage.solo.Count.Visibility==Visibility.Visible&&stage.solo.Count.Text==InstrumentalDots,"dots before eight seconds");
         stage.Paint(2);
         PartChecks.Must(stage.solo.Count.Text=="8","eight second solo");
         late.Assign(1,1,PartRole.Backing);stage.Reset(late);stage.Paint(7);
@@ -521,7 +611,7 @@ namespace VoiceRoom {
             stage.LiveControls=live;
             foreach(var size in new[]{new Size(378,740),new Size(650,435),new Size(1720,900)}){
                 foreach(int height in new[]{15,50,85}){
-                    song.Height=height;stage.Reset(song);stage.Paint(6);
+                    song.Height=height;stage.Reset(song,3);stage.Paint(6);
                     stage.Measure(size);stage.Arrange(new Rect(size));stage.UpdateLayout();
                     var preview=stage.coming;
                     double top=preview.Line.TranslatePoint(new Point(),stage).Y;
@@ -550,12 +640,342 @@ namespace VoiceRoom {
         PartChecks.Must(stage.solo.Count.Visibility==Visibility.Visible&&stage.leaving.Transform.Matrix.OffsetY>=0,"clear solo countdown");
         Console.WriteLine("PASS bottom entry, RTL handoff, shrinking exit, outro and solo countdown clearance");
     }
+    void CheckReturn(double start,double lead=4){
+        double reveal=start-lead;
+        Paint(reveal);
+        var first=active;
+        PartChecks.Must(runs[0].Foreground==countInInk&&countInInk.Color==muted&&
+            Math.Abs(active.Line.Opacity-.15)<.001,"reveal in dim gray");
+        Paint(start-.70*lead);
+        double dim=active.Line.Opacity;
+        PartChecks.Must(dim<.4,"line stays muted as it settles");
+        Paint(start-.5*lead);
+        PartChecks.Must(active.Line.Opacity>dim&&active.Line.Opacity<.6,"midpoint of fade");
+        Paint(start-.75);
+        double mid=active.Line.Opacity;
+        PartChecks.Must(mid>dim&&mid<1&&active.CueOpacity==1&&coming.Line.Opacity<mid,"readable cue during fade");
+        Paint(start);
+        PartChecks.Must(first==active&&active.Line.Opacity==1&&runs[0].Foreground==WordPaint,"full brightness on downbeat");
+        Paint(start-.75);
+        PartChecks.Must(active.Line.Opacity==mid&&runs[0].Foreground==countInInk,"seek restores fade");
+        Paint(start+.15);
+        PartChecks.Must(readiness==1&&active.Line.Opacity==1,"no dimming while singing");
+    }
+    static void CheckInstrumental(){
+        foreach(bool live in new[]{true,false})foreach(bool duet in new[]{true,false}){
+            var stage=new LyricStage{LiveControls=live};
+            var a=Arrangement.Create(new Project{Duration=50,Lines=new List<Line>{
+                new Line(15,17,"Opening"),new Line(18,20,"Continuing"),
+                new Line(36,39,"Return"),new Line(41,44,"Reply")}});
+            if(duet)a.Assign(2,2,PartRole.Backing);
+            // A source can join words across a break on one line.
+            a.Words[2].Row=a.Words[1].Row;
+            stage.Reset(a,3);stage.Paint(0);
+            var intro=duet?stage.mine.Count:stage.solo.Count;
+            var returning=duet?stage.second.Count:stage.solo.Count;
+            PartChecks.Must(intro.Text==InstrumentalDots&&intro.Visibility==Visibility.Visible&&stage.lyrics.Visibility==Visibility.Hidden,"intro dots");
+            double opacity=intro.Opacity;
+            stage.Paint(.5);PartChecks.Must(intro.Opacity!=opacity,"dots pulse");
+            stage.Paint(7);
+            PartChecks.Must(intro.Text=="8"&&intro.Opacity==1&&stage.lyrics.Visibility==Visibility.Hidden,"count-in without early opening");
+            stage.Paint(13);
+            PartChecks.Must(intro.Text=="2"&&stage.lyrics.Visibility==Visibility.Visible&&stage.left==0,"opening at two seconds");
+            stage.CheckReturn(15);
+            stage.Paint(16);
+            PartChecks.Must(intro.Visibility==Visibility.Collapsed&&stage.coming.First==1,"normal preview while singing");
+            stage.Paint(17.5);
+            PartChecks.Must(stage.left==1&&stage.right==1&&stage.coming==null&&stage.readiness==1&&intro.Visibility==Visibility.Collapsed,"short breath and hidden distant line");
+            stage.Paint(20);
+            PartChecks.Must(returning.Text==InstrumentalDots&&stage.right==1&&stage.coming==null,"no lyric flash at break");
+            stage.Paint(27.999);
+            PartChecks.Must(stage.active.Line.Opacity==0&&stage.coming==null&&returning.Text==InstrumentalDots,"no early lyrics");
+            stage.Paint(28);
+            PartChecks.Must(stage.right==1&&stage.coming==null&&stage.active.Line.Opacity==0&&returning.Text=="8","count before revealing next lyric");
+            stage.Paint(31.999);
+            PartChecks.Must(stage.right==1&&stage.coming==null&&stage.active.Line.Opacity==0,"hide return through countdown");
+            stage.Paint(32);
+            PartChecks.Must(stage.left==2&&stage.finished==null&&stage.active.Line.Opacity>0&&returning.Text=="4","long break reveals at four");
+            stage.CheckReturn(36);
+            stage.Paint(37);
+            PartChecks.Must(stage.coming.First==3&&returning.Visibility==Visibility.Collapsed,"duet and solo preview");
+            stage.Paint(26);
+            PartChecks.Must(returning.Text==InstrumentalDots&&stage.right==1&&stage.coming==null&&stage.active.Line.Opacity==0,"backward seek into break");
+            stage.Paint(39.1);
+            PartChecks.Must(stage.left==3&&stage.finished.First==2&&stage.readiness<.01&&intro.Text=="2","short rest dims during normal handoff");
+            foreach(double gap in new[]{1.75,2.0,2.8,3.1}){
+                double entry=39+gap;
+                a.Words[3].Start=entry;
+                stage.Reset(a,3);stage.Paint(38.99);
+                var preview=stage.coming;
+                double brightness=preview.Line.Opacity;
+                stage.Paint(39);
+                PartChecks.Must(stage.active==preview&&brightness==stage.active.Line.Opacity&&brightness<.36,"no flash on a short rest");
+                for(int frame=1;frame<=60;frame++){
+                    stage.Paint(39+gap*frame/60);
+                    double next=stage.active.Line.Opacity;
+                    PartChecks.Must(next>=brightness&&next-brightness<.06,"smooth ramp across short rests");
+                    brightness=next;
+                }
+                PartChecks.Must(brightness==1&&stage.runs[0].Foreground==stage.WordPaint,"short rest on cue");
+            }
+            var shortBreak=Arrangement.Create(new Project{Duration=70,Lines=new List<Line>{
+                new Line(49.48,51.27,"End"),new Line(57.72,60.42,"Return"),new Line(60.42,64.57,"Next")}});
+            if(duet)shortBreak.Assign(1,1,PartRole.Backing);
+            stage.Reset(shortBreak,3);stage.Paint(50);
+            PartChecks.Must(stage.coming==null,"next verse not previewed across a six-second break");
+            stage.Paint(55.71);
+            PartChecks.Must(stage.active.Line.Opacity==0&&stage.coming==null&&returning.Text=="3","short instrumental stays clear");
+            stage.Paint(55.72);
+            PartChecks.Must(stage.left==1&&returning.Text=="2"&&stage.coming.First==2,"short instrumental restart");
+            stage.CheckReturn(57.72,2);
+            stage.Paint(54);
+            PartChecks.Must(stage.right==0&&stage.active.Line.Opacity==0&&stage.coming==null,"seek into short instrumental");
+        }
+        Console.WriteLine("PASS gray count-in and fade, short and long breaks, mixed-source rows, duet and solo seeking");
+    }
+    internal static void CheckSingerColors(StudioColors.Look look){
+        var song=Arrangement.Create(new Project{Duration=10,Lines=new List<Line>{
+            new Line(1,3,"First"),new Line(4,6,"Second")}});
+        song.Assign(1,1,PartRole.Backing);
+        var stage=new LyricStage();
+        for(int style=0;style<=4;style++){
+            song.Color=style;
+            stage.Reset(song,3);
+            var first=stage.myInk.Color;var other=stage.secondInk.Color;
+            string label=look.Item.Name+" / "+style;
+            if(style==0||look.Colors["Panel"].R<=145)
+                PartChecks.Must(first==look.Colors["Accent"]&&other==look.Colors["Second"],"scheme inks "+label);
+            else PartChecks.Must(first.R>=153&&first.G>=153&&first.B>=153&&other.R>=153&&other.G>=153&&other.B>=153,"light tints "+label);
+            PartChecks.Must(first!=other&&stage.mine.Foreground==stage.myInk&&stage.second.Foreground==stage.secondInk&&
+                stage.mine.Count.Foreground==stage.myInk&&stage.second.Count.Foreground==stage.secondInk,"duet cues "+label);
+            stage.Paint(2);PartChecks.Must(stage.sung.Color==first,"Me fill "+label);
+            stage.Paint(5);PartChecks.Must(stage.sung.Color==other&&stage.finished.Words[0].Foreground==stage.mineLit,"Second singer fill "+label);
+        }
+    }
+    static void CheckDuetLyrics(){
+        foreach(bool live in new[]{false,true}){
+            var stage=new LyricStage{LiveControls=live};
+            var song=Arrangement.Create(new Project{Duration=44,Lines=new List<Line>{
+                new Line(1,12,"HiddenOpening"),new Line(12,15,"Mine HiddenReply Again"),
+                new Line(15,29,"HiddenVerse"),new Line(29,32,"שלום"),new Line(33,36,"HiddenEnd")}});
+            foreach(int i in new[]{0,2,4,6})song.Assign(i,i,PartRole.Backing);
+            stage.Reset(song);
+            foreach(int mode in new[]{0,3,1,5,2,4,0}){
+                stage.SetMode(mode);stage.Paint(2);
+                if(mode==3||mode==5){
+                    PartChecks.Must(stage.active.Words[0].Text=="HiddenOpening"&&stage.coming.Words[1].Text=="HiddenReply","both parts when second singer muted");
+                    continue;
+                }
+                PartChecks.Must(stage.second.Opacity==1&&stage.lyrics.Visibility==Visibility.Hidden,"audible second singer opening cue");
+                stage.Paint(4);
+                PartChecks.Must(stage.mine.Count.Text=="8"&&stage.active.Words[0].Text=="Mine"&&stage.coming.Words[0].Text=="Again","split a shared row around a reply");
+                foreach(double t in new[]{12.5,13.5,14.5,18,21,24.99,25,27,29.5,34,13.5,2}){
+                    stage.Paint(t);
+                    PartChecks.Must(!stage.lyrics.Children.OfType<TextBlock>().SelectMany(line=>line.Inlines.OfType<System.Windows.Documents.Run>()).Any(run=>run.Text.Contains("Hidden")),"no second words in history, current or preview");
+                    if(t==18)PartChecks.Must(stage.second.Opacity==1&&stage.mine.Count.Text==""&&stage.coming==null,"singing is not an instrumental");
+                    if(t==21||t==24.99)PartChecks.Must(stage.active.Line.Opacity==0&&stage.second.Opacity==1,"no early return over audible singer");
+                    if(t==25)PartChecks.Must(stage.active.Words[0].Text=="שלום"&&stage.mine.Count.Text=="4"&&stage.active.Line.Opacity==.15,"my return starts faint at four");
+                    if(t==27)PartChecks.Must(Math.Abs(stage.active.Line.Opacity-.575)<.001&&stage.second.Opacity==1,"gradual duet return");
+                    if(t==29.5)PartChecks.Must(stage.sweep.StartPoint.X==1&&stage.coming==null,"my RTL fill and no second singer outro");
+                }
+                stage.SetScale(110);stage.ThemeChanged();stage.Paint(13.5);
+                PartChecks.Must(stage.active.Words[0].Text=="Again"&&stage.finished.Words[0].Text=="Mine","preserve split when restyling");
+            }
+            PartChecks.Must(!song.Words[3].BreakBefore&&song.Words.Length==7,"editor and timings intact");
+            song.Assign(0,6,PartRole.Backing);stage.Reset(song);stage.Paint(2);
+            PartChecks.Must(stage.active.Words[0].Text=="HiddenOpening","single role remains readable");
+        }
+        Console.WriteLine("PASS duet lyric filtering, six mixes, shared rows, cues, seeking, style and solo");
+    }
+    static void CheckCueLight(){
+        var stage=new LyricStage();
+        var song=Arrangement.Create(new Project{Duration=30,Lines=new List<Line>{
+            new Line(7,10,"First light"),new Line(16,19,"שָׁלוֹם עוֹלָם"),
+            new Line(19,23,"And back to the empty street where we danced under the stars")}});
+        song.Assign(2,3,PartRole.Backing);
+        foreach(bool live in new[]{false,true}){
+            stage.LiveControls=live;
+            stage.Reset(song,3);
+            var size=new Size(980,670);
+            foreach(double t in new[]{7.2,16.2,22.4,13.0,16.2,7.2}){
+                stage.Paint(t);stage.Measure(size);stage.Arrange(new Rect(size));stage.UpdateLayout();
+                int i=song.At(t);Rect a,b;
+                if(t==13){
+                    PartChecks.Must(stage.coming==null&&stage.active.Line.Opacity==0,"cue hidden on rest");
+                }else if(i<4){
+                    PartChecks.Must(stage.lightCue.Target(i,out a),"word position");
+                    PartChecks.Must(stage.lightCue.Target(i+1,out b)&&(i==0?a.Right<b.Left:a.Left>b.Right),"ball follows reading direction");
+                    var hit=stage.lightCue.Aim(stage.active,i,a,song.Words[i].Start,i!=0);
+                    PartChecks.Must(stage.active.Tops!=null&&stage.active.Tops.Outline!=null&&stage.active.Tops.Outline.IsFrozen&&a.Contains(hit)&&hit.Y>a.Top+.075*a.Height,"contact on a letter");
+                    var slide=stage.lightCue.Aim(stage.active,i,a,song.Words[i].Start+.64,i!=0);
+                    PartChecks.Must(a.Contains(slide)&&slide.Y>a.Top+.075*a.Height&&(i==0?slide.X>hit.X:slide.X<hit.X),"slide along letters in reading direction");
+                    stage.slideOnHeldNotes=false;
+                    var landing=stage.lightCue.Aim(stage.active,i,a,song.Words[i].Start+.64,i!=0);
+                    PartChecks.Must(landing==slide,"bounces land on the glyph at the fill edge");
+                    var held=new PartWord{Start=0,End=1.44};
+                    PartChecks.Must(CueLight.WordBounce(held,.24,false,false)>.8&&CueLight.WordBounce(held,.48,false,false)<.001&&
+                        CueLight.WordBounce(held,.72,false,false)>.8,"repeated bounces on sustained note");
+                    stage.slideOnHeldNotes=true;
+                    PartChecks.Must(stage.active.Tops.RenderTransform==stage.active.Line.RenderTransform,"outline tracks text");
+                    PartChecks.Must(stage.active.Line.Effect==null&&stage.lightCue.Effect==null,"no exterior halo");
+                    PartChecks.Must(stage.glint.Color!=stage.sung.Color&&stage.trail.Color.A==0&&stage.underlay.Brush==stage.Lit(song.Words[i].Role),"glowing fill");
+                    PartChecks.Must(stage.core.Color==stage.glint.Color&&stage.core.Color!=stage.pending.Color&&
+                        stage.glint.Offset<=stage.core.Offset&&stage.core.Offset<=stage.sung.Offset,"bright band inside run");
+                }else{
+                    PartChecks.Must(stage.lightCue.Target(stage.left,out a),"first wrap word");
+                    PartChecks.Must(stage.lightCue.Target(stage.right,out b)&&b.Top>a.Bottom+4,"space for cue on wrap");
+                    var hit=stage.lightCue.Aim(stage.active,stage.right,b,song.Words[stage.right].Start,false);
+                    PartChecks.Must(b.Contains(hit)&&hit.Y>b.Top,"contact on wrapped line");
+                }
+            }
+            // No cue should enter the following row while this one is filling.
+            int next=4;
+            double start=song.Words[next].Start;
+            stage.Paint(start-.001);stage.Measure(size);stage.Arrange(new Rect(size));stage.UpdateLayout();
+            Rect preview=Rect.Empty;
+            PartChecks.Must(stage.right==next-1&&stage.coming.First==next&&stage.inkWord==next-1&&
+                stage.lightCue.Target(next,out preview)&&stage.runs.Last().Foreground==stage.WordPaint,"hold cue on current word until handoff");
+            stage.Paint(start);stage.UpdateLayout();
+            Rect landed;
+            PartChecks.Must(stage.inkWord==next&&stage.lightCue.Target(next,out landed)&&Math.Abs(landed.Left-preview.Left)<.01&&
+                Math.Abs(landed.Top-preview.Top)<.01,"landed cue follows handoff");
+            foreach(int index in new[]{0,1,2,3,4,5}){
+                var w=song.Words[index];
+                for(int frame=0;frame<28;frame++){
+                    double sec=w.Start+(w.End-w.Start)*frame/28;
+                    stage.Paint(sec);stage.UpdateLayout();
+                    Rect box;
+                    PartChecks.Must(stage.lightCue.Target(index,out box),"cue bounds");
+                    bool rtl=stage.sweep.StartPoint.X==1;
+                    double mid=(stage.glint.Offset+stage.core.Offset)*.5;
+                    if(frame==14){
+                        double edge=(stage.rim.Offset-stage.sung.Offset)*box.Width;
+                        PartChecks.Must(Math.Abs(edge-Math.Min(box.Width*.0125,box.Height*.005))<.001,"thin fill edge at word midpoint");
+                    }
+                    var ball=stage.lightCue.Aim(stage.active,index,box,stage.inkTime,rtl);
+                    PartChecks.Must(stage.inkWord==index&&Math.Abs(ball.X-(rtl?box.Right-mid*box.Width:box.Left+mid*box.Width))<.0001,"cue aligned with shine");
+                    if(sec>=w.End-CueLight.HopTime(w))
+                        PartChecks.Must(CueLight.Grip(w,sec,true)==0,"no airborne streak");
+                }
+            }
+            stage.Paint(song.Words[0].End-.001);stage.UpdateLayout();
+            stage.Paint(song.Words[1].Start);stage.UpdateLayout();
+            var drawn=System.Windows.Media.VisualTreeHelper.GetDrawing(stage.lightCue);
+            PartChecks.Must(drawn!=null&&!drawn.Bounds.IsEmpty,"visible cue on exact word handoff");
+            var hold=new PartWord{Start=1,End=4};
+            var bounds=new Rect(10,15,100,30);
+            double last=CueLight.WordX(hold,bounds,1,false);
+            for(int f=1;f<=180;f++){
+                double t=1+f/60.0;
+                double x=CueLight.WordX(hold,bounds,t,false);
+                PartChecks.Must(x>last&&x-last<.65&&x<=bounds.Right,"continuous hold at frame "+f);
+                PartChecks.Must(Math.Abs(x+CueLight.WordX(hold,bounds,t,true)-120)<.001,"mirrored hold");
+                last=x;
+            }
+            PartChecks.Must(last>93&&CueLight.WordX(hold,bounds,.945,false)<27,"held word crosses most of the letters");
+            PartChecks.Must(CueLight.WordX(new PartWord{Start=1,End=1.3},bounds,1.15,false)>59.99,"short notes follow the same sweep");
+            PartChecks.Must(CueLight.Bounce(.001)<.00002&&CueLight.Bounce(.5)==1&&CueLight.Bounce(.999)<.00002,"gentle launch and landing");
+            stage.Paint(7.4);var flow=stage.currentFlow.Viewport;var specks=stage.glimmers.Viewport;
+            PartChecks.Must(stage.core.Offset<stage.sung.Offset&&stage.sung.Offset<stage.rim.Offset&&
+                stage.rim.Offset<stage.pending.Offset&&stage.rim.Color==stage.sung.Color&&
+                stage.rim.Color.R<85&&stage.rim.Color.G<85&&stage.rim.Color.B<85,"dark narrow rim after moving highlight");
+            PartChecks.Must(Math.Abs(CueLight.SparkAge(7.4)-CueLight.SparkAge(7.4+.68))<.00001,"spark follows playback time");
+            stage.Paint(7.7);
+            if(SystemParameters.ClientAreaAnimation)
+                PartChecks.Must(flow!=stage.currentFlow.Viewport&&specks!=stage.glimmers.Viewport,"moving liquid and fine highlights");
+            stage.Paint(7.4);
+            PartChecks.Must(flow==stage.currentFlow.Viewport&&specks==stage.glimmers.Viewport,"seek restores luminous texture");
+            var ink=stage.mineGlass;
+            stage.LightBand(0);double soft=ink.GradientStops[3].Offset-ink.GradientStops[1].Offset;
+            stage.LightBand(1);
+            PartChecks.Must(ink.GradientStops[3].Offset-ink.GradientStops[1].Offset>soft*1.5,"strong chorus widens inner light");
+            var plain=song.Copy();plain.Glow=false;
+            stage.Reset(plain,3);stage.Paint(7.2);
+            PartChecks.Must(stage.glint.Color==stage.sung.Color,"plain fill without glow");
+            // With no sparkle or trail the overlay bounds are exactly the ball.
+            stage.UpdateLayout();
+            int saved=Preferences.Data.CueBallPercent;
+            try{
+                Rect normal=Rect.Empty;
+                foreach(int percent in new[]{100,50,150,100}){
+                    Preferences.Data.CueBallPercent=percent;
+                    stage.RefreshCueBall();stage.UpdateLayout();
+                    var cue=VisualTreeHelper.GetDrawing(stage.lightCue).Bounds;
+                    if(normal.IsEmpty)normal=cue;
+                    PartChecks.Must(cue.Width>0&&Math.Abs(cue.Width-normal.Width*percent*.01)<.001,"live cue diameter");
+                    PartChecks.Must(Math.Abs(cue.Left+cue.Right-normal.Left-normal.Right)<.001,"size keeps cue on fill");
+                }
+            }finally{Preferences.Data.CueBallPercent=saved;}
+        }
+        Console.WriteLine("PASS thin fill edge, adjustable synchronized ball, grounded trail, outlined lyrics, sustained slide, soft landing, timed liquid fill, RTL, wraps, breaks, seeks and glow setting");
+    }
+    static void CheckFillStyles(){
+        var prefs=Preferences.Data;
+        string previousStyle=prefs.LyricEffect;
+        bool hidden=prefs.HideCueBall,slide=prefs.SlideOnHeldNotes;
+        try{
+            var song=Arrangement.Create(new Project{Duration=12,Lines=new List<Line>{
+                new Line(0,4,"Glow through the night"),new Line(4,8,"לילה בהיר")}});
+            var stage=new LyricStage();
+            foreach(string style in FillStyles)foreach(bool off in new[]{true,false}){
+                prefs.LyricEffect=style;prefs.HideCueBall=off;prefs.SlideOnHeldNotes=false;
+                stage.Reset(song,3);stage.Paint(3.2);
+                var size=new Size(980,670);stage.Measure(size);stage.Arrange(new Rect(size));stage.UpdateLayout();
+                PartChecks.Must(!stage.slideOnHeldNotes&&stage.showBall!=off&&stage.effects==(style!="Simple"),"independent slide, cue and effect");
+                var layer=stage.active.Tops;
+                if(style=="Simple")PartChecks.Must(off?layer==null:layer.Outline==null,"skip plain effects");
+                else PartChecks.Must(layer.Outline.IsFrozen&&stage.mineDone.IsFrozen,"static outline and history");
+                if(style=="Starlight")PartChecks.Must(layer.Gems.Any(g=>g.X>0),"stars anchored to letters");
+                stage.Paint(3.45);stage.UpdateLayout();
+                PartChecks.Must(layer==stage.active.Tops,"steady row uses one overlay");
+                stage.Paint(5);stage.UpdateLayout();
+                PartChecks.Must(layer==stage.finished.Tops,"overlay reused after scrolling");
+            }
+        }finally{prefs.LyricEffect=previousStyle;prefs.HideCueBall=hidden;prefs.SlideOnHeldNotes=slide;}
+        Console.WriteLine("PASS all lyric effects, cached outlines and independent cue ball");
+    }
+    static void CheckBackgrounds(){
+        var size=new Size(460,310);
+        var layer=new MusicBackdrop();
+        var music=new RecordSpectrum();
+        var sky=new LinearGradientBrush();
+        var colors=new[]{Colors.MidnightBlue,Colors.Black,Colors.Indigo};
+        Func<double,int[]> draw=seconds=>{
+            layer.Update(seconds,music,sky);
+            layer.Measure(size);layer.Arrange(new Rect(size));layer.UpdateLayout();
+            var bmp=new RenderTargetBitmap(460,310,96,96,PixelFormats.Pbgra32);
+            bmp.Render(layer);
+            var data=new int[460*310];bmp.CopyPixels(data,460*4,0);return data;
+        };
+        PartChecks.Must(MusicBackdrop.Parse("Off")==0&&MusicBackdrop.Parse(null)==0&&
+            MusicBackdrop.Parse("Silk Waves|Starfield|Silk Waves|unknown")==3,"load mixed and legacy backgrounds");
+        foreach(string style in MusicBackdrop.Styles.Concat(new[]{"Silk Waves|Starfield","Northern Lights|Fireflies|Echo Rings",
+                string.Join("|",MusicBackdrop.Styles.Skip(1)),"Off"})){
+            sky.GradientStops.Clear();
+            for(int i=0;i<3;i++)sky.GradientStops.Add(new GradientStop(colors[i],.5*i));
+            layer.Configure(style,Colors.Aquamarine,Colors.Orange,false,sky);
+            layer.CenterOn(94,55);
+            music.Clear();
+            if(style=="Off"){
+                PartChecks.Must(layer.Visibility==Visibility.Collapsed,"hide background only");continue;
+            }
+            int[] quiet=draw(1);
+            music.Intensity=music.Impact=music.Onset=music.Air=1;
+            int[] hit=draw(1.05);
+            PartChecks.Must(!quiet.SequenceEqual(hit)&&sky.GradientStops[0].Color!=colors[0],"music changes "+style);
+            PartChecks.Must(hit.SequenceEqual(draw(1.05)),"freeze "+style+" on pause");
+            music.Clear();draw(5);
+            PartChecks.Must(quiet.SequenceEqual(draw(1)),"seek resets "+style);
+        }
+        Console.WriteLine("PASS background response, pause, seek and Off");
+    }
     internal static void CheckScroll(){
-        CheckCarousel();
+        CheckBackgrounds();
+        CheckDuetLyrics();CheckInstrumental();CheckCarousel();CheckCueLight();CheckFillStyles();
         var stage=new LyricStage();
         var song=Arrangement.Create(new Project{Duration=8,Lines=new List<Line>{
             new Line(0,2,"Start"),new Line(2,4,"Here"),new Line(4,6,"מחר"),new Line(6,8,"End")}});
-        song.Assign(1,2,PartRole.Backing);stage.Reset(song);stage.Paint(2.1);
+        song.Assign(1,2,PartRole.Backing);stage.Reset(song,3);stage.Paint(2.1);
         var offset=stage.active.Transform.Matrix.OffsetY;
         PartChecks.Must(stage.progress>0&&stage.progress<.01,"gentle initial acceleration");
         stage.Paint(2.64);
@@ -570,19 +990,32 @@ namespace VoiceRoom {
             frame=next;
         }
         stage.Paint(2.3);
-        PartChecks.Must(stage.active.Transform.Matrix.OffsetY<offset&&stage.finished.Words[0].Foreground==stage.RoleInk(PartRole.Me),"upward transition");
+        PartChecks.Must(stage.active.Transform.Matrix.OffsetY<offset&&stage.finished.Words[0].Foreground==stage.Settled(PartRole.Me),"upward transition");
         stage.Paint(3);
-        PartChecks.Must(stage.coming.First==2&&stage.sweep.StartPoint.X==0&&Math.Abs(stage.sung.Offset-.491)<.001,"word sweep and preview");
+        PartChecks.Must(stage.coming.First==2&&stage.sweep.StartPoint.X==0&&Math.Abs((stage.glint.Offset+stage.core.Offset)*.5-.5)<.001,"word sweep and preview");
         stage.Paint(5.5);
-        PartChecks.Must(stage.sweep.StartPoint.X==1&&Math.Abs(stage.sung.Offset-.741)<.001,"RTL sweep");
+        PartChecks.Must(stage.sweep.StartPoint.X==1&&Math.Abs((stage.glint.Offset+stage.core.Offset)*.5-.75)<.001,"RTL sweep");
         stage.Paint(2.1);
         PartChecks.Must(Math.Abs(stage.active.Transform.Matrix.OffsetY-offset)<.0001,"seek reset");
         stage.Paint(8);
-        PartChecks.Must(stage.coming==null&&stage.runs.Last().Foreground==stage.RoleInk(song.Words.Last().Role),"outro");
+        PartChecks.Must(stage.coming==null&&stage.runs.Last().Foreground==stage.Lit(song.Words.Last().Role),"outro");
         Console.WriteLine("PASS timed color, RTL, scroll, completed words, seek and outro");
     }
  }
  internal sealed partial class LiveLyricsPane {
+    internal void CheckEditorColors(StudioColors.Look look){
+        foreach(string name in new[]{"Me","Backing"}){
+            string ink=name=="Me"?"Accent":"Second";
+            PartChecks.Must(((SolidColorBrush)B(name).Foreground).Color==look.Colors[ink]&&
+                ((SolidColorBrush)B(name).Background).Color==look.Colors[ink+"Wash"],"singer button "+name+" "+look.Item.Name);
+        }
+        for(int i=0;i<chips.Count;i++){
+            var brush=(SolidColorBrush)((TextBlock)chips[i].Child).Foreground;
+            string ink=Arrangement.RoleFor(A.Words[i].Role)==PartRole.Me?"Accent":"Second";
+            PartChecks.Must(brush.Color==look.Colors[ink],"word "+i+" "+look.Item.Name);
+        }
+        LyricStage.CheckSingerColors(look);
+    }
     internal void Shot(string path){
         var target=(FrameworkElement)Win.Content;target.UpdateLayout();
         var image=new RenderTargetBitmap((int)target.ActualWidth,(int)target.ActualHeight,96,96,PixelFormats.Pbgra32);
@@ -622,7 +1055,7 @@ namespace VoiceRoom {
             if(!a.IsVisible||!b.IsVisible||p.X-a.ActualWidth<11||Math.Abs(p.Y)>.5)
                 throw new Exception("transport spacing "+row[k]);
         }
-        if(B("Expand").TranslatePoint(new Point(),B("Style")).X-B("Style").ActualWidth<11)
+        if(B("Expand").TranslatePoint(new Point(),B("StageLarger")).X-B("StageLarger").ActualWidth<11)
             throw new Exception("stage button spacing");
     }
     async Task CreditChecks(){
@@ -774,7 +1207,10 @@ namespace VoiceRoom {
         if(A.Words[1].Role!=PartRole.Me)throw new Exception("manual assignment");
         Pick("Mode").SelectedIndex=1;
         if(NewPlan().Main[1]!=1||NewPlan().Harmony[1]!=1||Request(null,true).Mode!=1)
-            throw new Exception("full vocals recording mode");
+            throw new Exception("original mix recording mode");
+        Pick("Mode").SelectedIndex=2;
+        if((string)Pick("Mode").SelectedItem!="A cappella"||!NewPlan().VocalsOnly||Request(null,true).Mode!=2)
+            throw new Exception("a cappella recording mode");
         Custom();ClickEditor("Recognize");
         for(int i=0;i<200&&recognizing!=null;i++)await Task.Delay(70);
         if(recognizing!=null||!A.Words[1].Manual||A.Words[1].Role!=PartRole.Me||!A.Words[1].BreakBefore)throw new Exception("recognition lost manual assignments");
@@ -794,6 +1230,34 @@ namespace VoiceRoom {
  }
  internal sealed partial class KaraokePane {
     internal void Offline(){onlineLyrics=false;}
+    internal async Task WaveImportTest(){
+        auto.IsChecked=false;onlineLyrics=detectDuets=false;CompletedSound=null;
+        destination=Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory,"wave-"+Guid.NewGuid().ToString("N"))).FullName;
+        PartBook.Storage=PartBook.Portable=Path.Combine(destination,"Arrangements");
+        var generator=new Singlight.Studio{Work=destination};
+        var source=generator.W("Local artist - Test song.WAV");
+        generator.FF("-f lavfi -i sine=frequency=440:duration=10:sample_rate=48000 -ac 2 -c:a pcm_s24le -metadata artist=Example -metadata title=Sunrise "+Singlight.Studio.Q(source));
+        string signature=Singlight.Studio.Hash(source);
+        string saved=null;LiveOpen=f=>saved=f;
+        Open(source);Choice("Quality").SelectedIndex=0;
+        if(path!=source||!Btn("Preview").IsEnabled||Label("Source").Text!="WAV"||download!=null||
+            Get<CheckBox>("DeleteMP3").IsVisible||!Btn("Go").IsEnabled)throw new Exception("WAV selection");
+        if(Audio.Decode(source,true,false,0,2).Length!=2*2*Audio.Rate)throw new Exception("WAV preview");
+        lrc=generator.W("test.lrc");
+        File.WriteAllText(lrc,"[00:00.25]Morning light\n[00:03.00]Here we go\n[00:06.00]Another day");
+        Start();
+        for(int i=0;i<900&&Busy;i++)await Task.Delay(100);
+        if(!File.Exists(saved))throw new Exception("WAV conversion failed or timed out");
+        var p=Singlight.Project.Open(saved);
+        if(p.Hash!=signature||Singlight.Studio.Hash(source)!=signature||Math.Abs(p.Duration-10)>.001||
+            p.Title!="Sunrise"||p.Artist!="Example"||!p.LiveAudio||p.HasVideos||p.Lines.Count!=3)
+            throw new Exception("WAV source, metadata or timing");
+        foreach(string track in new[]{"Original.singlight.mp3","Instrumental.mp3","ACappella.mp3"})
+            if(!Singlight.BrowserRules.ValidMP3(p.PathFor(track)))throw new Exception("Invalid "+track);
+        var mix=PartAudio.Load(p,PartBook.Read(p,saved),0,CancellationToken.None);
+        if(mix.Frames!=10*Audio.Rate)throw new Exception("WAV live duration");
+        Console.WriteLine("PASS 24-bit stereo WAV, preview, untouched source, live-only separation, metadata and reopened tracks");
+    }
     internal async Task LiveImportTest(){
         auto.IsChecked=false;
         string scratch=Path.Combine(Environment.CurrentDirectory,"qa",Guid.NewGuid().ToString("N"));Directory.CreateDirectory(scratch);
@@ -806,9 +1270,8 @@ namespace VoiceRoom {
         var bitmap=new RenderTargetBitmap((int)shot.ActualWidth,(int)shot.ActualHeight,96,96,PixelFormats.Pbgra32);
         bitmap.Render(shot);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
         using(var f=File.Create("qa-maker.png"))png.Save(f);
-        if(VideoMask!=0||!CreatingLive||Get<Grid>("VideoSettings").IsEnabled||View.FindName("Sync")!=null||View.FindName("ReadySound")!=null)throw new Exception("output defaults");
+        if(View.FindName("VideoVersions")!=null||View.FindName("CreateLive")!=null||Get<Grid>("VideoSettings").Visibility!=Visibility.Collapsed||View.FindName("Sync")!=null||View.FindName("ReadySound")!=null)throw new Exception("output defaults");
         if(owner.FindName("ReadySound")==null)throw new Exception("missing ready preference");
-        Get<CheckBox>("CreateLive").IsChecked=true;
         CompletedSound=null;string file=null;
         LiveOpen=f=>file=f;
         Open(Path.GetFullPath("test-parts.mp3"));lrc=Path.Combine(scratch,"input.lrc");
@@ -823,45 +1286,25 @@ namespace VoiceRoom {
         var mix=PartAudio.Load(p,book,0,CancellationToken.None);
         if(mix.Frames<440000)throw new Exception("audio files");
         Console.WriteLine("PASS live-only conversion, 3 MP3s, no video, both singer labels retained");
-        // Re-export the test song in a new folder. The live-only copy must
-        // remain playable and the video selection must be independent of stems.
-        string oldFile=file;file=null;
-        for(int k=1;k<videoMasks.Length;k++){
-            Choice("VideoVersions").SelectedIndex=k;
-            if(VideoMask!=videoMasks[k]||!Choice("Theme").IsEnabled||!Choice("Resolution").IsEnabled||!Btn("PreviewColors").IsEnabled)throw new Exception("video selector");
-        }
-        Choice("VideoVersions").SelectedIndex=0;
-        var live=Get<CheckBox>("CreateLive");
-        live.IsChecked=false;OutputChanged();
-        if(Btn("Go").IsEnabled||Choice("Resolution").IsEnabled||Choice("Theme").IsEnabled||Btn("PreviewColors").IsEnabled||Yes("CreateLive"))throw new Exception("invalid empty output");
-        live.IsChecked=true;Choice("VideoVersions").SelectedIndex=2;
-        Choice("Resolution").SelectedIndex=1;Start();
-        for(int i=0;i<1200&&Busy;i++)await Task.Delay(100);
-        if(Busy||file==null||file==oldFile)throw new Exception("combined live/video output: "+Label("Status").Text);
-        var both=Project.Open(file);
-        if(both.Versions!=2||!both.LiveAudio||!both.HasVideos||!both.KeepVocals||Directory.GetFiles(both.Folder,"*.mp4").Length!=1||Directory.GetFiles(both.Folder,"*.mp3").Length!=3)throw new Exception("wrong combined output");
-        if(PartAudio.Load(both,PartBook.Read(both,file),0,CancellationToken.None).Original==null||Directory.GetFiles(p.Folder,"*.mp4").Length!=0)throw new Exception("live source changed");
-        Console.WriteLine("PASS dropdown, disabled settings, live lyrics + one full vocal MP4, source intact");
-        var firstHash=Singlight.Studio.Hash(both.PathFor("Karaoke.mp4"));
-        file=null;live.IsChecked=false;Choice("VideoVersions").SelectedIndex=1;
-        Start();
-        for(int i=0;i<1200&&Busy;i++)await Task.Delay(100);
-        if(Busy||file!=null||Song==null||Song.LiveAudio||!Song.VideoOnly||Song.Versions!=1||!Song.HasVideos||Directory.GetFiles(Song.Folder,"*.mp4").Length!=1)throw new Exception("video only: "+Label("Status").Text);
-        if(Singlight.Studio.Hash(both.PathFor("Karaoke.mp4"))!=firstHash)throw new Exception("prior video changed");
-        Console.WriteLine("PASS video only, no Live lyrics activation, previous video verified");
+        string movie=Path.Combine(scratch,"Live-"+Guid.NewGuid().ToString("N")+".mp4");
+        await LiveLyricsPane.ExportLive(p,book.Active.Copy(),mix,3,100,movie,false,CancellationToken.None,v=>{});
+        if(!File.Exists(movie)||Audio.Decode(movie,true).Length/2<mix.Frames-1600||Directory.GetFiles(p.Folder,"*.mp4").Length!=0)
+            throw new Exception("Live video output or project isolation");
+        Console.WriteLine("PASS full-length Live lyrics video with backing audio, original project intact");
 
     }
  }
  internal partial class Studio {
     internal static void TestRecovery(string root,string[] files){
         var list=Existing(new string[0],true,root);
-        foreach(var file in files.Take(12)){
+        foreach(var file in files){
             if(!list.Any(x=>SongKey.SameFile(x.FileName,file)))throw new Exception("Missing recent project "+Path.GetFileName(Path.GetDirectoryName(file)));
             var song=Project.Open(file,true);
             if(!File.Exists(song.PathFor("Karaoke.mp4"))&&!PlayAsLyrics(song))throw new Exception("Unavailable live recording");
         }
         Console.WriteLine("PASS recovered "+list.Count+" recent projects from disk");
     }
+    internal async Task TestWaveImport(){await maker.WaveImportTest();}
     internal async Task TestLiveImport(){await maker.LiveImportTest();}
     internal async Task TestParts(string[] files){
         maker.Offline();LyricStage.CheckScroll();LyricStage.CheckRecordPosition();
@@ -874,6 +1317,7 @@ namespace VoiceRoom {
             Pick("AppColors").SelectedItem=look.Item;
             await Task.Delay(25);
             if(((SolidColorBrush)d.View.Background).Color!=look.Colors["Canvas"])throw new Exception("theme "+look.Item.Name);
+            d.CheckEditorColors(look);
             if(look.Item.Name=="Studio")d.Shot("qa-dark.png");
         }
         Pick("AppColors").SelectedIndex=8;await Task.Delay(90);
@@ -904,16 +1348,19 @@ namespace VoiceRoom {
         if(d.IsPlaying||!NeedsSave)throw new Exception("Live take pause");
         pages.SelectedIndex=1;await SettleRecord();
         pages.SelectedIndex=2;await Task.Delay(95);d.ClickEditor("RecordHere");await SettleRecord();
-        if(Recording||source!=unsavedTake||!NeedsSave||takingInEditor)throw new Exception("unsaved confirmation");
+        if(!Recording||!takingInEditor||!AvailableTakes().Any(t=>t.Raw==unsavedTake))throw new Exception("session retention during retake");
+        d.ClickEditor("RecordHere");await SettleRecord();
+        if(Recording||takingInEditor||!Have||source==unsavedTake||!AvailableTakes().Any(t=>t.Raw==unsavedTake))
+            throw new Exception("missing earlier take");
         ClearPriorTake();Track();
-        Console.WriteLine("PASS simulated capture from Live lyrics, full screen stop, review and unsaved take guard");
+        Console.WriteLine("PASS simulated capture, full screen stop, review and automatic session takes");
 #endif
         pages.SelectedIndex=1;
         await SettleRecord();
         if(recordDisplay==null||back==null||back.Length<10000||!Btn("Record").IsEnabled||Pick("BackingMode").Items.Count!=4)throw new Exception("transfer to recording");
         if(Btn("Track").IsVisible||Win.FindName("ReplaceSinger")!=null||Win.FindName("Trim")!=null||Slide("Shift").IsVisible)throw new Exception("record clutter");
-        if(!Btn("RecordSize").IsVisible)throw new Exception("missing lyric size");
-        Btn("RecordSize").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!Btn("RecordSmaller").IsVisible||!Btn("RecordLarger").IsVisible)throw new Exception("missing lyric size");
+        SetRecordSize(100,false);
         Btn("RecordLarger").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(Preferences.Load().RecordLyricPercent!=110||recordDisplay.DisplayPercent!=110)throw new Exception("record zoom");
         if(guide==null||Math.Abs(guide.Length-50*recordParts.Song.Duration)>2)throw new Exception("video count-in in live timing");

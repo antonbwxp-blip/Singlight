@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -17,6 +17,7 @@ namespace Singlight {
   public double A,B;
   public string Text;
   public int Singer=1;
+  public bool EstimatedMarks;
   public double[] Marks; // Word onsets, normalized within the line.
   public string Check,Detected;
   public Line() {}
@@ -139,20 +140,56 @@ namespace Singlight {
   public static void Commit(string src,string f){SafeFiles.Commit(src,f);}
   public static void Write(string f,string text){SafeFiles.Write(f,text);}
   public static string Hash(string f){using(var sha=System.Security.Cryptography.SHA256.Create())using(var s=File.OpenRead(f))return BitConverter.ToString(sha.ComputeHash(s)).Replace("-","");}
+  // Accept only a complete, increasing sequence of enhanced LRC word tags.
+  // A final tag without text is the release of the last note.
+  static double[] WordTags(string raw,double start,int offset){
+   var tags=Regex.Matches(raw,@"<(\d+:\d{1,2}[.,]\d+)>");
+   if(tags.Count==0)return null;
+   var times=new List<double>();
+   if(raw.Substring(0,tags[0].Index).Trim().Length>0)times.Add(start);
+   foreach(Match tag in tags){
+    double t;
+    try{t=Parse(tag.Groups[1].Value)-offset/1000.0;}catch(FormatException){return null;}catch(OverflowException){return null;}
+    if(times.Count==0&&Math.Abs(t-start)<.025)t=start;
+    if(times.Count>0&&t<=times.Last())return null;
+    times.Add(t);
+   }
+   return times[0]==start?times.ToArray():null;
+  }
   public static List<Line> Import(string path,double duration){
    return ImportText(File.ReadAllText(path),duration);
   }
   internal static List<Line> ImportText(string content,double duration){
    var result=new List<Line>();int offset=0;
+   var tags=new Dictionary<Line,double[]>();
    var off=Regex.Match(content,@"(?i)\[offset:([+-]?\d+)\]");if(off.Success)int.TryParse(off.Groups[1].Value,out offset);
    foreach(string row in content.Split('\n')){
     var matches=Regex.Matches(row,@"\[(\d+:\d{1,2}(?:[.,]\d+)?)\]");
     if(matches.Count==0)continue;
-    var end=matches[matches.Count-1];string txt=Regex.Replace(row.Substring(end.Index+end.Length),@"<\d+:\d+[.]\d+>","").Trim();
-    foreach(Match m in matches){double t=Math.Max(0,Parse(m.Groups[1].Value)-offset/1000.0);if(t<duration)result.Add(new Line(t,0,txt));}
+    var end=matches[matches.Count-1];string raw=row.Substring(end.Index+end.Length);
+    string txt=Regex.Replace(raw,@"<\d+:\d{1,2}[.,]\d+>","").Trim();
+    foreach(Match m in matches){
+     double t=Math.Max(0,Parse(m.Groups[1].Value)-offset/1000.0);
+     if(t>=duration)continue;
+     var line=new Line(t,0,txt);result.Add(line);
+     if(matches.Count==1&&raw.Contains("<")){
+      var times=WordTags(raw,t,offset);
+      if(times!=null)tags[line]=times;
+     }
+    }
    }
    var a=result.OrderBy(x=>x.A).GroupBy(x=>Math.Round(x.A,2)).Select(g=>g.OrderByDescending(x=>x.Text.Length).First()).ToList();
-   for(int i=0;i<a.Count;i++)a[i].B=Math.Min(i+1<a.Count?a[i+1].A:duration,a[i].A+Math.Max(5,Math.Min(11,a[i].Text.Length*.19)));
+   for(int i=0;i<a.Count;i++){
+    var line=a[i];double stop=i+1<a.Count?a[i+1].A:duration;
+    line.B=Math.Min(stop,line.A+Math.Max(5,Math.Min(11,line.Text.Length*.19)));
+    double[] marks;
+    if(!tags.TryGetValue(line,out marks))continue;
+    int n=Regex.Matches(line.Text,@"\S+").Count;
+    if(n<1||(marks.Length!=n&&marks.Length!=n+1)||marks.Last()>stop+.001)continue;
+    double finish=marks.Length==n+1?Math.Min(stop,marks[n]):Math.Min(stop,Math.Max(line.B,marks[n-1]+.5));
+    if(finish<=marks[n-1]||finish-line.A<.05)continue;
+    line.B=finish;line.Marks=marks.Take(n).Select(t=>(t-line.A)/(finish-line.A)).ToArray();
+   }
    a.RemoveAll(x=>x.Text.Length==0||x.B-x.A<.05);
    if(a.Count==0)throw new Exception("No timed lines found. Choose a UTF-8 LRC file with entries like [00:07.40]First line.");
    return a;
@@ -223,9 +260,9 @@ namespace Singlight {
    string bed=source.ForListening(source.KeepVocals?"Backing.singlight.mp3":"Instrumental.mp3");
    string vocals=source.PathFor("ACappella.mp3");
    bool needVoice=CreateLive||ACappella,needFull=CreateLive||!InstrumentalOnly,needBed=CreateLive||!KeepVocals;
-   if(needFull&&!File.Exists(original))throw new IOException("This older project is missing the original mix. Choose the original MP3 to create these outputs.");
+   if(needFull&&!File.Exists(original))throw new IOException("This older project is missing the original mix. Choose the original MP3 or WAV to create these outputs.");
    if(needVoice&&!File.Exists(vocals)||needBed&&!File.Exists(bed)){
-    if(!File.Exists(original)||!File.Exists(source.PathFor("Lyrics.lrc")))throw new IOException("Choose the original MP3 to generate the missing vocal or instrumental track.");
+    if(!File.Exists(original)||!File.Exists(source.PathFor("Lyrics.lrc")))throw new IOException("Choose the original MP3 or WAV to generate the missing vocal or instrumental track.");
     bool duets=Duets;Duets=false;
     try{Separate(original,destination,hq,lang,source.PathFor("Lyrics.lrc"),theme,height,ultra);}
     finally{Duets=duets;}
@@ -252,14 +289,25 @@ namespace Singlight {
    foreach(string asset in new[]{"Cover.png","Wave.dat"})if(File.Exists(source.ForListening(asset)))SafeFiles.Copy(source.ForListening(asset),copy.PathFor(asset),Cancel);
    copy.Save();Song=copy;
   }
+  internal static string InputFormat(string file){
+   switch((Path.GetExtension(file)??"").ToLowerInvariant()){
+    case ".mp3":return "mp3";
+    case ".wav":return "wav";
+    default:return null;
+   }
+  }
   public void Separate(string file,string output,bool hq,string lang,string lrc,string theme,int height,bool ultra=false){
-   if(!File.Exists(file)||!String.Equals(Path.GetExtension(file),".mp3",StringComparison.OrdinalIgnoreCase))throw new Exception("Select an MP3 recording first.");
+   string format=InputFormat(file);
+   if(!File.Exists(file)||format==null)throw new Exception("Select an MP3 or WAV recording first.");
    Work=Temp();
    try{
-    Report(1,"Reading the selected MP3");
-    SafeFiles.Copy(file,W("input.mp3"),Cancel);
-    string sig=Hash(W("input.mp3"));
-    string meta=Run("ffmpeg.exe","-nostdin -y -hide_banner -protocol_whitelist file,pipe -f mp3 -i input.mp3 -map 0:a:0 -vn -ar 44100 -ac 2 -f s16le mix.pcm");
+    Report(1,"Reading the selected "+format.ToUpperInvariant());
+    string source="input."+format;
+    SafeFiles.Copy(file,W(source),Cancel);
+    string sig=Hash(W(source));
+    // Only the allowlisted format and a fixed local filename reach the decoder.
+    string input="-protocol_whitelist file,pipe -f "+format+" -i "+source;
+    string meta=Run("ffmpeg.exe","-nostdin -y -hide_banner "+input+" -map 0:a:0 -vn -ar 44100 -ac 2 -f s16le mix.pcm");
     double duration=new FileInfo(W("mix.pcm")).Length/176400.0;
     if(duration<1||duration>7200)throw new Exception("Please select a song between 1 second and 2 hours.");
     var title=Regex.Match(meta,@"(?im)^\s*title\s*:\s*(.+)$").Groups[1].Value.Trim();
@@ -270,9 +318,9 @@ namespace Singlight {
     for(int n=2;Directory.Exists(folder)||File.Exists(folder);n++)folder=stem+" ("+n+")";
     Directory.CreateDirectory(folder);
     Song=new Project{OutputsSelected=true,NoVideo=SkipVideo,LiveAudio=CreateLive,VideoOnly=!CreateLive,DetectedKey=DetectedKey,OriginalKey=OriginalKey,NamedVideo=true,ACappella=ACappella,VocalsOnly=VocalsOnly,Dual=!KeepVocals&&!InstrumentalOnly,KeepVocals=KeepVocals,ExplicitVocalName=KeepVocals,UltraRemoval=ultra,EnhancedRemoval=hq,VocalMode=KeepVocals?2:hq?1:0,Original=file,Hash=sig,Title=title,Artist=artist,AudioStem=SongName.Stem(artist,title),Duration=duration,Folder=folder,Theme=theme,Height=height};
-    try{FF("-protocol_whitelist file,pipe -f mp3 -i input.mp3 -map 0:v:0 -an -frames:v 1 -vf scale=640:640:force_original_aspect_ratio=increase,crop=640:640 cover.png");if(File.Exists(W("cover.png")))File.Copy(W("cover.png"),Song.PathFor("Cover.png"));}catch(Exception){Cancel.ThrowIfCancellationRequested();}
+    try{FF(input+" -map 0:v:0 -an -frames:v 1 -vf scale=640:640:force_original_aspect_ratio=increase,crop=640:640 cover.png");if(File.Exists(W("cover.png")))File.Copy(W("cover.png"),Song.PathFor("Cover.png"));}catch(Exception){Cancel.ThrowIfCancellationRequested();}
     if(lrc!=null){
-     if(Path.GetDirectoryName(lrc)==Path.Combine(Home,"timings") && Path.GetFileNameWithoutExtension(lrc)!=sig)throw new Exception("This recording changed. Choose the MP3 again before using its saved lyrics.");
+     if(Path.GetDirectoryName(lrc)==Path.Combine(Home,"timings") && Path.GetFileNameWithoutExtension(lrc)!=sig)throw new Exception("This recording changed. Choose the recording again before using its saved lyrics.");
      Song.Lines=Import(lrc,duration);
      if(new FileInfo(lrc).Length<200000)VoiceRoom.SingerCredits.Capture(artist,title,File.ReadAllText(lrc));
     }
@@ -288,6 +336,13 @@ namespace Singlight {
     catch(Exception){Cancel.ThrowIfCancellationRequested();Run("Separate.exe",options,show);}
     if(new FileInfo(W("back.pcm")).Length!=new FileInfo(W("mix.pcm")).Length)throw new Exception("The audio length changed during separation.");
     }
+    // Separation and timing use PCM decoded directly from the source. Only
+    // the portable project needs a compatible MP3 copy of the original mix.
+    bool storeOriginal=Song.Dual||(InstrumentalOnly&&!KeepVocals&&(KeepInputCopy||CreateLive));
+    if(format=="wav"&&(KeepVocals||storeOriginal)){
+     Report(57,"Preparing the original mix for playback");
+     FF(input+" -map 0:a:0 -vn -map_metadata 0 -ar 44100 -ac 2 -codec:a libmp3lame -b:a 320k -id3v2_version 3 input.mp3");
+    }
     if(analyze)FF(Raw+"back.pcm -codec:a libmp3lame -b:a 320k instrumental.mp3");
     Report(57,KeepVocals?"Keeping the original mix with vocals":"Saving the backing MP3");
     SafeFiles.Copy(W(KeepVocals?"input.mp3":"instrumental.mp3"),Song.PathFor("Instrumental.mp3"),Cancel);
@@ -301,7 +356,7 @@ namespace Singlight {
     if(KeepVocals&&analyze){
      SafeFiles.Copy(W("instrumental.mp3"),Song.PathFor("Backing.singlight.mp3"),Cancel);Song.StoredBacking=true;
     }
-    if(Song.Dual||(InstrumentalOnly&&!KeepVocals&&(KeepInputCopy||CreateLive))){
+    if(storeOriginal){
      SafeFiles.Copy(W("input.mp3"),Song.PathFor("Original.singlight.mp3"),Cancel);
      Song.Original=Song.PathFor("Original.singlight.mp3");
      Song.StoredOriginal=!Song.Dual;
@@ -344,7 +399,11 @@ namespace Singlight {
      foreach(var l in Song.Lines)if(Lyrics.Sparse(l))l.Check="Review";
      Song.Report="Some lines are uncertain. "+Song.Report;
     }
-    AutoSync.Align(Song);
+    if(lrc==null||!Song.Lines.Any(line=>line.Marks!=null))AutoSync.Align(Song);
+    if(lrc!=null&&analyze){
+     Report(78,"Matching words to the isolated vocals");
+     VocalClock.Import(Song,W("speech.raw"),Cancel);
+    }
     if(Duets&&Song.Lines.Count>1){
      Report(78,"Comparing vocal ranges and tone");
      Song.Report+=SafeFiles.Retry("Comparing singers",W("speech.raw"),()=>Duet.Label(Song.Lines,W("speech.raw"),Cancel),Cancel)?"Two voice groups suggested. Review A and B. ":"";

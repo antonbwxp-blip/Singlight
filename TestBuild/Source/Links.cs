@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Windows.Forms;
 using System.Drawing;
@@ -12,6 +12,7 @@ namespace Singlight {
  internal sealed class TrackLink {
     internal string Source,Site,Home,Destination;
     public string LyricsText;
+    internal byte[] Artwork;
     public string Launch{get{return Home;}}
     internal static TrackLink Backup(TrackLink current){
         if(current==null)return null;

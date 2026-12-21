@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -34,10 +34,11 @@ namespace VoiceRoom {
         Action resize=()=>{
             if(area.ActualHeight<1)return;
             sizing=true;
-            height.Maximum=Math.Max(136,Math.Min(320,area.ActualHeight-181));
+            double available=area.ActualHeight-area.RowDefinitions[1].ActualHeight;
+            height.Maximum=Math.Max(136,Math.Min(320,available-181));
             height.Value=Preferences.Data.TimelineHeight;
             sizing=false;
-            Label("EqSummary").MaxHeight=area.ActualHeight-height.Value<245?21:60;
+            Label("EqSummary").MaxHeight=available-height.Value<245?21:60;
             if(Get<Border>("AudioInsights").Visibility==Visibility.Visible)
                 Get<Border>("TimelineCard").Height=height.Value;
         };
@@ -47,6 +48,7 @@ namespace VoiceRoom {
             if(ready){persist.Stop();persist.Start();}
         };
         area.SizeChanged+=delegate{resize();};
+        Get<DockPanel>("RecordTransport").SizeChanged+=delegate{resize();};
         Get<Canvas>("EqPlot").SizeChanged+=delegate{DrawEq();};
         Get<CheckBox>("MatchLevel").Click+=delegate{if(play!=null&&!Recording)play.Volume=ListeningVolume();};
         Get<Border>("AudioInsights").IsVisibleChanged+=delegate{

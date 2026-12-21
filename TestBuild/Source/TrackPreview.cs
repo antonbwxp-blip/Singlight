@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -48,6 +48,8 @@ namespace VoiceRoom {
     }
     void RefreshTrackPreview(bool idle){
         bool visible=HasTrack&&stage==null;
+        // The video player supplies its own linked volume control.
+        Get<DockPanel>("RecordTransport").Visibility=stage==null||!stage.Visible?Visibility.Visible:Visibility.Collapsed;
         var bar=Get<DockPanel>("AudioPreviewBar");
         bar.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
         bar.IsEnabled=idle;

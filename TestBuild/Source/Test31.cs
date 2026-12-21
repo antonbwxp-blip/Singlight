@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Threading;
 namespace VoiceRoom {
@@ -123,17 +123,25 @@ namespace VoiceRoom {
         var mixed=reference.Render(plan);
         Check(mixed[20024]==reference.Music[20024],"normal Me must be instrumental");
         var request=new PartRequest{Score=a.Copy(),Audio=reference,Mode=1};
-        foreach(int m in new[]{1,2,3,4,0}){
-            var chosen=request.WithMode(PartRequest.EditorModes[m]);
+        for(int m=0;m<PartRequest.LiveModes.Length;m++){
+            var chosen=request.WithMode(m);
             Check(chosen.Render(0).SequenceEqual(reference.Render(new PartPlan(a,m,true,reference))),
                 "recorded backing differs from live playback for "+PartRequest.LiveModes[chosen.Mode]);
         }
         reference.Original=(float[])mixed.Clone();
         reference.Original[20024]+=.2f;
-        Check(request.Render(0).SequenceEqual(reference.Original),"full vocals must use original audio on Me");
+        Check(request.Render(0).SequenceEqual(reference.Original),"original mix must use original audio on Me");
         Check(request.WithMode(0).Render(0)[20024]==reference.Music[20024],"switch back to arrangement");
+        var voices=request.WithMode(2).Render(0);
+        Check(voices.SequenceEqual(reference.Lead.Zip(reference.Backing,(x,y)=>x+y)),"voices only, no music");
+        var chunk=new float[4608];
+        reference.Mix(10000,chunk,2048,new PartPlan(a,2,true,reference));
+        Check(chunk.Take(4096).SequenceEqual(voices.Skip(20000).Take(4096))&&chunk.Skip(4096).All(x=>x==0),"a cappella seek and partial buffer");
+        Check(request.WithMode(3).Render(0).SequenceEqual(reference.Music),"instrumental");
+        Check(request.WithMode(4).Render(0)[20024]==reference.Music[20024]+reference.Backing[20024],"second singer");
+        Check(request.WithMode(5).Render(0)[20024]==reference.Music[20024]+reference.Lead[20024],"lead only");
         reference.Original=null;
-        Console.WriteLine("PASS all five Live mixes, Full vocals on Me and switching back to My arrangement");
+        Console.WriteLine("PASS all six Live mixes, Original mix, A cappella and switching back to My arrangement");
         a.Words[0].Group=3;
         var together=reference.Render(new PartPlan(a,0,true,reference));
         Check(together[20024]!=mixed[20024]&&Math.Abs(together[20024]+together[20025]-2*mixed[20024])<.000001,"joint voice, no centered lead");
@@ -143,6 +151,13 @@ namespace VoiceRoom {
         var current=new KeptVocal{File="song",Raw=first};var other=new KeptVocal{File="song",Raw=second};
         var pass=TakeComp.Combine(current,new[]{other},a,notes);
         Check(pass.Replaced==1&&pass.Checked==2&&pass.Samples[20024]==second[20024]&&first[20024]==0&&pass.Samples.Skip(r).SequenceEqual(first.Skip(r)),"best phrases");
+        var parked=new KeptVocal{File="song",Raw=(float[])second.Clone()};
+        try{
+            Check(parked.Park()&&parked.Raw==null,"session parking");
+            var replay=TakeComp.Combine(current,new[]{parked},a,notes);
+            Check(replay.Samples.SequenceEqual(pass.Samples)&&parked.Raw==null,"parked phrase comparison");
+            Check(parked.Load().SequenceEqual(second),"lossless take restore");
+        }finally{parked.Dispose();}
         other.Key=1;
         Check(TakeComp.Combine(current,new[]{other},a,notes).Samples.SequenceEqual(first),"cross-key isolation");
         other.Key=0;other.File="wrong";

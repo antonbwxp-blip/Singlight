@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -17,7 +17,21 @@ namespace Singlight {
         return Regex.Split(artist??"", @"(?i)\s*(?:,\s+|;|/|\s+&\s+|\s+(?:feat\.?|ft\.?|featuring|x)\s+)")[0].Trim();
     }
     internal static string BaseTitle(string title){
-        return Regex.Replace(title??"", @"(?i)\s*[\[(](?:(?:feat\.?|ft\.?|featuring)\s+[^\])]+|official (?:audio|(?:music )?video|lyric(?:s)? video|visuali[sz]er)|lyrics?|lyric video|visuali[sz]er|hd|4k|spotisaver(?:\.net)?)[\])]\s*$","").Trim();
+        // Strip only complete, trailing presentation tags. Keep edition names
+        // (live, acoustic, remix, etc.) to avoid matching a different recording.
+        string value=(title??"").Trim();
+        const string tag=@"(?i)\s*[\[(]\s*(?:(?:feat\.?|ft\.?|featuring)\s+[^\])]+|(?:official\s+)?(?:(?:hd|4k|uhd|1080p)\s+)?(?:(?:(?:music|lyrics?)\s+)?video|audio|visuali[sz]er|lyrics?)(?:\s+(?:hd|4k|uhd|1080p))?|hd|4k|uhd|1080p|spotisaver(?:\.net)?)\s*[\])]$";
+        for(int i=0;i<6;i++){
+            string next=Regex.Replace(value,tag,"").Trim();
+            if(next.Length==0||next==value)break;
+            value=next;
+        }
+        return value;
+    }
+    static string CatalogTitle(string artist,string title){
+        string clean=BaseTitle(title);
+        var prefix=Regex.Match(clean,@"^(.{1,120}?)\s+[-–—]\s+(.+)$");
+        return prefix.Success&&Key(artist)!=""&&Same(prefix.Groups[1].Value,artist)?prefix.Groups[2].Value.Trim():clean;
     }
     static bool SharedArtist(string a,string b){
         if(String.IsNullOrWhiteSpace(a)||String.IsNullOrWhiteSpace(b))return false;
@@ -31,11 +45,11 @@ namespace Singlight {
     }
     static IEnumerable<Record> Candidates(Project p,IEnumerable<Record> records){
         if(records==null||Key(p.Title)=="")return Enumerable.Empty<Record>();
-        string lead=Lead(p.Artist),title=BaseTitle(p.Title);
+        string lead=Lead(p.Artist),title=CatalogTitle(p.Artist,p.Title);
         return records.Where(r=>r!=null&&!r.instrumental&&r.duration.HasValue&&r.duration.Value>0
             &&(!String.IsNullOrWhiteSpace(r.plainLyrics)||!String.IsNullOrWhiteSpace(r.syncedLyrics))
             &&(Strict(p,r)||(Math.Abs(p.Duration-r.duration.Value)<=(String.IsNullOrWhiteSpace(r.syncedLyrics)?2.1:5)
-                &&Same(title,BaseTitle(r.trackName))&&Key(title)!=""&&
+                &&Same(title,CatalogTitle(r.artistName,r.trackName))&&Key(title)!=""&&
                 (SharedArtist(p.Artist,r.artistName)||(Key(p.Artist)==""&&Key(title).Length>=4&&Math.Abs(p.Duration-r.duration.Value)<=2.1)))))
             .OrderByDescending(r=>!String.IsNullOrWhiteSpace(r.syncedLyrics))
             .ThenByDescending(r=>Strict(p,r)).ThenBy(r=>Math.Abs(p.Duration-r.duration.Value));
@@ -46,9 +60,9 @@ namespace Singlight {
     internal static IEnumerable<string> Queries(Project p){
         const string url="https://lrclib.net/api/search?";
         var used=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var lead=Lead(p.Artist);var title=BaseTitle(p.Title);
+        var lead=Lead(p.Artist);var title=CatalogTitle(p.Artist,p.Title);
         if(Key(p.Artist)==""){yield return url+"track_name="+Uri.EscapeDataString(title);yield break;}
-        var forms=new[]{new[]{p.Artist,p.Title},new[]{lead,title},new[]{Fold(lead),Fold(title)}}
+        var forms=new[]{new[]{p.Artist,title},new[]{lead,title},new[]{Fold(lead),Fold(title)},new[]{p.Artist,p.Title}}
             .Concat(ArtistAliases(p.Artist).Select(a=>new[]{a,title})).Concat(new[]{new[]{Fold(p.Artist),Fold(p.Title)}});
         foreach(var pair in forms){
             if(String.IsNullOrWhiteSpace(pair[0])||String.IsNullOrWhiteSpace(pair[1]))continue;
@@ -145,7 +159,7 @@ namespace Singlight {
                         best.Reference=ReferenceText(text,p.Duration);
                         if(complete)status=report.Replace("LRCLIB #"+r.id,"LRCLIB #"+r.id+" | "+draft.Lines.Count+" timed lines");
                     }
-
+                    
                 }catch(Exception){cancel.ThrowIfCancellationRequested();}
             }
             if(score>=6.75||score>=3.80&&score<5)break;

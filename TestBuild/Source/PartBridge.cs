@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Linq;
@@ -16,10 +16,8 @@ namespace VoiceRoom {
     internal static readonly string[] Modes={"My arrangement","With vocals","A cappella","Instrumental"};
     // File and video imports keep their original four choices. Live tracks
     // can also render the two individual voices heard in the lyric editor.
-    internal static readonly string[] LiveModes={Modes[0],"Full vocals",Modes[2],Modes[3],"Second singer only","Lead only"};
-    // PartPlan orders instrumental before the individual voices. The recorder
-    // reserves index 2 for a cappella, which isn't in the editor.
-    internal static readonly int[] EditorModes={0,1,3,4,5};
+    // One ordering for the Live lyrics menu, playback plan and Record tab.
+    internal static readonly string[] LiveModes={Modes[0],"Original mix",Modes[2],Modes[3],"Second singer only","Lead only"};
     internal PartRequest WithMode(int mode){
         if(mode<0||mode>=LiveModes.Length)throw new ArgumentOutOfRangeException("mode");
         var other=(PartRequest)MemberwiseClone();other.Mode=mode;return other;
@@ -34,7 +32,7 @@ namespace VoiceRoom {
             if(Plan==null)Plan=new PartPlan(Score,0,Audio.Shared,Audio);
             mixed=Audio.Render(Plan);
         }else if(Mode==4||Mode==5){
-            mixed=Audio.Render(new PartPlan(Score,Array.IndexOf(EditorModes,Mode),Audio.Shared,Audio));
+            mixed=Audio.Render(new PartPlan(Score,Mode,Audio.Shared,Audio));
         }else mixed=Audio.Reference(Mode);
         if(key==0)return mixed;
         return Shift(mixed,key);
@@ -83,6 +81,7 @@ namespace VoiceRoom {
             livePane.TakeForSong=()=>Have&&result!=null&&result.Mix!=null&&recordParts!=null&&
                 SongKey.SameFile(recordParts.File,livePane.CurrentFile)?result:null;
             livePane.TakeCue=()=>takeStart/(double)Audio.Rate;
+            livePane.PrepareReview=PrepareLiveReview;
             Get<ContentControl>("LivePane").Content=livePane.View;
         }
         var p=fromRecord?songProject:maker.Song;
@@ -94,11 +93,39 @@ namespace VoiceRoom {
         if(livePane.CurrentFile==null)foreach(var entry in Existing(paths.ToArray(),true,Preferences.Data.Destination))paths.Add(entry.FileName);
         livePane.Enter(paths,file,maker.OnlineParts);
     }
+    bool CanUseVideoRecording(){
+        if(!Have||!HasTrack||Locked||ToolsOpen||stage!=null||recordParts==null||songProject==null)return false;
+        return SongKey.SameFile(recordParts.File,songProject.PathFor("Song.singlight"))&&
+            (dirty||result!=null&&result.Mix!=null);
+    }
+    async Task<Result> VideoRecording(){
+        if(!CanUseVideoRecording())return null;
+        if(dirty){
+            try{await Render();}
+            finally{busy=false;Refresh();}
+        }
+        return !dirty&&CanUseVideoRecording()?result:null;
+    }
+    bool remixingLive;
+    async Task<bool> PrepareLiveReview(int mode,int revision){
+        if(!OnLive||Locked||ToolsOpen||livePane.TakeForSong()==null)return false;
+        if(recordParts.Mode==mode&&(mode!=0||recordParts.Revision==revision))return true;
+        var request=livePane.Request(null,true);
+        if(request==null)return false;
+        // Use the same backing and mastering path as Record, keeping the
+        // original microphone samples, trim, key and song start offset.
+        remixingLive=true;
+        try{
+            await LoadTrack(backingPath,request.Song,false,sessionKey,false,request);
+            if(recordParts!=request||!OnLive||!Have||Locked)return false;
+            if(dirty)await UpdateBackingMix();
+            return recordParts==request&&OnLive&&!dirty&&livePane.TakeForSong()!=null;
+        }finally{remixingLive=false;Refresh();}
+    }
     async void SendParts(PartRequest request){
         try{
             if(request==null||Locked||ToolsOpen)return;
             bool same=HasTrack&&songProject!=null&&SongKey.SameFile(request.File,songProject.PathFor("Song.singlight"));
-            if(!same&&!MayReplace())return;
             sendingParts=true;
             try{pages.SelectedIndex=1;}finally{sendingParts=false;}
             await LoadTrack(request.Song.PathFor("Instrumental.mp3"),request.Song,!same,same?sessionKey:0,false,request);
@@ -123,22 +150,18 @@ namespace VoiceRoom {
     void InitRecordSize(){
         Btn("RecordSmaller").Click+=delegate{SetRecordSize(Preferences.Data.RecordLyricPercent-10,true);};
         Btn("RecordLarger").Click+=delegate{SetRecordSize(Preferences.Data.RecordLyricPercent+10,true);};
-        Btn("RecordSize").Click+=delegate{SetRecordSize(100,true);};
         SetRecordSize(Preferences.Data.RecordLyricPercent,false);
     }
     void SetRecordSize(int size,bool save){
-        size=Math.Max(50,Math.Min(180,size));
+        size=LyricStage.SizeButtons(Btn("RecordSmaller"),Btn("RecordLarger"),size);
         Preferences.Data.RecordLyricPercent=size;
-        Btn("RecordSize").Content=size+"%";
-        Btn("RecordSmaller").IsEnabled=size>50;
-        Btn("RecordLarger").IsEnabled=size<180;
         if(recordDisplay!=null)recordDisplay.SetScale(size);
         if(save&&!Preferences.Save())Say("Could not save the recording lyric size. It will last for this session.");
     }
     void UseParts(PartRequest r,int key){
         recordParts=r;recordDisplay=new LyricStage();
         recordDisplay.Artwork(r.Song);
-        recordDisplay.SetScale(Preferences.Data.RecordLyricPercent);recordDisplay.Reset(r.Score);recordDisplay.Paint(0);
+        recordDisplay.SetScale(Preferences.Data.RecordLyricPercent);recordDisplay.Reset(r.Score,r.Mode);recordDisplay.Paint(0);
         var dock=Get<ContentControl>("VideoDock");dock.Content=recordDisplay;dock.Visibility=Visibility.Visible;
         Get<Border>("AudioInsights").Visibility=Visibility.Collapsed;
         var card=Get<Border>("TimelineCard");card.Height=124;card.Margin=new Thickness(0,6,0,0);

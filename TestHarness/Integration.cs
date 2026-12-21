@@ -35,7 +35,7 @@ namespace VoiceRoom {
             !Object.Equals(go.Content,"Retry lyrics"))throw new Exception("No review before retry");
         var watch=(Button)maker.View.FindName("Watch");
         if(!watch.IsEnabled||!Object.Equals(watch.Content,"Review draft")||
-            !((TextBlock)maker.View.FindName("LyricTitle")).Text.Contains("No video created"))throw new Exception("Missing draft recovery");
+            ((TextBlock)maker.View.FindName("LyricTitle")).Text!="Lyrics unconfirmed.")throw new Exception("Missing draft recovery");
         using(var review=new Singlight.Editor(pending,true)){
             var grid=review.Controls.OfType<System.Windows.Forms.DataGridView>().Single();
             if(grid.Rows.Count!=1||!Object.Equals(grid.Rows[0].Cells[4].Value,"Review"))throw new Exception("Draft rows unavailable");
@@ -161,14 +161,13 @@ namespace VoiceRoom {
         Console.WriteLine("PASS actual Record tab saves for original, master, and mix");
         await Render();busy=false;Refresh();mix=result.Mix;
         await SendToRecorder(other,true);
-        OpenSession(other.PathFor("Song.singlight"));
-        if(source!=sample||result.Mix!=mix||songProject!=p||!NeedsSave||Locked)throw new Exception("Unsaved take interrupted");
-        permitDiscard=true;
+        if(source!=sample||result.Mix!=mix||songProject!=p||!NeedsSave||Locked)throw new Exception("Background creation interrupted the current take");
         OpenSession(other.PathFor("Song.singlight"));
         for(int j=0;j<600&&Locked;j++)await Task.Delay(50);
         if(Locked||Have||!HasTrack||!SongKey.SameFile(backingPath,other.PathFor("Karaoke.mp4"))||
             !SongKey.SameFile(Preferences.Data.RecentVideos[0],other.PathFor("Song.singlight")))throw new Exception("Recent project switch");
-        Console.WriteLine("PASS Replace singer mix, protect unsaved recording, switch recent project");
+        if(!keeps.Any(t=>t.Raw==sample))throw new Exception("Prior take lost on manual project switch");
+        Console.WriteLine("PASS preserve take across project switches and protect active work during automatic handoff");
         Win.Close();
     }
  }
@@ -756,7 +755,7 @@ namespace VoiceRoom {
         var option=Get<CheckBox>("DeleteMP3");
         if(download!=null||option.Visibility!=Visibility.Collapsed||option.IsChecked==true)throw new Exception("User MP3 marked for deletion");
         var local=Path.Combine(folder,"My own copy.mp3");File.Copy(source,local);
-        if(ImportedDownload.ForSelection(local)!=null)throw new Exception("User copy marked for deletion");
+        if(ImportedDownload.Find(local,null)!=null)throw new Exception("User copy marked for deletion");
         await keyScan;
         Finish(source,true);
         await keyScan;
@@ -767,7 +766,10 @@ namespace VoiceRoom {
         if(download!=null||Yes("DeleteMP3")||!File.Exists(source))throw new Exception("User file inherited download");
         await keyScan;
         Open(source);
-        if(download==null||!Yes("DeleteMP3")||!File.Exists(local))throw new Exception("Lost verified download after manual reopen");
+        if(download!=null||Yes("DeleteMP3")||!File.Exists(local)||!File.Exists(source)||ImportedDownload.Restore(renderedSong)!=null)throw new Exception("Manual selection did not revoke cleanup");
+        await keyScan;
+        Finish(source,true);
+        ImportedDownload.Remember(renderedSong,download);
         await keyScan;
         Open(renderedSong.PathFor("Song.singlight"));
         await keyScan;
@@ -778,7 +780,7 @@ namespace VoiceRoom {
         State();
         if(!message.Contains("removed")||File.Exists(source)||!File.Exists(path)||path!=ImportedDownload.Original(Song)||
            Song.Original!=path||playingPath!=null||address.Text.Length!=0||download!=null||option.Visibility!=Visibility.Collapsed||
-           !CanSend||ImportedDownload.Restore(Song)!=null||PendingInput.Read().Length!=0||!File.Exists(local))
+           CanSend||!Btn("Go").IsEnabled||ImportedDownload.Restore(Song)!=null||PendingInput.Read().Length!=0||!File.Exists(local))
             throw new Exception("Input cleanup or project handoff failed: "+message);
         Console.WriteLine("PASS MP3 import, restart recovery, preview release, verified cleanup and Record handoff");
     }
@@ -798,9 +800,9 @@ namespace VoiceRoom {
         var ticket=ImportedDownload.Capture(f,root);
         if(ticket==null||songs.Any(p=>!ticket.VerifiedDuplicate(p)))throw new Exception("Wrong audio duplicate check");
         foreach(var song in songs){
-            if(ImportedDownload.ForSelection(song.PathFor("Instrumental.mp3"))!=null||
-               ImportedDownload.ForSelection(ImportedDownload.Original(song))!=null||
-               (song.StoredBacking&&ImportedDownload.ForSelection(song.PathFor("Backing.singlight.mp3"))!=null))
+            if(ImportedDownload.Find(song.PathFor("Instrumental.mp3"),null)!=null||
+               ImportedDownload.Find(ImportedDownload.Original(song),null)!=null||
+               (song.StoredBacking&&ImportedDownload.Find(song.PathFor("Backing.singlight.mp3"),null)!=null))
                 throw new Exception("An existing project's audio became eligible for cleanup");
         }
         var held=Project.Open(songs[0].PathFor("Song.singlight"));
@@ -839,7 +841,7 @@ namespace VoiceRoom {
         for(int mode=1;mode<=2;mode++){
             string selected=Path.Combine(root,"selected-"+mode+".mp3");
             File.Copy(sample,selected);
-            if(ImportedDownload.ForSelection(selected)!=null||!File.Exists(selected))throw new Exception("Manual source marked for removal");
+            if(ImportedDownload.Find(selected,null)!=null||!File.Exists(selected))throw new Exception("Manual source marked for removal");
             var imported=ImportedDownload.Capture(selected,root);
             if(imported==null||!imported.DeleteDuplicate(songs[mode],CancellationToken.None)||File.Exists(selected))
                 throw new Exception("Downloaded MP3 cleanup failed in export mode "+mode);

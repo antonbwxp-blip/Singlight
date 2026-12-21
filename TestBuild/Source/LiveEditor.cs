@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -133,7 +133,7 @@ namespace VoiceRoom {
         if(Recording)return;
         try{
             var request=livePane.Request(null,true);
-            if(request==null||!MayReplace())return;
+            if(request==null)return;
             bool same=songProject!=null&&SongKey.SameFile(request.File,songProject.PathFor("Song.singlight"));
             takingInEditor=true;
             livePane.TakeState(true,false,"Preparing the selected mix. The microphone is still off.");
@@ -150,7 +150,7 @@ namespace VoiceRoom {
     void FinishEditorTake(bool review){
         takingInEditor=false;
         livePane.TakeState(false,false,review?(result!=null&&result.Mix!=null?
-            "Preview take to hear your mix. Open Record to adjust or save it.":"Open Record to review the original take."):
+            composite!=null?"Preview take includes the best phrases. Open Record to undo or save.":"Preview take to hear your mix. Save in Record before closing.":"Open Record to review the original take."):
             "Recording did not start or was too short. Check the selected microphone in Record.");
         Refresh();
     }
