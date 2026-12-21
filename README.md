@@ -2,9 +2,9 @@
 
 Create editable karaoke, rehearse a duet and record your part on Windows. Singlight Studio is free and open source.
 
-[Website](https://antonbwxp-blip.github.io/Singlight/) · [Latest Windows download and release notes](https://github.com/antonbwxp-blip/Singlight/releases/latest) · [User guide](studio-guide.txt)
+[Website](https://antonbwxp-blip.github.io/Singlight/) · [Latest Windows download and release notes](https://github.com/antonbwxp-blip/Singlight/releases/latest) · [Illustrated tutorial](https://antonbwxp-blip.github.io/Singlight/tutorial.html) · [Plain text guide](studio-guide.txt)
 
-![Singlight Studio on Windows showing Live lyrics](studio3-live.jpg)
+![Singlight Studio on Windows showing Live lyrics](studio348-live.webp)
 
 ## Tutorials
 
@@ -19,21 +19,21 @@ Create editable karaoke, rehearse a duet and record your part on Windows. Singli
 ## Features
 
 - Create karaoke, Live lyrics and Record in one app.
-- Search by song or artist in Create karaoke, or open an MP3. Choose Standard, Enhanced or Ultra vocal separation.
+- Search by song or artist in Create karaoke, or open an MP3 or WAV. Choose Standard, Enhanced or Ultra vocal separation.
 - Assign words to Me or Second singer. Use Swap singers for a whole duet or Shift-click to switch just the selected words. Shared tracks may include more than one voice.
-- Preview a recording in Live lyrics. In Record, use Keep take and Best takes to combine phrases from performances in the same key.
+- Preview a recording in Live lyrics. In Record, compare automatically combined takes in the same project and key. Export recordings before closing.
 - Click a word to rehearse from there or double-click to correct the text. Press Enter on the first word of a new paragraph.
-- Create Live lyrics without rendering, or export a video with instrumental audio, original vocals or vocals alone.
-- Customize the studio theme and preview video colors.
+- Create live lyrics first. In Record, choose Create video for an MP4 using your recorded mix, original mix, instrumental, isolated vocals or arrangement.
+- Customize the studio theme and combine stage backgrounds and lyric effects.
 - Smart AI calibration, AI Vocal Director suggestions, automatic mic level and three-tone microphone delay calibration.
 - Choose your singing key in Record and follow the lyrics in the embedded or detachable video player.
 - Local lyric transcription, optional multi-source lyric matching, copied-text repair, LRC import, sync adjustment and suggested duet colors.
 - 720p and 1080p karaoke video rendering with editable project files.
 - Record with a karaoke video or backing audio, or record a solo take.
-- AI Voice Fixer, Vocal Blend, Dry/Wet controls, custom presets, vocal and instrumental levels and adjustable automatic trim.
+- Vocal repair, Vocal Blend, Dry/Wet controls, custom presets, vocal and instrumental levels and adjustable automatic trim.
 - Manual export of original, mastered or mixed takes, with playback volume controls and optional song identification.
 
-![Singlight Studio Record tab with waveform, trimming and vocal effects](studio3-mix.jpg)
+![Singlight Studio Record tab with duet countdowns and vocal effects](studio348-record.webp)
 
 **Before you use the trash icon**, review the folder path. Confirming deletion permanently removes the entire dedicated project folder, including files you added.
 
