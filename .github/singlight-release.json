@@ -1,7 +1,7 @@
 {
-  "version": "3.0.19",
-  "run": "50668437109",
-  "sha": "f4b2f7fae81302bdcf77ade31c4cd5b44b44ab27",
-  "digest": "sha256:65a3ca5ff3b844223b810b9d78b93780d9295418d29f252c017468622df4a157",
-  "notes": "Get up to eight seconds of notice before you sing. Solo countdowns appear below the record. In duets, each singer has a countdown and the active singer’s label stays lit between lines. Singlight also checks for ONNX Runtime at startup and saves settings more quickly when the preferences file is busy."
+  "version": "3.1.11",
+  "run": "50727972517",
+  "sha": "c93b0554815766b490863b7b699603c1253fde52",
+  "digest": "sha256:da8b6df0902d5c3f8e606ae2b7e9f588110c877eccaebc95a8d2df12e8f72b79",
+  "notes": "Search for a song or artist in Create karaoke, or open an MP3 and try Ultra to reduce leftover vocals. In Live lyrics, swap duet parts and preview your recording without leaving the song. Got a better verse on your first take? Best takes can bring it into the new recording. The Record tab also gives the save button its own space on smaller screens."
 }

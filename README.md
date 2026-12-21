@@ -19,7 +19,9 @@ Create editable karaoke, rehearse a duet and record your part on Windows. Singli
 ## Features
 
 - Create karaoke, Live lyrics and Record in one app.
-- Select words and assign Me or Backing. Edits save automatically. Shared vocal tracks may include more than one singer.
+- Search by song or artist in Create karaoke, or open an MP3. Choose Standard, Enhanced or Ultra vocal separation.
+- Assign words to Me or Second singer. Use Swap singers for a whole duet or Shift-click to switch just the selected words. Shared tracks may include more than one voice.
+- Preview a recording in Live lyrics. In Record, use Keep take and Best takes to combine phrases from performances in the same key.
 - Click a word to rehearse from there or double-click to correct the text. Press Enter on the first word of a new paragraph.
 - Create Live lyrics without rendering, or export a video with instrumental audio, original vocals or vocals alone.
 - Customize the studio theme and preview video colors.
@@ -39,7 +41,7 @@ Create editable karaoke, rehearse a duet and record your part on Windows. Singli
 
 Extract the complete Windows ZIP into a writable folder. Run SinglightStudio.exe. Keep its engine folder and DLLs alongside it. Windows 11 x64 with .NET Framework 4.8 and the Visual C++ x64 runtime is recommended. WebView2 is required for the optional link browser. Audio models are bundled; local processing needs no internet connection after extraction.
 
-The app uses an optional online lyrics check. Other optional internet features include link import and song identification. Use material you have permission to process and share.
+Song and artist searches send your query to YouTube. Optional online features also include lyrics checks, link import and song identification. Use material you have permission to process and share.
 
 The Windows package retains its TEST labels. Its self-signed certificate is not trusted by default, so Windows may show an unknown publisher warning. No certificate installation is required. Check the release details for the matching archive checksum.
 
