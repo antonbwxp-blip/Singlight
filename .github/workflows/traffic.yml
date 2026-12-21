@@ -1,0 +1,42 @@
+name: Singlight traffic totals
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/traffic.yml', '.github/traffic.mjs', 'traffic.mjs']
+  schedule:
+    - cron: '17 1,7,13,19 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency: singlight-traffic
+jobs:
+  snapshot:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/traffic.mjs
+            /.github/traffic.test.mjs
+            /index.html
+            /traffic.mjs
+            /audience.json
+      - name: Check traffic categories with simulated requests
+        run: node .github/traffic.test.mjs
+      - name: Read aggregate counts
+        run: node .github/traffic.mjs
+      - name: Publish changed totals only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- audience.json; then exit 0; fi
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/audience.json" \
+            -f message="Refresh Singlight traffic totals" \
+            -f branch=main -f sha="$(git rev-parse HEAD:audience.json)" \
+            -f content="$(base64 -w0 audience.json)" --silent
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent

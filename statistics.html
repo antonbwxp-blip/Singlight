@@ -14,11 +14,48 @@
 #growth :is(td,th){padding:8px 0;border-bottom:1px solid var(--stroke)}
 #growth :is(td,th):first-child{text-align:left}
 #growth p{margin:6px 0 12px;font-size:.9rem}
+#traffic{margin:24px 0;padding:clamp(16px,4vw,32px)}
+#traffic h2{font-size:1.65rem;margin:0}
+#traffic p{font-size:.92rem;margin-top:8px}
+#traffic .controls{display:flex;align-items:center;flex-wrap:wrap;gap:12px;justify-content:space-between}
+#traffic :is(select,input,button){font:inherit;font-size:.92rem;border:1px solid #50526b;padding:10px 12px;border-radius:8px;background:#10111b;color:var(--ink);max-width:100%}
+#traffic :is(select,button){cursor:pointer}
+#traffic button{background:var(--mint);color:#10111b;font-weight:700}
+#traffic #summary{color:var(--mint);font-size:1.04rem;font-weight:600;margin:22px 0 10px}
+#traffic #freshness{font-size:.82rem}
+#traffic .generate{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 0}
+#traffic input{min-width:0;flex:1 1 240px}
+#traffic details{border:0;padding:16px 0 0;margin-top:20px;border-top:1px solid var(--stroke)}
+#traffic summary{color:var(--violet)}
+#traffic #copy-result{color:var(--mint);font-size:.85rem}
+#ranking{width:100%;border-spacing:0;text-align:right;font-size:.94rem;font-variant-numeric:tabular-nums;margin-bottom:16px}
+#ranking :is(td,th){padding:11px 5px;border-bottom:1px solid var(--stroke)}
+#ranking :is(td,th):first-child{text-align:left;width:54%;padding-left:0;overflow-wrap:anywhere}
+#ranking th{color:var(--muted);font-size:.85rem;font-weight:500;line-height:1.25}
+#ranking td:nth-child(3){color:var(--violet)}
+#ranking .bar{display:block;height:4px;margin-top:5px;border-radius:4px;background:var(--mint)}
+@media(max-width:480px){#ranking{font-size:.85rem}#ranking th{font-size:.76rem}#ranking :is(td,th):first-child{width:43%}}
 </style></head>
 <body><nav><a class="brand" href="./"><img src="studio.ico" alt="">Singlight Studio</a><a href="./">Back to home</a></nav>
-<main><h1>Site statistics</h1><p>Checking this page leaves both counters unchanged.</p>
+<main><h1>Site statistics</h1><p>Viewing this page leaves the counters unchanged.</p>
 <div class="grid" aria-live="polite"><article class="card"><h3>Site page views</h3><strong class="mint" id="view-count" data-readonly>Loading...</strong><p>Homepage and guide loads since December 17, 2026. Repeat visits and tests can count more than once.</p></article>
 <article class="card"><h3>Studio downloads</h3><strong class="violet" id="download-count">Loading...</strong><p>Windows ZIP downloads from GitHub Releases across all Studio versions. Source archives and legacy apps are excluded.</p></article></div>
+<section class="card" id="traffic" aria-labelledby="traffic-title">
+<div class="controls"><h2 id="traffic-title">Traffic and clicks</h2>
+<select id="breakdown" aria-label="Show traffic by" disabled><option value="country">Countries</option><option value="from">Traffic sources</option><option value="link">Links clicked</option></select></div>
+<p id="freshness"></p>
+<p id="summary" role="status">Loading traffic report…</p>
+<table id="ranking" hidden><thead><tr><th>Country</th><th>Entries</th><th>Windows ZIP clicks</th></tr></thead><tbody></tbody></table>
+<p id="explain"></p>
+<details id="share-links"><summary>Create a tagged link</summary>
+<p>Choose one label per post. For example, share Facebook 01 in one group and Facebook 02 in another. Keep a note of which is which. Each label appears in Traffic sources after its first recorded entry.</p>
+<div class="generate"><select id="tag" aria-label="Traffic label"></select><input type="text" readonly id="tag-url" aria-label="Tagged website address"><button id="copy-tag" type="button">Copy link</button></div>
+<span id="copy-result" role="status"></span></details>
+<details id="privacy"><summary>How traffic is counted</summary>
+<p>Totals cover the homepage, guides and About page. They count events, not unique visitors. Browsers can hide the referring site. Untagged links from different posts on the same site usually look alike.</p>
+<p><a href="https://country.is/" rel="noreferrer">Country.is</a> receives the connection IP to estimate a country. Singlight uses only the country code. <a href="https://v2.jasoncameron.dev/abacus/" rel="noreferrer">Abacus</a> receives separate counter requests for predefined countries, sources and links. Like other web services, these providers see the requesting IP. Singlight stores public totals without IP addresses, full referring URLs, cookies or visitor IDs.</p>
+<p>These breakdowns skip browsers that signal Do Not Track or Global Privacy Control. Existing page views and GitHub downloads have different coverage. Blockers and delays can cause gaps.</p></details>
+</section>
 <section class="card" id="growth"><h2>Growth over time</h2>
 <p id="period">Loading daily totals…</p>
 <div><span class="mint">● Page views</span>　<span class="violet">● Downloads</span></div>
@@ -27,4 +64,4 @@
 </section>
 <p>Counts are approximate. Browser restrictions, automated traffic and reporting delays can affect them.</p>
 <div class="actions"><a href="https://github.com/antonbwxp-blip/Singlight/releases">GitHub releases</a><a href="https://abacus.jasoncameron.dev/get/antonbwxp-blip.github.io/singlightviews">Raw page-view count</a></div></main>
-<script src="stats.js?v=3" defer></script></body></html>
+<script src="stats.js?v=3" defer></script><script type="module" src="audience.mjs"></script></body></html>

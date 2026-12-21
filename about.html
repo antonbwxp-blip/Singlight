@@ -15,6 +15,8 @@
 .story p{max-width:65ch;font-size:1.08rem}
 .story p+p{margin-top:1em}
 .story a{color:var(--mint)}
+.story .profile{display:inline-block;color:var(--muted);font-size:.88rem;margin-top:.65rem;text-decoration-color:var(--stroke)}
+.story .profile:is(:hover,:focus-visible){color:var(--mint);text-decoration-color:currentColor}
 .story h3{margin:1.3em 0 .35em}
 @media(max-width:820px){.hero,.story{grid-template-columns:1fr;gap:24px}nav{flex-wrap:wrap}.links{gap:10px 18px}.brand{font-size:1.1rem}.hero .shot{max-width:640px}}
 </style>
@@ -34,7 +36,7 @@
 <p>Singlight lets you keep both versions of a song in one project. Follow the singer through a difficult passage, switch to the backing track and record your own take. Play it back with the music to hear where your timing or phrasing changes.</p></div>
 </section>
 <section class="story">
-<div><div class="kicker">Creator and project lead</div><h2>Anton Rogachevski</h2></div>
+<div><div class="kicker">Creator and project lead</div><h2>Anton Rogachevski</h2><a class="profile" href="https://www.linkedin.com/in/anton-rogachevski-79a778129/" rel="me noreferrer" aria-label="Anton Rogachevski on LinkedIn">LinkedIn</a></div>
 <div><p>Anton leads product design, tests each release and decides what to improve next. His own recording sessions helped shape features like lyric previews and the option to restore quiet words after automatic trimming.</p>
 <p>Found a song that gives Singlight trouble? <a href="feedback.html">Send Anton feedback</a> with the artist, song title and what happened.</p>
 <h3>Development assistance</h3><p>Anton uses OpenAI’s ChatGPT to help write and test the Windows app and website, including the tools for audio processing and lyric timing.</p></div>
@@ -44,4 +46,4 @@
 <div><p>Singlight Studio is an independent project. It uses FFmpeg to process audio and video, Whisper to transcribe vocals and LRCLIB as one of its sources for lyrics. The Windows download includes source code, licenses and third-party notices.</p>
 <p><a href="https://github.com/antonbwxp-blip/Singlight">Explore the source code on GitHub</a></p></div>
 </section></main>
-<footer><span>Singlight Studio · Free and open source</span><a href="./">Back to home</a></footer></body></html>
+<footer><span>Singlight Studio · Free and open source</span><a href="./">Back to home</a><a href="statistics.html#privacy">Traffic and privacy</a></footer><script type="module" src="traffic.mjs"></script></body></html>
