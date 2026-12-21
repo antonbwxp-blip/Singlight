@@ -1,8 +1,14 @@
-Singlight Studio 3.1.11
+Singlight Studio 3.1.17
+
+On Record, Play, Return to start, Adjust trim and New take sit together in the center. Save stays on the right.
+
+While your video is being made, the record glows and the time remaining updates as Singlight measures progress. The estimate can change as vocal separation finishes and video rendering begins. Choose Preview glow to see the animation before starting.
+
+Live lyrics scrolls smoothly, with the next line rising into view. Matching lyric sources can supply paragraph breaks when you create a song or choose Check online lyrics. Select a word and press Enter to split a paragraph or Backspace to join it. Singlight remembers manual joins.
 
 Type a song or artist in Create karaoke, then select a result with the mouse or arrow keys and Enter. Search terms go to YouTube. Paste a Spotify or YouTube link to import directly. Use only music you have permission to download and use.
 
-After recording in Live lyrics, choose Preview take to hear your voice with the music. Use Play for the arrangement alone. Open Record to adjust or save your take.
+Live lyrics records with the mix selected in Who sings. Full vocals keeps the original singing throughout. My arrangement follows your singer assignments. After recording, choose Preview take to hear your voice with the music. Use Play for the arrangement alone. Open Record to adjust or save your take.
 
 On Record, use the slim arrow beside Vocal studio to hide or restore the panel. Hiding the panel leaves your filter settings unchanged.
 
