@@ -113,7 +113,7 @@ namespace VoiceRoom {
     // Reuse the original timeline and derive only the missing audio, in memory.
     internal static float[] ReferenceAudio(Project p,int mode,int key,int size,bool movie){
         int count=2*(int)Math.Round(p.Duration*Audio.Rate);
-        string music=p.PathFor(p.KeepVocals?"Backing.singlight.mp3":"Instrumental.mp3");
+        string music=p.ForListening(p.KeepVocals?"Backing.singlight.mp3":"Instrumental.mp3");
         string full=p.PathFor(p.KeepVocals?"Instrumental.mp3":"Original.singlight.mp3");
         string voice=p.PathFor("ACappella.mp3");
         float[] samples;

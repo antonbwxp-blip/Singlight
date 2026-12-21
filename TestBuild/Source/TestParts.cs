@@ -302,7 +302,7 @@ namespace VoiceRoom {
             }
         }
         Console.WriteLine("PASS "+meFrames+" instrumental and "+originalFrames+" original stereo frames");
-        
+
         var plan=new PartPlan(a,1);
         for(int k=0;k<source.Frames-1200;k+=58000){
             source.Mix(k,pcm,1200,plan);
@@ -344,10 +344,32 @@ namespace VoiceRoom {
     }
     [STAThread] public static int Main(string[] args){
         try{
+            if(CrashReports.Observe(args))return 0;
+            if(args.Length==1&&args[0]=="--qa-report"){
+                var probe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"CrashReports");
+                Must(Directory.Exists(probe)&&Directory.GetFiles(probe,"*.pending.exit").Length==1,"missing test data");
+                CrashReports.Begin(probe);
+                Must(CrashReports.Recovered&&Directory.GetFiles(probe,"*.txt").Select(File.ReadAllText)
+                    .Any(report=>report.Contains("0x00000025")&&report.Contains("AssignSecond")&&report.Contains("SaveDone")),"exit history");
+                CrashReports.Close();
+                Console.WriteLine("PASS exit code, action history and recovery on restart");
+                return 0;
+            }
+            if(args.Length==1&&args[0]=="--qa-observer"){
+                // Run from an isolated test directory only.
+                var probe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"CrashReports");
+                if(Directory.Exists(probe))throw new Exception("use an isolated empty directory");
+                CrashReports.Begin(probe);CrashReports.StartObserver();
+                CrashReports.UiTick();CrashReports.Mark(Activity.PlayingLyrics,64,172,417);
+                CrashReports.Note(CrashReports.Step.AssignSecond,5);
+                CrashReports.Note(CrashReports.Step.SaveDone,12);
+                Thread.Sleep(5500);
+                return 37;
+            }
             PartBook.Storage=Path.Combine(Environment.CurrentDirectory,"qa",Guid.NewGuid().ToString("N"));
             if(args.Length>1&&(args[1]=="interrupt"||args[1]=="diagnostic")){DiagnosticTest(args[1]=="interrupt");return 0;}
             files=search(args[0]);Text();
-            if(args.Length>1&&args[1]=="signals"){SignalChecks();return 0;}
+            if(args.Length>1&&args[1]=="signals"){SignalChecks();Studio31Checks.Run();return 0;}
             if(args.Length>1&&args[1]=="saved"){
                 PartBook.Storage=Path.GetFullPath("qa-replay");
                 Studio.TestRecovery(args[0],files);
@@ -522,10 +544,25 @@ namespace VoiceRoom {
     void CheckPanes(){
         var grid=UI<Grid>("Body");
         double total=grid.ColumnDefinitions.Sum(c=>c.ActualWidth);
-        if(Math.Abs(grid.ActualWidth-total)>2||UI<Grid>("Right").ActualWidth<366||UI<Border>("EditPanel").ActualWidth<495)
+        if(Math.Abs(grid.ActualWidth-total)>2||UI<Grid>("PreviewPane").ActualWidth<431||UI<Border>("EditPanel").ActualWidth<495)
             throw new Exception("overfull "+total+" vs "+grid.ActualWidth);
+        var preview=UI<Grid>("PreviewPane");var editor=UI<Border>("EditPanel");
+        if(editor.TranslatePoint(new Point(),preview).X<preview.ActualWidth+14||
+           Math.Abs(Pick("Songs").TranslatePoint(new Point(),editor).X)>1||
+           Math.Abs(Pick("Songs").ActualWidth-editor.ActualWidth)>1)throw new Exception("pane order or song picker alignment");
+        TestSpacing();
     }
     void TestSpacing(){
+        var pane=UI<Grid>("PreviewPane");
+        var buttons=UI<StackPanel>("Transport");
+        var offset=buttons.TranslatePoint(new Point(),pane);
+        var sliders=UI<Grid>("PlaybackSliders");
+        var pos=sliders.TranslatePoint(new Point(),pane);
+        if(offset.X<0||Math.Abs(2*offset.X+buttons.ActualWidth-pane.ActualWidth)>2||
+           offset.Y<UI<Grid>("Stage").ActualHeight||pos.Y<offset.Y+buttons.ActualHeight||
+           pos.X<0||pos.X+sliders.ActualWidth>pane.ActualWidth+1||Slide("Timeline").ActualWidth<120||
+           Slide("Volume").TranslatePoint(new Point(),pane).X+Slide("Volume").ActualWidth>pane.ActualWidth+1)
+            throw new Exception("preview transport layout "+pane.ActualWidth+" / "+buttons.ActualWidth+" / "+Slide("Timeline").ActualWidth);
         var row=new[]{"Start","Play","RecordHere","First"};
         for(int k=1;k<row.Length;k++){
             var a=B(row[k-1]);var b=B(row[k]);
@@ -562,14 +599,14 @@ namespace VoiceRoom {
         TestSpacing();
         if(new[]{"Import","Suggest","Find","Original","Together","Muted","Voices","Singer","Keep","Credits","WordActions","Selection","Mixer","Open","Versions","Duplicate","Preview","Loop","Mirror","Whole","Edit","AssignSinger"}.Any(id=>View.FindName(id)!=null))throw new Exception("redundant singer buttons");
         var grip=UI<GridSplitter>("EditorGrip");
-        var left=UI<Border>("EditPanel");
-        var original=left.ActualWidth;
+        var editor=UI<Border>("EditPanel");
+        var original=editor.ActualWidth;
         foreach(var routed in new[]{Keyboard.KeyDownEvent,Keyboard.KeyUpEvent})
-            grip.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(grip),0,Key.Left){RoutedEvent=routed});
+            grip.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(grip),0,Key.Right){RoutedEvent=routed});
         await Task.Delay(100);
-        if(left.ActualWidth>=original-4||Preferences.Load().LiveEditorPercent>=55)throw new Exception("handle "+original+" / "+left.ActualWidth);
-        if(Math.Abs(left.ActualWidth-Pick("Songs").ActualWidth)>1)throw new Exception("picker does not follow resize");
-        var savedWidth=left.ActualWidth;
+        if(editor.ActualWidth>=original-4||Preferences.Load().LiveEditorPercent>=55)throw new Exception("handle "+original+" / "+editor.ActualWidth);
+        if(Math.Abs(editor.ActualWidth-Pick("Songs").ActualWidth)>1)throw new Exception("picker does not follow resize");
+        var savedWidth=editor.ActualWidth;
         Select(1,3);ClickEditor("WordsUp");ClickEditor("WordsUp");
         if(L!=1||R!=3||((TextBlock)chips[2].Child).FontSize!=19||Preferences.Load().LiveWordSize!=19)throw new Exception("font change");
         ClickEditor("WordsDown");if(wordSize!=18)throw new Exception("smaller font");
@@ -577,12 +614,12 @@ namespace VoiceRoom {
         if(wordSize!=17)throw new Exception("reset size");
         Expand();await Task.Delay(120);
         TestSpacing();
-        if(grip.IsVisible||left.ActualWidth>0&&left.IsVisible||!B("RecordHere").IsVisible)throw new Exception("full screen recording");
+        if(grip.IsVisible||editor.ActualWidth>0&&editor.IsVisible||!B("RecordHere").IsVisible)throw new Exception("full screen recording");
         Expand();await Task.Delay(130);
-        if(Math.Abs(left.ActualWidth-savedWidth)>9)throw new Exception("full screen width "+left.ActualWidth+" was "+savedWidth);
+        if(Math.Abs(editor.ActualWidth-savedWidth)>9)throw new Exception("full screen width "+editor.ActualWidth+" was "+savedWidth);
         grip.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left){RoutedEvent=Control.MouseDoubleClickEvent});
         await Task.Delay(70);
-        if(Preferences.Load().LiveEditorPercent!=55||Math.Abs(left.ActualWidth-original)>3)throw new Exception("reset handle");
+        if(Preferences.Load().LiveEditorPercent!=55||Math.Abs(editor.ActualWidth-original)>3)throw new Exception("reset handle");
         Console.WriteLine("PASS resize, font changes, reset, saved layout and full screen");
     }
     internal void TestRecordingDisplayFault(){
@@ -595,7 +632,7 @@ namespace VoiceRoom {
     internal async Task Test(){
         Win.Width=1410;Win.Height=882;await Task.Delay(150);
         for(int i=0;i<300&&audio==null;i++)await Task.Delay(80);
-        if(View.FindName("Paragraph")!=null||View.FindName("CheckCredits")==null||((TextBlock)chips[0].Child).FontWeight!=FontWeights.Normal)throw new Exception("word toolbar");
+        if(View.FindName("Paragraph")!=null||View.FindName("CheckCredits")==null||((TextBlock)chips[0].Child).FontWeight!=FontWeights.Normal||((TextBlock)chips[0].Child).FontFamily.Source!=LyricStage.Face(A.Font).Source)throw new Exception("word toolbar");
         if(audio==null)throw new Exception("Player failed "+UI<TextBlock>("Status").Text);
         if(timer.IsEnabled)throw new Exception("idle playback timer");
         await TestControls();await CreditChecks();Select(0,0);Seek(A.Words[3].Start+.01,false);Shot("qa-live.png");
@@ -610,8 +647,14 @@ namespace VoiceRoom {
         if(L!=0||R!=endWord)throw new Exception("reverse drag");
         ClickEditor("Backing");
         if(dirty||UI<TextBlock>("Saved").Text!="Saved"||PartBook.Read(Project.Open(files[index]),files[index]).Active.Words.Take(endWord+1).Any(w=>!w.Manual||w.Role!=PartRole.Backing))throw new Exception("immediate autosave");
-        ClickEditor("Undo");
-        if(PartBook.Read(project,files[index]).Active.Words[0].Manual)throw new Exception("undo did not save");
+        using(var hold=new FileStream(book.FileName,FileMode.Open,FileAccess.Read,FileShare.Read)){
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            ClickEditor("Undo");
+            if(dirty||watch.ElapsedMilliseconds>=1500||!File.Exists(book.FileName+".next"))throw new Exception("blocked autosave");
+            if(PartBook.Read(project,files[index]).Active.Words[0].Manual)throw new Exception("pending undo did not reload");
+        }
+        book.Save();
+        if(File.Exists(book.FileName+".next")||PartBook.Read(project,files[index]).Active.Words[0].Manual)throw new Exception("undo did not save");
         Console.WriteLine("PASS six-line drag both ways, blank margins, immediate autosave and undo");
         Select(1,2);ClickEditor("Backing");History(undo,redo);History(redo,undo);
         if(A.Words[1].Role!=PartRole.Backing)throw new Exception("history");
@@ -795,13 +838,18 @@ namespace VoiceRoom {
         d.ClickEditor("Expand");await Task.Delay(80);
         d.TestRecordingDisplayFault();
         d.ClickEditor("RecordHere");await SettleRecord();
-        if(!Have||!OnRecord||!NeedsSave||takingInEditor||rec!=null||result==null||result.Mix==null||!Get<TabItem>("LiveTab").IsEnabled)throw new Exception("review take after stop");
+        if(!Have||!OnLive||!NeedsSave||takingInEditor||rec!=null||result==null||result.Mix==null||!Get<TabItem>("LiveTab").IsEnabled)throw new Exception("review take after stop");
         if(takeStart!=recordingStart||Math.Abs(VideoPosition(position)-takeStart/48000.0)>.001||Config().TakeStart!=recordingStart)
             throw new Exception("late take timeline "+takeStart+"/"+recordingStart+" cursor "+position+" length "+seconds+" video "+VideoPosition(position)+" mixFrom "+result.MixFrom);
         skip.IsChecked=false;skip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(RecordCue()!=0||Config().TakeStart!=takeStart)throw new Exception("intro toggle changed previous take");
         Console.WriteLine("PASS delayed start in Live lyrics, playback aligned and intro preference saved");
         var unsavedTake=source;
+        d.ClickEditor("PreviewTake");await Task.Delay(100);
+        if(!d.IsPlaying||!OnLive||source!=unsavedTake)throw new Exception("Live take preview");
+        d.ClickEditor("PreviewTake");
+        if(d.IsPlaying||!NeedsSave)throw new Exception("Live take pause");
+        pages.SelectedIndex=1;await SettleRecord();
         pages.SelectedIndex=2;await Task.Delay(95);d.ClickEditor("RecordHere");await SettleRecord();
         if(Recording||source!=unsavedTake||!NeedsSave||takingInEditor)throw new Exception("unsaved confirmation");
         ClearPriorTake();Track();

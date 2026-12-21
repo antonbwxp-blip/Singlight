@@ -68,6 +68,9 @@ namespace VoiceRoom {
     void ActivateParts(bool fromRecord){
         if(livePane==null){
             livePane=new LiveLyricsPane(Win,SendParts,ExpandParts,RecordFromEditor);
+            livePane.TakeForSong=()=>Have&&result!=null&&result.Mix!=null&&recordParts!=null&&
+                SongKey.SameFile(recordParts.File,livePane.CurrentFile)?result:null;
+            livePane.TakeCue=()=>takeStart/(double)Audio.Rate;
             Get<ContentControl>("LivePane").Content=livePane.View;
         }
         var p=fromRecord?songProject:maker.Song;

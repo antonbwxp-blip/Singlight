@@ -43,9 +43,9 @@ namespace VoiceRoom {
     Page Exact(Result r){
         return new Page(mix?r.Mix:r.Vocal,mix?2:r.VocalChannels,StartOf(r)-origin);
     }
-    public LiveFeed(float[] input,float[] backing,Result rendered,bool useMix,int start,bool original=false){
+    public LiveFeed(float[] input,float[] backing,Result rendered,bool useMix,int start,bool original=false,float[] drySource=null){
         raw=input;music=backing;mix=useMix;origin=original?0:StartOf(rendered);cursor=start;
-        current=complete=original?new Page(input,1,0):Exact(rendered);
+        current=complete=original?new Page(drySource??input,1,0):Exact(rendered);
         requested=new Request{Baseline=rendered,Full=complete};
     }
     public void Set(Settings settings){
@@ -88,7 +88,7 @@ namespace VoiceRoom {
         Settings cfg=settings.Copy();
         // This page is already aligned to the song. Do not apply the
         // microphone correction again inside the preview renderer.
-        cfg.Trim=false;cfg.Delay=cfg.MicDelay=cfg.TakeStart=0;cfg.GuideOffset+=micStart+shift;cfg.SongOrigin=first;
+        cfg.FixedTiming=cfg.FixedTiming||cfg.Delay!=0;cfg.Trim=false;cfg.Delay=cfg.MicDelay=cfg.TakeStart=0;cfg.GuideOffset+=micStart+shift;cfg.SongOrigin=first;
         var r=Master.Render(x,song,cfg,n=>{},basis,micStart-basis.From);
         int channels=mix?2:r.VocalChannels;
         var slice=new float[channels*33600];
@@ -172,11 +172,11 @@ namespace VoiceRoom {
         if(!Have||!dirty||Locked||result==null)return;
         if(rebuilding){settle.Start();return;}
         var cancel=new CancellationTokenSource();background=cancel;rebuilding=true;
-        var input=source;var prior=result;var track=back;var music=back;
+        var input=RenderInput;var prior=result;var track=back;var music=back;
         var config=Config();
         try{
             var next=await Task.Run(()=>Master.Render(input,music,config,n=>cancel.Token.ThrowIfCancellationRequested()));
-            if(cancel.IsCancellationRequested||source!=input||result!=prior||back!=track||Locked||ToolsOpen||!dirty)return;
+            if(cancel.IsCancellationRequested||RenderInput!=input||result!=prior||back!=track||Locked||ToolsOpen||!dirty)return;
             double oldClock=VideoPosition(play==null?position:play.Seconds);
             result=next;dirty=false;
             if(selected!=0){
@@ -196,7 +196,7 @@ namespace VoiceRoom {
         if(result!=null){
             var song=back;
             if(selected!=2||song!=null){
-                feed=new LiveFeed(source,song,result,selected==2,(int)(position*48000),selected==0);
+                feed=new LiveFeed(RenderInput,song,result,selected==2,(int)(position*48000),selected==0,source);
                 if(dirty&&selected!=0)feed.Set(Config());
             }
         }

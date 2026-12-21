@@ -10,9 +10,9 @@ using System.Text.RegularExpressions;
 namespace Singlight {
  // Direct imports use one public video URL. Browser cookies, credentials,
  // playlists, third-party plugins and remote scripts are never supplied.
- internal static class YouTube {
+ internal static partial class YouTube {
     const string ExtractorUrl="https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe";
-    const string ExtractorHash="4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6";
+    internal const string ExtractorHash="4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6";
     const string RuntimeUrl="https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-pc-windows-msvc.zip";
     const string RuntimeHash="efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade";
     internal static readonly string Cache=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Singlight Studio","YouTube","2026.12.12");
@@ -65,15 +65,20 @@ namespace Singlight {
         public string id{get;set;} public string artist{get;set;} public string track{get;set;}
         public string uploader{get;set;} public string title{get;set;} public string channel{get;set;}
         public string description{get;set;} public double? duration{get;set;}
+        public double? abr{get;set;} public double? tbr{get;set;} public double? asr{get;set;}
+        public int? audio_channels{get;set;} public string vcodec{get;set;}
     }
-    internal static string Arguments(TrackLink link,string runtime){
+    internal static string Arguments(TrackLink link,string runtime,double minimumRate=0){
         var safe=TrackLink.Parse(link.Source);
         if(safe==null||safe.Site!="YouTube"||safe.Source!=link.Source)throw new ArgumentException("Choose a single YouTube video.");
+        string format=minimumRate>0?
+            "bestaudio[abr>=?"+Math.Floor(minimumRate).ToString(System.Globalization.CultureInfo.InvariantCulture)+"][asr>=44100][audio_channels>=2]":
+            "bestaudio/best[ext=mp4]";
         return "--ignore-config --no-plugin-dirs --no-remote-components --no-js-runtimes --js-runtimes "+Studio.Q("deno:"+runtime)+
             " --encoding utf-8 --no-playlist --no-cache-dir --no-simulate --no-progress --color never --socket-timeout 18 --retries 2 --fragment-retries 2"+
             " --max-filesize 256M --match-filters \"!is_live & duration <= 7200\" --fixup never"+
-            " --print-to-file \"%(.{id,title,artist,track,uploader,channel,duration,description})j\" video.json"+
-            " -f \"bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best[ext=mp4]\" -o \"media.%(ext)s\" -- "+Studio.Q(safe.Source);
+            " --print-to-file \"%(.{id,title,artist,track,uploader,channel,duration,description,abr,tbr,asr,audio_channels,vcodec})j\" video.json"+
+            " -S \"quality,abr,asr,acodec\" -f \""+format+"\" -o \"media.%(ext)s\" -- "+Studio.Q(safe.Source);
     }
     // An enabled importer can also read a known publisher's description if
     // the ordinary page did not contain the text. No media is requested.
@@ -112,10 +117,10 @@ namespace Singlight {
                 throw new IOException("YouTube could not supply the audio. Check your connection or choose a local MP3.");
             }
             ct.ThrowIfCancellationRequested();note("Checking the video ID and converting the audio to MP3...");
-            return ConvertVideo(job,link,Downloads.Imports());
+            return ConvertVideo(job,link,Downloads.Imports(),note);
         }finally{Studio.Cleanup(job.Work);}
     }
-    internal static string ConvertVideo(Studio job,TrackLink link,string root){
+    internal static string ConvertVideo(Studio job,TrackLink link,string root,Action<string> compare=null){
         var info=new FileInfo(job.W("video.json"));
         if(!info.Exists||info.Length>100000)throw new IOException("The video was unavailable or exceeded the size or duration limit.");
         var m=Studio.Json().Deserialize<Metadata>(File.ReadAllText(info.FullName).Trim());
@@ -129,12 +134,13 @@ namespace Singlight {
         if(String.IsNullOrWhiteSpace(name.Artist))name.Artist=Regex.Replace(m.channel??m.uploader??"Unknown Artist",@" - Topic$","");
         string artist=SongName.Clean(name.Artist),title=SongName.Clean(Lyrics.BaseTitle(name.Title));
         link.LyricsText=Lyrics.VideoSheet(m.description);
-        if(link.LyricsText!=null)VoiceRoom.SingerCredits.Capture(artist,title,m.description);
+        if(compare!=null&&link.LyricsText!=null)VoiceRoom.SingerCredits.Capture(artist,title,m.description);
         string mp3=job.W("validated.mp3");
-        job.FF("-protocol_whitelist file,pipe -i "+Studio.Q(audio[0])+" -map 0:a:0 -map_metadata -1 -vn -t 7201 -ar 44100 -c:a libmp3lame -q:a 1 -metadata "+
+        job.FF("-protocol_whitelist file,pipe -i "+Studio.Q(audio[0])+" -map 0:a:0 -map_metadata -1 -vn -t 7201 -c:a libmp3lame -q:a 0 -metadata "+
             Studio.Q("artist="+artist)+" -metadata "+Studio.Q("title="+title)+" validated.mp3");
         job.Cancel.ThrowIfCancellationRequested();
         if(!BrowserRules.ValidMP3(mp3))throw new IOException("The downloaded audio failed the MP3 check.");
+        if(compare!=null)mp3=CompareImport(mp3,link,m,job.Cancel,compare);
         Directory.CreateDirectory(root);
         string stem=SongName.Stem(artist,title),dest=Path.Combine(root,stem+".mp3");
         for(int i=2;File.Exists(dest)||Directory.Exists(dest);i++)dest=Path.Combine(root,stem+" ("+i+").mp3");

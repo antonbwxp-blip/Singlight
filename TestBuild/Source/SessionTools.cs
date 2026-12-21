@@ -102,7 +102,7 @@ namespace VoiceRoom {
         return result;
     }
     internal static float[] Read(Project p,int size,int key,bool video){
-        string audio=p.PathFor(p.KeepVocals?"Backing.singlight.mp3":"Instrumental.mp3");
+        string audio=p.ForListening(p.KeepVocals?"Backing.singlight.mp3":"Instrumental.mp3");
         string movie=p.PathFor("Karaoke.mp4");
         if(p.Dual&&video&&File.Exists(movie)){
             try{return Fit(Audio.Decode(movie,true,true,0,0,key-Clamp(p.Transpose),true),size,false);}
@@ -139,7 +139,7 @@ namespace VoiceRoom {
     }
     void ClearPriorTake(){
         ClearSmart();micWarning=null;takeDelay=takeStart=0;takeShift=null;
-        CancelUpdate();StopPlaying();source=null;result=null;selected=0;position=seconds=0;dirty=unsaved=false;
+        CancelUpdate();StopPlaying();composite=null;source=null;result=null;selected=0;position=seconds=0;dirty=unsaved=false;
         saved=new bool[3];cutIn=cutOut=-1;trimMusic=learned=false;
         wave.Children.Clear();points.Clear();cursor=null;Label("Length").Text=Time(0);ShowPosition();
     }
@@ -392,10 +392,13 @@ namespace VoiceRoom {
             throw new IOException("Project files changed. Review the refreshed list.");
         var d=Preferences.Data;
         string[] keep=(d.RecentVideos??new string[0]).Where(x=>!SongKey.SameFile(x,item.FileName)).ToArray();
+        var cached=Project.Open(item.FileName,true).LocalMusic;
+        bool localFailed=false;
         DeleteFiles(set);
+        if(cached!=null)try{cached.Forget();}catch(IOException){localFailed=true;}catch(UnauthorizedAccessException){localFailed=true;}
         PendingInput.ForgetFolder(set.Folder);
         d.RecentVideos=keep;d.RecentsInitialized=true;Preferences.Save();
-        Say("Project permanently deleted, including "+set.Files.Length+" files.");
+        Say(localFailed?"Project deleted. The local Ultra track is still in use.":"Project permanently deleted, including "+set.Files.Length+" files.");
         RefreshRecents(false);
     }
     // Recover descriptors deleted by the earlier test version.

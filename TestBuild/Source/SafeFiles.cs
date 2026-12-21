@@ -60,9 +60,9 @@ namespace Singlight {
         string pending=file+".next";
         return File.Exists(pending)&&(!File.Exists(file)||File.GetLastWriteTimeUtc(pending)>=File.GetLastWriteTimeUtc(file))?pending:file;
     }
-    internal static void WriteSettings(string file,string text){
+    internal static void WriteSettings(string file,string text,bool force=false){
         string pending=file+".next";
-        if(!File.Exists(pending)&&File.Exists(file)){
+        if(!force&&!File.Exists(pending)&&File.Exists(file)){
             try{if(File.ReadAllText(file)==text)return;}catch(IOException){}catch(UnauthorizedAccessException){}
         }
         string draft=file+"."+Guid.NewGuid().ToString("N")+".tmp";

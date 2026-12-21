@@ -10,6 +10,10 @@ namespace VoiceRoom {
     internal float[] Music,Lead,Backing,Original;
     internal string Info;
     internal bool Shared;
+    internal ReferenceSound Shape;
+    PartAudio Analyzed(CancellationToken token){
+        Shape=new ReferenceSound(this,token);return this;
+    }
     internal int Frames{get{return Music.Length/2;}}
     internal static float[] Read(string path,int size,int key){
         if(String.IsNullOrEmpty(path)||!File.Exists(path)||!new[]{".wav",".flac",".mp3",".m4a",".ogg"}.Contains(Path.GetExtension(path).ToLowerInvariant()))
@@ -21,7 +25,7 @@ namespace VoiceRoom {
     }
     internal static PartAudio Load(Project song,PartBook book,int key,CancellationToken token){
         if(song.Duration>Audio.MaxSeconds)throw new InvalidDataException("The live player supports songs up to 20 minutes.");
-        string instrument=song.PathFor(song.KeepVocals?"Backing.singlight.mp3":"Instrumental.mp3");
+        string instrument=song.ForListening(song.KeepVocals?"Backing.singlight.mp3":"Instrumental.mp3");
         if(!File.Exists(instrument))throw new IOException("This project has no instrumental track. Create a live project from the original MP3.");
         int size=2*(int)Math.Round(song.Duration*Audio.Rate);
         var music=Read(instrument,size,key);token.ThrowIfCancellationRequested();
@@ -30,7 +34,7 @@ namespace VoiceRoom {
         bool explicitLead=!String.IsNullOrEmpty(book.LeadFile),explicitBack=!String.IsNullOrEmpty(book.BackingFile);
         if(explicitLead&&explicitBack){
             result.Lead=Read(book.LeadFile,size,key);result.Backing=Read(book.BackingFile,size,key);
-            result.Info="Separate lead and second singer tracks";return result;
+            result.Info="Separate lead and second singer tracks";return result.Analyzed(token);
         }
         // On a shared track keep the original PCM for the Backing passages.
         // The vocal estimate is only for listening to isolated channels.
@@ -53,13 +57,13 @@ namespace VoiceRoom {
         }else if(explicitLead){
             result.Lead=Read(book.LeadFile,size,key);result.Backing=voices;
             for(int i=0;i<size;i++)voices[i]-=result.Lead[i];
-            result.Info="Imported lead vocal";return result;
+            result.Info="Imported lead vocal";return result.Analyzed(token);
         }else{
             result.Backing=EstimateBacking(voices,token);result.Info+="  /  Stereo estimate";
         }
         result.Lead=voices;
         for(int i=0;i<size;i++)voices[i]-=result.Backing[i];
-        return result;
+        return result.Analyzed(token);
     }
     // Estimate wide harmonies in four complementary frequency bands. A mono
     // duet cannot be separated by panning. Never synthesize a second singer.
@@ -141,6 +145,12 @@ namespace VoiceRoom {
                     buffer[d+k]=lead==1&&held==0?Original[s+k]:lead==0?bed:bed+(Original[s+k]-bed-held)*lead;
                 }
             }else for(int k=0;k<2;k++)buffer[d+k]=Music[s+k]+Lead[s+k]*lead+Backing[s+k]*back;
+            float joint=plan.JointLevel(prev,frame)*(1-back);
+            if(joint>0&&Backing!=null){
+                float side=(Backing[s]-Backing[s+1])*.5f;
+                buffer[d]+=joint*(Shared?side:Backing[s]);
+                buffer[d+1]+=joint*(Shared?-side:Backing[s+1]);
+            }
         }
     }
  }
@@ -244,6 +254,20 @@ namespace VoiceRoom {
  }
  internal sealed class PartPlan {
     internal int[] Starts,Stops;
+    bool[] mine;
+    internal bool Mine(int frame){
+        int i=Array.BinarySearch(Starts,frame);
+        return mine[i>=0?i:Math.Max(0,~i-1)];
+    }
+    // Joint lines must be explicitly marked. For an estimated shared
+    // stem use only a verified stereo difference, never its centered lead.
+    int[] jointEnd;
+    bool[] joint;
+    internal float JointLevel(int i,int frame){
+        if(!joint[i]||frame>=jointEnd[i])return 0;
+        return SingerAttack.Ease(Math.Max(0,Math.Min(1,Math.Min(frame-jointStart[i],jointEnd[i]-frame)/1920f)));
+    }
+    int[] jointStart;
     internal float[] Main,Harmony;
     internal int[] MyEntries,Overlaps;
     internal SingerAttack[] Guards;
@@ -251,6 +275,8 @@ namespace VoiceRoom {
         var words=arrangement.Words;
         var entries=new System.Collections.Generic.List<int>();
         var overlaps=new System.Collections.Generic.List<int>();
+        mine=new bool[words.Length];joint=new bool[words.Length];
+        jointStart=new int[words.Length];jointEnd=new int[words.Length];
         Starts=new int[words.Length];Stops=new int[words.Length];
         Main=new float[words.Length];Harmony=new float[words.Length];
         Guards=new SingerAttack[words.Length];
@@ -258,6 +284,13 @@ namespace VoiceRoom {
         for(int i=0;i<words.Length;i++){
             var w=words[i];
             bool backing=Arrangement.RoleFor(w.Role)==PartRole.Backing;
+            mine[i]=!backing;
+            if(mode==0&&!backing&&audio!=null&&audio.Backing!=null&&
+               (w.Group==3||SingerCredits.Shared(w.Label()))){
+                int mid=(int)((w.Start+w.End)*.5*Audio.Rate);
+                joint[i]=!sharedVocal||audio.Shape!=null&&audio.Shape.Wide(mid);
+                jointStart[i]=(int)(w.Start*Audio.Rate);jointEnd[i]=(int)(w.End*Audio.Rate);
+            }
             Main[i]=mode==0?(backing&&sharedVocal?1:0):(mode==1||mode==4?1:0);
             Harmony[i]=mode==0?(backing?1:0):(mode==1||mode==3?1:0);
             if(i==0)continue;
@@ -295,6 +328,10 @@ namespace VoiceRoom {
             Starts[i]=Math.Max(Stops[i-1],start);
             Stops[i]=Math.Max(Starts[i],stop);
         }
+        for(int i=1;i<words.Length;i++)if(joint[i]&&joint[i-1]&&jointStart[i]-jointEnd[i-1]<4800)
+            jointStart[i]=jointStart[i-1];
+        for(int i=words.Length-2;i>=0;i--)if(joint[i]&&joint[i+1]&&jointStart[i]==jointStart[i+1])
+            jointEnd[i]=jointEnd[i+1];
         MyEntries=entries.ToArray();Overlaps=overlaps.ToArray();
     }
  }

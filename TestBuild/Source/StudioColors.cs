@@ -33,7 +33,7 @@ namespace VoiceRoom {
             // Give the five roles stable identities while adapting their contrast
             // to the same canvas, selection and panel colors as the studio.
             bool light=Colors["Panel"].R>145;
-            string[] labels=(light?"116446 713798 155D9B 505664 894C05":"85EAC0 D2B3FF 95CDFF C2C5D3 FFD397").Split(' ');
+            string[] labels=(light?"454F96 713798 155D9B 505664 894C05":"BFCCFF D2B3FF 95CDFF C2C5D3 FFD397").Split(' ');
             for(int j=0;j<labels.Length;j++){
                 Color c=(Color)ColorConverter.ConvertFromString("#"+labels[j]);
                 Color panel=Colors["Panel"];

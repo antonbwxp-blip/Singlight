@@ -15,6 +15,7 @@ namespace VoiceRoom {
     void InitEditor(Action record){
         recordAction=record;
         ActionOn("RecordHere",record);
+        ActionOn("PreviewTake",PreviewTake);
         var grip=UI<GridSplitter>("EditorGrip");
         grip.DragCompleted+=(sender,e)=>{
             if(e.Canceled){ApplyWidth();return;}
@@ -49,11 +50,11 @@ namespace VoiceRoom {
         double layout=UI<Grid>("Layout").Width;
         if(Double.IsNaN(layout))return;
         double available=layout-UI<GridSplitter>("EditorGrip").Width;
-        double limit=Math.Max(496,available-columns[2].MinWidth-1);
-        columns[0].MinWidth=full?0:496;
-        columns[0].MaxWidth=limit;
-        columns[0].Width=new GridLength(full?0:Math.Round(Math.Max(496,Math.Min(limit,available*percent/100))));
-        columns[2].Width=new GridLength(1,GridUnitType.Star);
+        double limit=Math.Max(496,available-columns[0].MinWidth-1);
+        columns[2].MinWidth=full?0:496;
+        columns[2].MaxWidth=limit;
+        columns[2].Width=new GridLength(full?0:Math.Round(Math.Max(496,Math.Min(limit,available*percent/100))));
+        columns[0].Width=new GridLength(1,GridUnitType.Star);
     }
     void RememberWidth(){
         if(full)return;
@@ -61,7 +62,7 @@ namespace VoiceRoom {
         var c=grid.ColumnDefinitions;
         double sum=c[0].ActualWidth+c[2].ActualWidth;
         if(sum<=0)return;
-        Preferences.Data.LiveEditorPercent=(int)Math.Round(c[0].ActualWidth*100/sum);
+        Preferences.Data.LiveEditorPercent=(int)Math.Round(c[2].ActualWidth*100/sum);
         StoreLayout();
     }
     void WordSize(int requested,bool save){
@@ -94,7 +95,7 @@ namespace VoiceRoom {
             EndDrag();StopRecognition();Pause();scrub=scrubPlay=false;
             if(lookup!=null){lookup.Cancel();lookup=null;}
         }
-        inTake=reserved;tracking=listening;
+        reviewing=false;B("PreviewTake").Content="Preview take";inTake=reserved;tracking=listening;
         if(listening)CrashReports.Mark(Activity.RecordingLyrics);
         else if(!reserved)CrashReports.Mark(Activity.LiveLyrics);
         B("RecordHere").Content=listening?"■   Stop":reserved?"Please wait":"●   Record";
@@ -149,12 +150,10 @@ namespace VoiceRoom {
     }
     void FinishEditorTake(bool review){
         takingInEditor=false;
-        livePane.TakeState(false,false,review?"Take ready in Record.":"Recording did not start or was too short. Check the selected microphone in Record.");
+        livePane.TakeState(false,false,review?(result!=null&&result.Mix!=null?
+            "Preview take to hear your mix. Open Record to adjust or save it.":"Open Record to review the original take."):
+            "Recording did not start or was too short. Check the selected microphone in Record.");
         Refresh();
-        if(review){
-            sendingParts=true;
-            try{pages.SelectedIndex=1;}finally{sendingParts=false;}
-        }
     }
  }
 }

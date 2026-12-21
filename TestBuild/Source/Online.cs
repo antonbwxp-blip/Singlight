@@ -83,13 +83,13 @@ namespace Singlight {
         return new Project{Artist=p.Artist,Title=p.Title,Duration=p.Duration,Hash=p.Hash,PitchGuide=p.PitchGuide,Lines=p.Lines.Select(l=>
             new Line(l.A,l.B,l.Text){Marks=l.Marks==null?null:(double[])l.Marks.Clone(),Singer=l.Singer,Detected=l.Detected,Check=l.Check}).ToList()};
     }
-    static string Plain(Project p,CancellationToken cancel){
+    static string Plain(Project p,CancellationToken cancel,Func<string,CancellationToken,string> read=null){
         foreach(string artist in new[]{Lead(p.Artist)}.Concat(ArtistAliases(p.Artist)).Concat(new[]{p.Artist}).Distinct().Take(4)){
             cancel.ThrowIfCancellationRequested();
             if(String.IsNullOrWhiteSpace(artist))continue;
             try{
                 string path="https://api.lyrics.ovh/v1/"+Uri.EscapeDataString(artist)+"/"+Uri.EscapeDataString(BaseTitle(p.Title));
-                var response=Studio.Json().Deserialize<SheetText>(FetchText(path,cancel));
+                var response=Studio.Json().Deserialize<SheetText>(read==null?FetchText(path,cancel):read(path,cancel));
                 if(response!=null&&!String.IsNullOrWhiteSpace(response.lyrics)&&response.lyrics.Length<100000)
                     return Regex.Replace(response.lyrics,@"(?i)^\s*Paroles de la chanson [^\r\n]*[\r\n]+","");
             }catch(WebException e){using(var response=e.Response as HttpWebResponse){if(response==null||(int)response.StatusCode!=404)break;}}
@@ -145,7 +145,7 @@ namespace Singlight {
                         best.Reference=ReferenceText(text,p.Duration);
                         if(complete)status=report.Replace("LRCLIB #"+r.id,"LRCLIB #"+r.id+" | "+draft.Lines.Count+" timed lines");
                     }
-                    
+
                 }catch(Exception){cancel.ThrowIfCancellationRequested();}
             }
             if(score>=6.75||score>=3.80&&score<5)break;

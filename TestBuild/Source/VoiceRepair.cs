@@ -42,7 +42,7 @@ namespace VoiceRoom {
     }
     // Match a single guide onset to a voiced phrase with quiet space on both
     // sides. Move it inside that space, keeping pitch and duration intact.
-    internal static void AlignPhrases(float[] v,byte[] guide,int start,double amount){
+    internal static void AlignPhrases(float[] v,byte[] guide,int start,double amount,PartPlan plan=null){
         const int hop=480;
         int n=v.Length/hop;if(n<50||guide==null||amount<=0)return;
         double[] power=new double[n];double top=0;
@@ -63,7 +63,7 @@ namespace VoiceRoom {
                 if(guide[t]==0||guide[t+1]==0||guide[t+2]==0||guide[t-1]!=0||guide[t-2]!=0||guide[t-3]!=0||guide[t-4]!=0)continue;
                 if(match>=0){match=-1;break;}match=t;
             }
-            if(match<0)continue;
+            if(match<0||plan!=null&&!plan.Mine(match*960))continue;
             int delta=match*960-start-first*hop;
             if(Math.Abs(delta)<1440||Math.Abs(delta)>5760)continue;
             int move=(int)Math.Round(Math.Max(-3600,Math.Min(3600,delta*amount*.72)));

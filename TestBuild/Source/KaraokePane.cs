@@ -286,12 +286,14 @@ namespace VoiceRoom {
             if(Preferences.Data.MuteCompletion)FinishTone.Stop();
             if(!Preferences.Save())Say("Ready sound changed for this session only.");
         };
-        Options("Quality","Standard|Enhanced (slower)");
-        Choice("Quality").SelectedIndex=Preferences.Data.EnhancedRemoval?1:0;
+        Options("Quality","Standard|Enhanced (slower)|Ultra (slowest)");
+        Choice("Quality").SelectedIndex=Preferences.Data.UltraRemoval?2:Preferences.Data.EnhancedRemoval?1:0;
+        Choice("Quality").ToolTip="Standard is fastest. Enhanced repairs the instrumental after two passes. Ultra checks four passes for residual vocals and preserves stereo detail. Results vary by song.";
         Choice("Quality").SelectionChanged+=delegate{
             var quality=Choice("Quality").SelectedIndex;
             if(Song!=null||quality<0)return;
-            Preferences.Data.EnhancedRemoval=quality==1;
+            Preferences.Data.EnhancedRemoval=quality>=1;
+            Preferences.Data.UltraRemoval=quality==2;
             if(!Preferences.Save())Say("Could not save vocal removal preferences for next time.");
         };
 
@@ -325,16 +327,19 @@ namespace VoiceRoom {
             if(files!=null&&files.Length==1)Open(files[0]);else Say("Drop one MP3 or Singlight project here.");
         };
         address=Get<TextBox>("Address");auto=Get<CheckBox>("Auto");note=Label("LinkNote").Text;
-        address.TextChanged+=delegate{UpdateLink();};
-        address.KeyDown+=(o,e)=>{if(e.Key==Key.Enter&&!e.IsRepeat){e.Handled=true;Begin(TrackLink.Parse(address.Text),true);}};
+        InitSearch();
         DataObject.AddPastingHandler(address,(o,e)=>{
             var value=e.DataObject.GetData(DataFormats.UnicodeText) as string;
             var link=TrackLink.Parse(value);
             if(link==null)return;
             e.CancelCommand();Paste(link);
         });
-        Bind("Paste",()=>Paste(TrackLink.Parse(Clipboard.GetText())));
-        Bind("Fetch",()=>{if(active!=null)Finish(null);else Begin(TrackLink.Parse(address.Text),true);});
+        Bind("Paste",()=>{
+            string raw=Clipboard.GetText().Trim();var link=TrackLink.Parse(raw);
+            if(link==null&&Singlight.SongSearch.Allowed(raw)){address.Focus();address.Text=raw;address.CaretIndex=raw.Length;}
+            else Paste(link);
+        });
+        Bind("Fetch",()=>{if(active!=null)Finish(null);else SubmitSearch();});
         Bind("EnableDirect",Direct);
         Bind("HelpImport",()=>ImportDetails(true));
         Bind("HideImport",()=>ImportDetails(false));
@@ -375,9 +380,9 @@ namespace VoiceRoom {
     void UpdateLink(){
         Show("Placeholder",address.Text.Length==0);
         bool ok=TrackLink.Parse(address.Text)!=null;
-        Btn("Fetch").IsEnabled=!Busy&&(active!=null||ok);
-        Btn("Fetch").Content=active!=null?"Cancel":"Get MP3";
-        if(active==null)LinkNote(address.Text.Length!=0&&!ok?"Use a single Spotify track or YouTube video. Playlists and other links are ignored.":note);
+        Btn("Fetch").IsEnabled=!Busy&&(active!=null||ok||Searching);
+        Btn("Fetch").Content=active!=null?"Cancel":Searching?"Search":"Get MP3";
+        if(active==null&&!Searching)LinkNote(address.Text.Length!=0&&!ok?"Use a single Spotify track or YouTube video. Playlists and other links are ignored.":note);
     }
     public void Activate(){
         if(disposed||!rendered||!View.IsVisible||!owner.IsActive)return;
@@ -469,6 +474,7 @@ namespace VoiceRoom {
             var file=await Task.Run(()=>Singlight.YouTube.Run(link,cts.Token,message=>owner.Dispatcher.BeginInvoke((Action)(()=>{
                 if(!disposed&&direct==cts&&message.IndexOf("converting",StringComparison.OrdinalIgnoreCase)>=0)
                     Label("DirectInfo").Text="YouTube · Converting to MP3…";
+                else if(!disposed&&direct==cts&&message.StartsWith("Checking matching"))Label("DirectInfo").Text=message;
             }))));
             if(!disposed&&direct==cts){direct=null;Finish(file,true);if(path==file)videoSheet=link.LyricsText;}
         }catch(Exception e){
@@ -529,7 +535,7 @@ namespace VoiceRoom {
                     Show("HelpImport",true);
             };
             var current=converter=new Singlight.Converter(t,Get<ContentControl>("BrowserSlot"),update,
-                message=>Unavailable(t,message),file=>{if(!disposed&&active==t)Finish(file,true);},host=>{if(active==t)Label("Domain").Text=host;});
+                message=>Unavailable(t,message),file=>{if(!disposed&&active==t)FinishConverted(t,file);},host=>{if(active==t)Label("Domain").Text=host;});
 #if PREVIEW
             converter.LocalFixture=fixture;
 #endif
@@ -552,6 +558,18 @@ namespace VoiceRoom {
         Btn("Outside").Content=externalFile==null?"Use default browser":"Import new MP3";
         if(externalFile!=null)LinkNote("Found "+Path.GetFileName(externalFile)+". Choose Import new MP3 to use it.");
         else if(offered.Count>1)LinkNote("Several MP3s found. Cancel and use Choose MP3 to pick the correct song.");
+    }
+    async void FinishConverted(TrackLink t,string file){
+        if(t.Site!="SpotiSaver"||!Singlight.YouTube.Configured){Finish(file,true);return;}
+        if(direct!=null)return;
+        var cts=direct=new CancellationTokenSource();
+        try{
+            waiting.Reset();Label("DirectInfo").Text="Comparing audio quality…";
+            var path=await Task.Run(()=>Singlight.YouTube.CompareImport(file,t,null,cts.Token,delegate{}));
+            if(!disposed&&active==t&&direct==cts){direct=null;Finish(path,true);}
+        }catch(OperationCanceledException){}
+        catch(Exception){if(!disposed&&active==t&&direct==cts){direct=null;Finish(file,true);}}
+        finally{cts.Dispose();}
     }
     async void ImportExternal(){
         var request=converter;string file=externalFile;
@@ -699,7 +717,7 @@ namespace VoiceRoom {
     readonly Stopwatch lightTime=new Stopwatch();
 
     readonly RotateTransform spin=new RotateTransform();
-    
+
     void MoveGlow(){
         if(!lightTime.IsRunning||disposed||!View.IsVisible||owner.WindowState==WindowState.Minimized)return;
         double t=lightTime.Elapsed.TotalSeconds*.78;
@@ -727,7 +745,7 @@ namespace VoiceRoom {
     }
     void State(){
         bool has=Song!=null,web=active!=null,idle=!web&&!Busy;
-        if(Busy||web)CloseColorPreview();
+        if(Busy||web){DismissSearch();CloseColorPreview();}
         Show("Options",!web&&!showingColors);Show("WebPane",web);Show("MakerFooter",!web);
 
         openProject.IsEnabled=address.IsEnabled=Btn("Paste").IsEnabled=idle;
@@ -767,7 +785,7 @@ namespace VoiceRoom {
         Label("LyricTitle").Text=held?(Busy||recovery!=null?"Checking lyrics...":transcript?(Song.PartialTranscript?"Partial draft available.":"Detected words ready."):guided?"Estimated timing ready.":"No video created. Lyrics unconfirmed."):has?Song.Lines.Count+" timed lines":lrc==null?"":Path.GetFileName(lrc);
         Btn("Lrc").Content=lrc==null?"Use LRC":"Clear LRC";
         if(has){
-            Choice("Quality").SelectedIndex=Song.VocalMode==1?1:0;
+            Choice("Quality").SelectedIndex=Song.UsingUltra?2:Song.EnhancedRemoval||Song.VocalMode==1?1:0;
             if(!playing)Btn("Listen").Content=Song.ACappella?"A cappella":Song.KeepVocals?"Full mix":"Backing MP3";
             Label("SongTitle").Text=Song.Title;Label("Details").Text=Song.Artist+"   ·   "+Pipeline.Clock(Song.Duration);
             Label("Source").Text=Song.KeepVocals?"With vocals":path==Song.Original?"Original":"Instrumental";
@@ -823,7 +841,7 @@ namespace VoiceRoom {
             }else{
                 RestorePalette(Preferences.Data.VideoColors);
                 if(previousProject)ShowVersions(null);
-                Choice("Quality").SelectedIndex=Preferences.Data.EnhancedRemoval?1:0;
+                Choice("Quality").SelectedIndex=Preferences.Data.UltraRemoval?2:Preferences.Data.EnhancedRemoval?1:0;
                 path=full;Cover(null);
                 Label("SongTitle").Text=Path.GetFileNameWithoutExtension(path);
                 Label("Details").Text="MP3   ·   "+(info.Length/1048576.0).ToString("0.0")+" MB";
@@ -944,7 +962,8 @@ namespace VoiceRoom {
             }
         }catch(Exception ex){Warn(ex.Message);return;}
         Stop();
-        bool analyze=Song==null,retry=!analyze&&Song.Pending,review=false,hq=Choice("Quality").SelectedIndex==1;
+        bool analyze=Song==null,retry=!analyze&&Song.Pending,review=false,hq=Choice("Quality").SelectedIndex>=1;
+        bool ultra=Choice("Quality").SelectedIndex==2;
         string lang=codes[Choice("Language").SelectedIndex],theme=SelectedVideoColors;
         int height=Choice("Resolution").SelectedIndex==0?1080:720;
         task=new CancellationTokenSource();var token=task.Token;
@@ -966,7 +985,7 @@ namespace VoiceRoom {
             token.ThrowIfCancellationRequested();
             if(job.Song!=null){job.Song.DetectedKey=job.DetectedKey;job.Song.OriginalKey=job.OriginalKey;}
             if(analyze){
-                await Task.Run(()=>job.Separate(path,destination,hq,lang,lrc,theme,height));
+                await Task.Run(()=>job.Separate(path,destination,hq,lang,lrc,theme,height,ultra));
                 ImportedDownload.Remember(job.Song,cleanup);
             }
             token.ThrowIfCancellationRequested();
@@ -981,7 +1000,7 @@ namespace VoiceRoom {
                 if(repackage&&!job.Song.Pending){
                     token.ThrowIfCancellationRequested();
                     job.Report(1,"Preparing the selected outputs in a separate project");
-                    job.CopyOutputs(job.Song,destination,hq,lang,theme,height);
+                    job.CopyOutputs(job.Song,destination,hq,lang,theme,height,ultra);
                 }
                 if(liveOnly){
                     job.Song.Save();return;
@@ -1042,14 +1061,14 @@ namespace VoiceRoom {
         if(CanSend&&Song==job.Song)await send(Song,true);
     }
     public void Dispose(){
-        disposed=true;CancelRecovery();motion.Stop();lightTime.Stop();timer.Stop();StopDirect();Stop();
+        disposed=true;DismissSearch();CancelRecovery();motion.Stop();lightTime.Stop();timer.Stop();StopDirect();Stop();
         if(converter!=null)converter.Dispose();
     }
 #if PREVIEW
     bool simulated;
     string fixture;
     internal async Task TestConversion(string mp3){
-        
+
         Choice("VideoVersions").SelectedIndex=1;Get<CheckBox>("CreateLive").IsChecked=false;
         destination=Environment.CurrentDirectory;
         Choice("Resolution").SelectedIndex=1;

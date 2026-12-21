@@ -35,6 +35,9 @@ Calibration.cs
 SmartMix.cs
 VoiceMask.cs
 Master.cs
+ReferenceSound.cs
+LocalUltra.cs
+TakeComp.cs
 Video.cs
 App.cs
 Effects.cs
@@ -56,6 +59,7 @@ Maker\Setup.cs
 Pitch.cs
 Links.cs
 YouTube.cs
+SongSearch.cs
 Sources.cs
 Lyrics.cs
 LyricRepair.cs
@@ -84,6 +88,8 @@ SessionTools.cs
 MusicalKey.cs
 VoiceRepair.cs
 SingerCredits.cs
+WordCheck.cs
+ChorusTiming.cs
 Parts.cs
 PartAudio.cs
 PartWindow.cs

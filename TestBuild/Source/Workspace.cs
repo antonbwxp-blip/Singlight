@@ -66,10 +66,11 @@ namespace VoiceRoom {
         return path;
     }
     public int RecentHeight,SessionWidth=292;
+    public bool VocalStudioHidden;
     public int LiveWordSize=17,LiveEditorPercent=55,RecordLyricPercent=100;
     public int AudioFormat=1,TimelineHeight=200,ExportMode=0,VideoVersions;
     public string[] RecentVideos=new string[0];
-    public bool HideRecents,RecentsInitialized,MuteCompletion,EnhancedRemoval;
+    public bool HideRecents,RecentsInitialized,MuteCompletion,EnhancedRemoval,UltraRemoval;
     public Snapshot Last;
     public SingerProfile Singer;
     public bool UseSinger,AutoMic=true,SkipLongIntros;
@@ -261,6 +262,18 @@ namespace VoiceRoom {
         if(Pick("Tone").SelectedIndex<0)Pick("Tone").SelectedIndex=0;
         settingPreset=false;
     }
+    void AutoSwitch(StackPanel parent,string name,string field,int level,string help){
+        var info=typeof(Effects).GetField(field);
+        var button=new CheckBox{Content=name,VerticalContentAlignment=VerticalAlignment.Center,Height=32,FontSize=13,ToolTip=help,Foreground=BrushFor("Text")};
+        int last=level;
+        button.Click+=delegate{
+            int old=(int)info.GetValue(fx);
+            if(old>0)last=old;
+            info.SetValue(fx,button.IsChecked==true?last:0);Change();
+        };
+        reflect.Add(()=>{int old=(int)info.GetValue(fx);last=old>0?old:level;button.IsChecked=old>0;});
+        parent.Children.Add(button);
+    }
     void ControlRow(StackPanel parent,string name,string field,int min,int max,string suffix,string help){
         var info=typeof(Effects).GetField(field);
         var line=new Grid{Height=40,ToolTip=help};
@@ -272,6 +285,13 @@ namespace VoiceRoom {
             info.SetValue(fx,v);};
         slider.ValueChanged+=delegate{display();if(!settingPreset)Change();};
         reflect.Add(()=>{slider.Value=(int)info.GetValue(fx);display();});
+        if(field=="Follow"||field=="Blend"||field=="Time"||field=="Decay")syncGroups.Add(()=>{
+            bool ok=field=="Follow"?(guide!=null||recordParts!=null&&recordParts.Audio.Shape!=null):
+                field=="Blend"?HasTrack:field=="Time"?fx.Echo>0:fx.EssentialsOn&&Slide("Room").Value>0;
+            line.IsEnabled=ok;line.Opacity=ok?1:.44;
+            ToolTipService.SetShowOnDisabled(line,true);
+            line.ToolTip=ok?help:field=="Follow"?"Open a Live lyrics project or a song with a melody guide.":field=="Blend"?"Load a backing track to match the mix.":field=="Time"?"Turn up Echo to set its time.":"Turn on vocal reverb to adjust its decay.";
+        });
         line.Children.Add(title);line.Children.Add(slider);line.Children.Add(label);parent.Children.Add(line);
     }
     readonly List<Action> syncGroups=new List<Action>();
@@ -312,7 +332,8 @@ namespace VoiceRoom {
         ApplyRecentSize();
         var left=Get<ScrollViewer>("ChannelScroll");var slim=Get<Expander>("SmallSession");
         var sidebar=Get<Border>("ChannelSidebar");var controls=Get<StackPanel>("SessionControls");
-        bool narrow=Get<Grid>("Workspace").Width<1260;
+        // When the rack is tucked away, keep Session and Mix accessible on the left.
+        bool narrow=Get<Grid>("Workspace").Width<1260&&!Preferences.Data.VocalStudioHidden;
         if(narrow&&left.Content!=null){
             left.Content=null;slim.Content=controls;slim.IsExpanded=true;
         }else if(!narrow&&slim.Content!=null){
@@ -321,22 +342,41 @@ namespace VoiceRoom {
         sidebar.Visibility=narrow?Visibility.Collapsed:Visibility.Visible;
         slim.Visibility=narrow?Visibility.Visible:Visibility.Collapsed;
     }
+    void LayoutVocalStudio(){
+        bool hidden=Preferences.Data.VocalStudioHidden;
+        var panel=Get<Border>("VocalStudioPanel");
+        var col=Get<Grid>("TakeView").ColumnDefinitions[Grid.GetColumn(panel)];
+        panel.Visibility=hidden?Visibility.Collapsed:Visibility.Visible;
+        col.MinWidth=hidden?0:364;
+        col.Width=hidden?new GridLength(0):new GridLength(.5,GridUnitType.Star);
+        var button=Btn("ToggleVocalStudio");
+        string hint=hidden?"Show Vocal studio":"Hide Vocal studio";
+        button.ToolTip=hint;
+        System.Windows.Automation.AutomationProperties.SetName(button,hint);
+        Get<System.Windows.Shapes.Path>("StudioChevron").RenderTransform=new ScaleTransform(hidden?-1:1,1);
+    }
     void InitRack(){
+        LayoutVocalStudio();
+        Btn("ToggleVocalStudio").Click+=delegate{
+            Preferences.Data.VocalStudioHidden=!Preferences.Data.VocalStudioHidden;
+            LayoutVocalStudio();LayoutSession();
+            persist.Stop();persist.Start();
+        };
         Win.Loaded+=delegate{LayoutWorkspace();};
         var rows=Get<StackPanel>("EssentialsRows");
         WireGroup("Essentials",Get<CheckBox>("EssentialsOn"),rows,()=>fx.EssentialsOn,on=>fx.EssentialsOn=on);
         InitSmart();
         InitSettings();
         ControlRow(rows,"Dry / Wet","Wet",0,100,"%","All vocal effects together. 0% is your dry voice. 100% is the full effect chain. Instrumental level stays independent.");
-        ControlRow(rows,"AI Voice Fixer","Fix",0,100,"%","Neural cleanup, pitch and dynamics. With a melody guide, checks consistent timing drift when manual timing is zero.");
-        ControlRow(rows,"AI Reconstruct","Rebuild",0,100,"%","AI Vocal Reconstruction. Repair brief dropouts, even out held notes and align phrase entries to the song guide. Start near 25%. Use Original to compare.");
-        ControlRow(rows,"Vocal Blend","Blend",0,100,"%","Adapts vocal level, low frequencies and ambience to the backing music in the mix.");
+        ControlRow(rows,"Vocal repair","Fix",0,100,"%","Repair brief dropouts and settle uneven phrases. Pitch and noise reduction have their own controls.");
+        ControlRow(rows,"Reference · beta","Follow",0,100,"%","Follow the original performance using your voice. Start at 30%. Live lyrics adds dynamics and tone. Use Tune to song for pitch. Zero turns this off.");
+        ControlRow(rows,"Vocal blend","Blend",0,100,"%","Set your voice into the music. In Live lyrics this also matches the mix to the original song’s bass, brightness and level. Choose Mix to hear it.");
         InitCoach(rows);
         var smart=Group("Microphone & EQ",()=>fx.MicrophoneOn,on=>fx.MicrophoneOn=on);
-        ControlRow(smart,"AI Auto EQ","AutoEq",0,100,"%","Estimate a gentle seven-band correction from the vocal tone across the take. Set to zero to keep the mic colour.");
-        ControlRow(smart,"Smart EQ","SmartEq",0,100,"%","Ease low boom, harsh high notes and sharp consonants only while they stand out.");
-        ControlRow(smart,"Adapt to input","Adapt",0,100,"%","Adjust compression, leveling, de-essing and cleanup for this take. Controls set to zero stay off.");
-        ControlRow(smart,"Clip repair","Declip",0,100,"%","Round off short, flat peaks before EQ. Severe clipping needs a quieter retake.");
+        ControlRow(smart,"Mic EQ","AutoEq",0,100,"%","Estimate a gentle seven-band correction from the vocal tone across the take. Set to zero to keep the mic colour.");
+        ControlRow(smart,"Dynamic EQ","SmartEq",0,100,"%","Ease low boom, harsh high notes and sharp consonants only while they stand out.");
+        AutoSwitch(smart,"Adapt to this take","Adapt",70,"Adjust compression, leveling, de-essing and noise control to the recording. Zero settings stay off.");
+        AutoSwitch(smart,"Repair clipped peaks","Declip",85,"Only works on short, flattened peaks. For severe clipping, record again with lower mic gain.");
         micNote=new TextBlock{TextWrapping=TextWrapping.Wrap,FontSize=12,LineHeight=17,Foreground=mint,FontWeight=FontWeights.Normal,Margin=new Thickness(0,5,0,4)};
         smart.Children.Add(micNote);
         var dyn=Group("Tone & dynamics",()=>fx.DynamicsOn,on=>fx.DynamicsOn=on);
@@ -348,8 +388,8 @@ namespace VoiceRoom {
         ControlRow(dyn,"Leveling","Level",0,100,"%","Smooth volume differences between phrases. Keep this low for expressive dynamics.");
         ControlRow(dyn,"Compression","Comp",0,100,"%","Tame louder peaks and keep the lead forward. High values can flatten the performance.");
         ControlRow(space,"Saturation","Drive",0,100,"%","Blend in soft harmonic distortion. Start low for warmth or push it for a rock vocal.");
-        ControlRow(space,"Doubler","Width",0,70,"%","Add two gently modulated voices to the sides while the main vocal stays centered.");
-        
+        ControlRow(space,"Smart double","Width",0,70,"%","Widen held notes and layered sections. Keep attacks and quieter passages closer to the center.");
+
         ControlRow(space,"Decay","Decay",40,320,"s","Set the reverb tail length. Short works well for busy arrangements.");
 
         ControlRow(space,"Echo","Echo",0,45,"%","Add filtered repeats that recede during phrases and come forward between lines.");
@@ -394,7 +434,7 @@ namespace VoiceRoom {
             bool full=File.Exists(song.PathFor(song.KeepVocals?"Instrumental.mp3":"Original.singlight.mp3"));
             bool vocal=File.Exists(song.PathFor("ACappella.mp3"));
             Action<int,string,bool> add=(number,file,canMake)=>{
-                string media=file==null?null:song.PathFor(file);
+                string media=file==null?null:song.ForListening(file);
                 if(media!=null&&File.Exists(media)){versionsForSong.Add(media);versionAudio.Add(0);}
                 else if(canMake&&path!=null){versionsForSong.Add(path);versionAudio.Add(number);}
                 else return;

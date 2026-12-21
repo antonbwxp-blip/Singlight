@@ -61,8 +61,6 @@ namespace VoiceRoom {
         if(p.PitchDrift&&f.EssentialsOn&&audible){
             s.Tune=p.Guided?58:36;
             if(p.Guided)s.Mode=0;
-            // Fixer and Reconstruct impose lower bounds on tuning strength.
-            f.Fix=Math.Min(f.Fix,s.Tune);f.Rebuild=Math.Min(f.Rebuild,s.Tune);
             actions.Add(p.Guided?"guide held notes toward the singer":"steady held notes");
         }
         if(p.Uneven&&f.DynamicsOn&&audible){
@@ -93,7 +91,7 @@ namespace VoiceRoom {
                 s.Noise=Round(30+20*voice.Floor);
                 s.Tune=study.EnoughPitch?Round(14+Math.Min(30,study.PitchError*.7)):12;
                 if(study.Guided)s.Mode=0;
-                f.Fix=Round(12+9*spread);f.Rebuild=study.PitchDrift?20:6;
+                f.Fix=Round(12+9*spread);f.Rebuild=0;
             }
         }
         if(f.MicrophoneOn&&singing){

@@ -71,7 +71,12 @@ namespace VoiceRoom {
             var glow=new CheckBox{Content="Soft text glow",IsChecked=A.Glow,Margin=new Thickness(0,14,0,0)};
             glow.Click+=delegate{copy.Glow=glow.IsChecked==true;paint();};panel.Children.Add(glow);
         },()=>null);
-        if(done){Remember();A.Font=copy.Font;A.Size=copy.Size;A.Height=copy.Height;A.Color=copy.Color;A.Glow=copy.Glow;Change();}
+        if(done){Remember();
+            if(A.Font!=copy.Font){
+                var face=LyricStage.Face(copy.Font);
+                foreach(var chip in chips)((TextBlock)chip.Child).FontFamily=face;
+            }
+            A.Font=copy.Font;A.Size=copy.Size;A.Height=copy.Height;A.Color=copy.Color;A.Glow=copy.Glow;Change();}
         stage.Reset(A);stage.Paint(now);
     }
  }

@@ -12,12 +12,17 @@ namespace Singlight {
     internal static string[] CreditSheets(Project p,CancellationToken token){
         return GatherCredits(p,token,(url,ct)=>FetchText(url,ct,4200));
     }
-    internal static string[] GatherCredits(Project p,CancellationToken token,Func<string,CancellationToken,string> fetch){
+    internal static string[] GatherCredits(Project p,CancellationToken token,Func<string,CancellationToken,string> fetch,Action<string,string> evidence=null){
         token.ThrowIfCancellationRequested();
+        bool received=false;
         var pages=VoiceRoom.SingerCredits.Cached(p);
-        Action<string> add=text=>{
-            if(!String.IsNullOrWhiteSpace(text)&&text.Length<=180000&&VoiceRoom.SingerCredits.HasLabel(text))
-                lock(pages)if(!pages.Contains(text))pages.Add(text);
+        Action<string,string> add=(provider,text)=>{
+            if(String.IsNullOrWhiteSpace(text)||text.Length>180000)return;
+            bool labeled=VoiceRoom.SingerCredits.HasLabel(text);
+            lock(pages){
+                if(evidence!=null){evidence(provider,provider=="Video"?String.Join("\n",CleanSheet(text)):text);received=true;}
+                if(labeled&&!pages.Contains(text))pages.Add(text);
+            }
         };
         // Each source gets its own worker. Preserve replies even if a later request times out.
         using(var limit=CancellationTokenSource.CreateLinkedTokenSource(token)){
@@ -27,21 +32,28 @@ namespace Singlight {
                 try{work();}catch(Exception){token.ThrowIfCancellationRequested();}
             };
             var workers=new List<Action>();
-            workers.Add(()=>attempt(()=>{var sheet=Profile(p);if(sheet!=null)add(Description(fetch(sheet.Url,ct)));}));
-            workers.Add(()=>attempt(()=>DeeperPage(p,false,ct,fetch,add)));
+            workers.Add(()=>attempt(()=>{var sheet=Profile(p);if(sheet!=null)add("Video",Description(fetch(sheet.Url,ct)));}));
+            workers.Add(()=>attempt(()=>DeeperPage(p,false,ct,fetch,t=>add("Lirik",t))));
+            if(evidence!=null){
+                workers.Add(()=>attempt(()=>add("Lyrics.ovh",Plain(p,ct,fetch))));
+                workers.Add(()=>attempt(()=>ExtraWords(p,ct,fetch,add,false)));
+                workers.Add(()=>attempt(()=>ExtraWords(p,ct,fetch,add,true)));
+                workers.Add(()=>attempt(()=>add("Nagnu",HebrewSource(p,ct,fetch))));
+                workers.Add(()=>attempt(()=>add("Shironet",IsraelSource(p,ct,fetch))));
+            }
             workers.Add(()=>{
                 foreach(var q in Queries(p).Distinct().Take(6)){
                     if(ct.IsCancellationRequested)break;
                     attempt(()=>{
                         var hits=Studio.Json().Deserialize<Record[]>(fetch(q,ct));
-                        foreach(var r in Candidates(p,hits).Take(5)){add(r.plainLyrics);add(r.syncedLyrics);}
+                        foreach(var r in Candidates(p,hits).Take(5)){add("LRCLIB",r.plainLyrics);add("LRCLIB",r.syncedLyrics);}
                     });
                 }
             });
             var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             Action<string> page=url=>{
                 lock(seen)if(seen.Count>=6||!seen.Add(url))return;
-                attempt(()=>add(GeniusRaw(fetch(url,ct))));
+                attempt(()=>add("Genius",GeniusRaw(fetch(url,ct))));
             };
             string title=BaseTitle(p.Title),lead=Lead(p.Artist);
             workers.Add(()=>{
@@ -66,16 +78,16 @@ namespace Singlight {
                     page("https://genius.com/"+Char.ToUpperInvariant(artist[0])+artist.Substring(1)+"-"+t+"-lyrics");
                 }
             });
-            System.Threading.Tasks.Parallel.ForEach(workers,new System.Threading.Tasks.ParallelOptions{CancellationToken=token,MaxDegreeOfParallelism=5},worker=>attempt(worker));
+            System.Threading.Tasks.Parallel.ForEach(workers,new System.Threading.Tasks.ParallelOptions{CancellationToken=token,MaxDegreeOfParallelism=8},worker=>attempt(worker));
             token.ThrowIfCancellationRequested();
-            if(limit.IsCancellationRequested&&pages.Count==0)throw new OperationCanceledException();
+            if(limit.IsCancellationRequested&&!received&&pages.Count==0)throw new OperationCanceledException();
         }
         return pages.OrderByDescending(VoiceRoom.SingerCredits.HasCredits).Take(24).ToArray();
     }
  }
 }
 namespace VoiceRoom {
- internal static class SingerCredits {
+ internal static partial class SingerCredits {
     static readonly Regex section=new Regex(@"^(?:pre[\s-]?chorus|post[\s-]?chorus|chorus|hook|verse|bridge|break(?:down)?|interlude|refrain|instrumental|guitar solo|solo|intro|outro|part|פזמון|בית|גשר|פתיחה|מעבר|סיום|куплет|припев|бридж|вступление|аутро|проигрыш)(?:\s*[\dIVX]+|\s+[א-ת])?(?:\s*[x×]\s*\d+)?$",RegexOptions.IgnoreCase);
     static readonly Regex time=new Regex(@"\[(?:\d{1,3}:){1,2}\d{1,2}(?:[.:]\d+)?\]|<\d+:\d+([.:]\d+)?>");
     static readonly Regex meta=new Regex(@"(?i)^(?:ar|ti|by|offset|re|ve|al|au|length|lang|tool|id|la|lyrics|written by|produced by|translated by|credits|music|words|מילים|לחן|תרגום)\s*[:：]|^(?:instrumental|music|repeat|spoken|ad[ -]?libs?|guitar|x\s*\d+|פזמון חוזר|пауза)$");
@@ -105,22 +117,38 @@ namespace VoiceRoom {
     public static bool Shared(string name){
         return Names(name).Length>1||Regex.IsMatch(name??"",@"(?i)^(?:both|all|together|ensemble|כולם|שניהם|יחד|оба|все|вместе)$");
     }
+    internal static bool Promo(string s){
+        return s!=null&&Regex.IsMatch(s.Trim(),@"(?i)^(?:merch(?:andise)?(?: store)?|official store|live dates|tour dates|newsletter|follow us|follow me|socials|instagram|tiktok|facebook|twitter|subscribe)$");
+    }
     public static string Name(string content){
         string s=content.Trim().TrimEnd(':','：').Trim();
-        if(s.Length==0||s.Length>100||meta.IsMatch(s)||section.IsMatch(s))return null;
+        if(Promo(s)||s.Length==0||s.Length>100||meta.IsMatch(s)||section.IsMatch(s))return null;
         var pair=Regex.Split(s,@"\s*[:：]\s*|\s+[-–]\s+");
         if(pair.Length==2&&section.IsMatch(pair[0]))s=pair[1];
         else if(pair.Length==2&&section.IsMatch(pair[1]))s=pair[0];
         if(!Regex.IsMatch(s,@"\p{L}")||Regex.IsMatch(s,@"[\[\]{}<>=:：]")||section.IsMatch(s)||meta.IsMatch(s)||s.Split(' ').Length>12)return null;
         return Regex.Replace(s,@"\s+"," ").Trim();
     }
-    sealed class Token{internal string Text,Who,Section;}
+    sealed class Token{internal string Text,Raw,Who,Section;}
+    static IEnumerable<string> ShortLines(string line){
+        int start=0;
+        while(line.Length-start>1024){
+            int cut=line.LastIndexOf(' ',start+1023,1024);
+            if(cut<=start)yield break;
+            yield return line.Substring(start,cut-start);
+            start=cut+1;
+        }
+        yield return line.Substring(start);
+    }
     static List<Token> Parse(string body){
         var result=new List<Token>();
         if(String.IsNullOrWhiteSpace(body)||body.Length>180000)return result;
+        var heading=Regex.Match(body,Singlight.Lyrics.LyricsHeader);
+        if(heading.Success)body=body.Substring(heading.Index+heading.Length);
         string singer=null,part=null;
-        foreach(string raw in body.Replace("\r","").Split('\n')){
+        foreach(string raw in body.Replace("\r","").Split('\n').SelectMany(ShortLines)){
             string line=time.Replace(raw,"").Trim();
+            if(line.StartsWith("#")||line.StartsWith("https://"))continue;
             line=Regex.Replace(line,@"^\(([^()]{1,90}[:：][^()]{1,60})\)","[$1]");
             line=Regex.Replace(line,@"^\[([^\]]+)\]\s*[:：]\s*","[$1] ");
             if(line.Length==0||line.Length>1024)continue;
@@ -140,7 +168,7 @@ namespace VoiceRoom {
                     singer=Name(label);continue;
                 }
                 foreach(Match m in word.Matches(piece.Value)){
-                    string key=Key(m.Value);if(key.Length>0)result.Add(new Token{Text=key,Who=singer,Section=part});
+                    string key=Key(m.Value);if(key.Length>0)result.Add(new Token{Raw=m.Value,Text=key,Who=singer,Section=part});
                 }
             }
         }
@@ -159,9 +187,15 @@ namespace VoiceRoom {
         var text=Parse(source);
         int m=target.Length,n=text.Count;
         if(m==0||n==0||m>5500||n>5500||!text.Any(t=>t.Who!=null))return null;
-        var keys=target.Select(Key).ToArray();
+        int hits;
+        var index=Indices(target.Select(Key).ToArray(),text,CancellationToken.None,out hits);
+        return MapCredits(text,index,hits);
+    }
+    static int[] Indices(string[] keys,List<Token> text,CancellationToken ct,out int hits){
+        int m=keys.Length,n=text.Count;
         var trace=new byte[(m+1)*(n+1)];var scores=new int[n+1];
         for(int i=1;i<=m;i++){
+            ct.ThrowIfCancellationRequested();
             int prev=0;
             for(int j=1;j<=n;j++){
                 int up=scores[j],left=scores[j-1],k=i*(n+1)+j;
@@ -171,11 +205,15 @@ namespace VoiceRoom {
                 prev=up;
             }
         }
-        var index=Enumerable.Repeat(-1,m).ToArray();int hits=0;
+        var index=Enumerable.Repeat(-1,m).ToArray();hits=0;
         for(int i=m,j=n;i>0&&j>0;){
             byte step=trace[i*(n+1)+j];
             if(step==1){index[--i]=--j;hits++;}else if(step==2)i--;else j--;
         }
+        return index;
+    }
+    static Mapping MapCredits(List<Token> text,int[] index,int hits){
+        int m=index.Length,n=text.Count;
         if(hits<Math.Min(5,m)||hits<.52*m||hits<.38*n)return null;
         var answer=new Mapping{Names=new string[m],Sections=new string[m],Hits=hits};
         for(int i=0;i<m;i++){

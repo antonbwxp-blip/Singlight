@@ -68,14 +68,24 @@ namespace VoiceRoom {
         ActionOn("Undo",()=>History(undo,redo));ActionOn("Redo",()=>History(redo,undo));
         ActionOn("Recognize",Recognize);
         InitDrag();
+        var editorScroll=UI<ScrollViewer>("Scroll");
+        editorScroll.PreviewMouseDown+=delegate{StopFollowing();};
+        editorScroll.PreviewMouseWheel+=delegate{StopFollowing();};
+        editorScroll.Unloaded+=delegate{StopFollowing();};
         InitEditor(record);
         ActionOn("Me",()=>Assign(PartRole.Me));
         ActionOn("CheckCredits",()=>{
             if(lookup!=null){lookup.Cancel();lookup=null;State();Status("Online lookup canceled.");}
-            else Search();
+            else Search(true);
         });
         ActionOn("Backing",()=>Assign(PartRole.Backing));
-        ActionOn("Play",Toggle);ActionOn("First",()=>Seek(Math.Max(0,A.Words[0].Start-1.5),true));
+        ActionOn("Swap",()=>{
+            bool range=(Keyboard.Modifiers&ModifierKeys.Shift)!=0;
+            CrashReports.Note(CrashReports.Step.Swap,range?R-L+1:A.Words.Length);
+            Remember();A.Swap(range?L:0,range?R:A.Words.Length-1);Custom();
+            RefreshRoles(range?"Singers swapped for the selection.":"Singers swapped for the whole song.",range?L:0,range?R:A.Words.Length-1);
+        });
+        ActionOn("Play",()=>{if(reviewing){Pause();reviewing=false;Seek(now,true);}else Toggle();});ActionOn("First",()=>Seek(Math.Max(0,A.Words[0].Start-1.5),true));
         ActionOn("Start",()=>Seek(0,speaker!=null));ActionOn("Expand",Expand);
         ActionOn("Style",Appearance);ActionOn("RecordMix",Transfer);
         Slide("Volume").ValueChanged+=delegate{if(speaker!=null)speaker.Volume=Gain;};
@@ -104,7 +114,7 @@ namespace VoiceRoom {
     }
     async void ReloadAudio(){Ready=LoadAudio();await Ready;}
     internal void Leave(){
-        EndDrag();StopRecognition();if(lookup!=null){lookup.Cancel();lookup=null;}shown=false;scrub=scrubPlay=false;Pause();timer.Stop();Save();
+        EndDrag();StopRecognition();if(lookup!=null){lookup.Cancel();lookup=null;}shown=false;scrub=scrubPlay=false;Pause();reviewing=false;B("PreviewTake").Content="Preview take";timer.Stop();Save();
         if(full)Expand();
     }
     internal void ThemeChanged(){
@@ -176,6 +186,7 @@ namespace VoiceRoom {
             "Analyze the song by sound and review changes before replacing your manual choices.":
             "Use the sound of the voices to assign parts on this PC. Keeps your manual choices.";
         B("Undo").IsEnabled=undo.Count>0&&!inTake;B("Redo").IsEnabled=redo.Count>0&&!inTake;
+        B("PreviewTake").Visibility=ready&&!inTake&&TakeForSong()!=null?Visibility.Visible:Visibility.Collapsed;
         B("RecordHere").IsEnabled=inTake?tracking:ready&&audio!=null;
     }
     void AddSong(string path,bool explicitOpen=false){
@@ -201,7 +212,7 @@ namespace VoiceRoom {
     async void SelectSong(int id){
         if(id==index)return;
         if(!Save()){updating=true;Pick("Songs").SelectedIndex=index;updating=false;return;}
-        Pause();Cancel();revision++;now=0;index=id;audio=null;book=null;dirty=false;Info("Saved","");
+        Pause();reviewing=false;B("PreviewTake").Content="Preview take";Cancel();revision++;now=0;index=id;audio=null;book=null;dirty=false;Info("Saved","");
         undo.Clear();redo.Clear();loading=true;State();
         UI<StackPanel>("Rows").Children.Clear();UI<ContentControl>("Display").Content=null;
         try{
@@ -243,25 +254,54 @@ namespace VoiceRoom {
         }finally{updating=false;}
     }
     bool creditMessage;
-    internal Func<Project,CancellationToken,string[]> ReadCredits=Singlight.Lyrics.CreditSheets;
-    async void Search(){
+    internal Func<Project,CancellationToken,string[]> ReadCredits;
+    internal Func<Project,CancellationToken,Action<string,string>,string[]> ReadSheets=Singlight.Lyrics.CheckSheets;
+    async void Search(bool deep=false){
         if(book==null||lookup!=null||inTake||recognizing!=null)return;
         var job=lookup=new CancellationTokenSource();job.CancelAfter(24000);
         var p=project;var target=A;string[] words=target.Words.Select(w=>w.Text).ToArray();
-        State();Status("Checking online lyrics for verse and chorus credits...");
+        State();Status(deep?"Checking lyrics online and comparing chorus timing with your audio...":"Checking online lyrics for verse and chorus credits...");
         try{
-            var map=await Task.Run(()=>SingerCredits.Best(words,ReadCredits(p,job.Token)));
+            var revised=(string[])words.Clone();
+            var baseline=deep?Arrangement.Create(p):null;
+            var protect=deep?SingerCredits.Protected(target,baseline):null;
+            var timed=deep?target.Copy():null;var track=audio;
+            int repaired=0;
+            var report=await Task.Run(()=>{
+                var data=new SingerCredits.Evidence();
+                string[] sheets;
+                if(deep)repaired=ChorusTiming.Repair(timed,baseline,track,job.Token);
+                try{sheets=ReadCredits!=null?ReadCredits(p,job.Token):deep?ReadSheets(p,job.Token,data.Add):Singlight.Lyrics.CreditSheets(p,job.Token);}
+                catch(Exception ex){
+                    job.Token.ThrowIfCancellationRequested();
+                    if(repaired==0||!(ex is OperationCanceledException||ex is System.Net.WebException||ex is IOException))throw;
+                    sheets=new string[0];
+                }
+                var check=deep?data.Compare(revised,protect,job.Token):new SingerCredits.Review();
+                job.Token.ThrowIfCancellationRequested();
+                check.Credits=SingerCredits.Best(revised,sheets);
+                return check;
+            });
+            var map=report.Credits;
             job.Token.ThrowIfCancellationRequested();
             if(ended||!shown||inTake||lookup!=job||book==null||target!=A)return;
             creditMessage=true;
             if(!words.SequenceEqual(A.Words.Select(w=>w.Text))){Status("Lyrics changed. Check online lyrics again to match the new words.");return;}
-            if(map==null){Status("No matching singer credits found. Try Auto recognize to compare voices by sound.");return;}
-            var copy=A.Copy();copy.Credits(map);
-            int changes=copy.Words.Where((w,i)=>w.Role!=A.Words[i].Role).Count();
-            if(changes!=0||!book.LookedUp||copy.Words.Where((w,i)=>w.Voice!=A.Words[i].Voice||w.Section!=A.Words[i].Section).Any()){
-                Remember();book.Active=copy;book.LookedUp=true;RefreshParts();Change(true);
+            var copy=A.Copy();
+            if(map!=null)copy.Credits(map);
+            for(int i=0;i<words.Length;i++){
+                var word=copy.Words[i];
+                word.Text=revised[i];
+                if(repaired>0){
+                    word.Start=timed.Words[i].Start;word.End=timed.Words[i].End;
+                    word.Estimate=timed.Words[i].Estimate;
+                }
             }
-            if(!dirty)Status("Matched singer credits for "+map.Named+" words. "+changes+" assignments changed. Manual choices kept.");
+            int changes=copy.Words.Where((w,i)=>w.Role!=A.Words[i].Role).Count();
+            if(repaired>0||report.Changed!=0||changes!=0||(map!=null&&!book.LookedUp)||copy.Words.Where((w,i)=>w.Voice!=A.Words[i].Voice||w.Section!=A.Words[i].Section).Any()){
+                Remember();book.Active=copy;if(map!=null)book.LookedUp=true;RefreshParts();Change(true);
+            }
+            if(!dirty)Status((repaired>0?"Repaired timing on "+repaired+" lines from repeated vocals. Undo to revert. ":"")+(deep?report.Summary()+" ":"")+(map==null?"No matching singer credits.":map.Named+" words with credits. "+changes+" assignments changed."));
         }catch(OperationCanceledException){if(job==lookup)Status("Online lookup timed out. Your choices are unchanged.");}
         catch(Exception){if(job==lookup)Status("Couldn't check online lyrics. Your choices are unchanged.");}
         finally{if(lookup==job){lookup=null;State();}job.Dispose();}
@@ -281,12 +321,15 @@ namespace VoiceRoom {
     }
     bool Save(){
         if(!dirty||book==null)return true;
-        try{book.Save();dirty=false;saveLater.Stop();Info("Saved","Saved");return true;}
-        catch(Exception e){Info("Saved","Unsaved. Press Ctrl+S to retry.");Status(e.Message);return false;}
+        int before=Environment.TickCount;
+        CrashReports.Note(CrashReports.Step.SaveStart);
+        try{book.Save();CrashReports.Note(CrashReports.Step.SaveDone,unchecked(Environment.TickCount-before));dirty=false;saveLater.Stop();Info("Saved","Saved");return true;}
+        catch(Exception e){CrashReports.Note(CrashReports.Step.SaveFailed,unchecked(Environment.TickCount-before));CrashReports.Log("Arrangement save failed",e);Info("Saved","Unsaved. Press Ctrl+S to retry.");Status(e.Message);return false;}
     }
 
     void BuildRows(){
-        EndDrag();
+        StopFollowing();EndDrag();
+        var editorFace=LyricStage.Face(A.Font);
         var stack=UI<StackPanel>("Rows");stack.Children.Clear();chips.Clear();current=-1;
         int count=0;string last=null;
         foreach(var line in A.Rows()){
@@ -309,7 +352,7 @@ namespace VoiceRoom {
             var wrap=new WrapPanel{FlowDirection=LyricStage.Flow(start.Text)};
             foreach(var w in line){
                 int id=count++;
-                var chip=new Border{Child=new TextBlock{Text=w.Text,FontWeight=FontWeights.Normal,FontSize=wordSize,Foreground=LyricStage.ColorsByRole[(int)w.Role]},
+                var chip=new Border{Child=new TextBlock{Text=w.Text,FontFamily=editorFace,FontWeight=FontWeight.FromOpenTypeWeight(350),FontSize=wordSize,Foreground=LyricStage.ColorsByRole[(int)w.Role]},
                     Margin=new Thickness(0,1,1,1),Padding=new Thickness(4,3,4,4),Cursor=Cursors.Hand,CornerRadius=new CornerRadius(6),BorderThickness=new Thickness(0,0,0,2),
                     ToolTip=w.Label()+"   /   "+RoleName(w.Role)+"    "+Fine(w.Start)+" to "+Fine(w.End)+(w.Estimate?"   ·   Estimated timing":"")};
                 chip.Tag=id;
@@ -340,20 +383,64 @@ namespace VoiceRoom {
     }
     static string RoleName(PartRole role){return Arrangement.RoleFor(role)==PartRole.Me?"Me":"Second singer";}
     void Assign(PartRole role){
+        CrashReports.Note(role==PartRole.Me?CrashReports.Step.AssignMe:CrashReports.Step.AssignSecond,R-L+1);
         Remember();int n=A.Assign(L,R,role);Custom();
-        for(int i=0;i<chips.Count;i++){
+        RefreshRoles(n+(n==1?" word":" words")+" assigned to "+RoleName(role)+".",L,R);
+    }
+    void RefreshRoles(string message,int first,int last){
+        Change(true);
+        for(int i=first;i<=last;i++){
             ((TextBlock)chips[i].Child).Foreground=LyricStage.ColorsByRole[(int)A.Words[i].Role];
             var w=A.Words[i];chips[i].ToolTip=w.Label()+"   /   "+RoleName(w.Role)+"    "+Fine(w.Start)+" to "+Fine(w.End);PaintChip(i);
         }
-        stage.Reset(A);Paint();
-        Status(n+(n==1?" word":" words")+" assigned to "+RoleName(role)+".");
-        Change(true);
+        try{stage.Reset(A);Paint();}
+        catch(Exception e){PlaybackFault(e);return;}
+        if(!dirty)Status(message);
     }
     float Gain{get{return (float)(Slide("Volume").Value*.01);}}
     PartPlan NewPlan(bool listen=false){
         return new PartPlan(A,listen?Pick("Mode").SelectedIndex:0,audio!=null&&audio.Shared,audio);
     }
-    void Plan(){revision++;if(pipe!=null)pipe.Plan=NewPlan(true);}
+    bool planning,planPending;
+    void Plan(){
+        revision++;
+        if(pipe==null||audio==null)return;
+        planPending=true;
+        if(!planning)UpdatePlayback();
+    }
+    // Serialize requests and skip superseded edits. The audio callback keeps
+    // rendering the previous immutable plan until a complete replacement exists.
+    async void UpdatePlayback(){
+        planning=true;
+        try{
+            while(planPending&&pipe!=null&&audio!=null&&!ended){
+                planPending=false;
+                var target=pipe;var source=audio;int version=revision;
+                var snapshot=A.Copy();int mode=Pick("Mode").SelectedIndex;
+                try{
+                    int before=Environment.TickCount;
+                    CrashReports.Note(CrashReports.Step.PlanStarted);
+                    var next=await Task.Run(()=>new PartPlan(snapshot,mode,source.Shared,source));
+                    bool fresh=!ended&&target==pipe&&source==audio&&version==revision;
+                    if(fresh)target.Plan=next;
+                    CrashReports.Note(fresh?CrashReports.Step.PlanReady:CrashReports.Step.PlanSkipped,unchecked(Environment.TickCount-before));
+                }catch(Exception error){
+                    if(!ended&&target==pipe&&source==audio&&version==revision)PlaybackFault(error);
+                }
+            }
+        }finally{planning=false;}
+    }
+    internal Func<Result> TakeForSong=()=>null;
+    internal Func<double> TakeCue=()=>0;
+    bool reviewing;
+    double playbackOffset;
+    void PreviewTake(){
+        var take=TakeForSong();
+        if(take==null||inTake)return;
+        if(reviewing&&speaker!=null){Pause();return;}
+        bool resume=reviewing;Pause();reviewing=true;
+        Seek(resume?now:TakeCue(),true);
+    }
     void Toggle(){if(speaker==null)Seek(now>=project.Duration-.01?0:now,true);else Pause();}
     void EndSeek(){if(!scrub)return;scrub=false;Seek(Slide("Timeline").Value,scrubPlay);}
     void Seek(double time,bool play){
@@ -365,18 +452,30 @@ namespace VoiceRoom {
         catch(Exception ex){PlaybackFault(ex);}
     }
     void Pause(){
-        var output=speaker;speaker=null;pipe=null;
+        StopFollowing();stage.StopMotion();
+        var output=speaker;speaker=null;pipe=null;planPending=false;
         if(!dragging)timer.Stop();
-        if(output!=null){now=output.Seconds;output.Dispose();}
-        B("Play").Content="Play";
+        if(output!=null){CrashReports.Note(CrashReports.Step.Pause);now=output.Seconds+playbackOffset;output.Dispose();}
+        B("Play").Content="Play";B("PreviewTake").Content=reviewing?"Resume take":"Preview take";
         if(shown&&!inTake)CrashReports.Mark(Activity.LiveLyrics,now,-1,0,full);
     }
     void Play(double start){
         if(audio==null||!shown)return;Pause();
         try{
+            CrashReports.Note(CrashReports.Step.Play);
             now=from=start;
             RestoreStage();
             CrashReports.Mark(Activity.PlayingLyrics,start,A.At(start),A.Words.Length,full);
+            playbackOffset=0;
+            var take=reviewing?TakeForSong():null;
+            if(take!=null){
+                playbackOffset=take.MixFrom/(double)Audio.Rate;
+                if(start>=playbackOffset+take.Mix.Length/(2.0*Audio.Rate)-.01)start=TakeCue();
+                now=from=Math.Max(start,playbackOffset);
+                speaker=Device.Playback(take.Mix,2,now-playbackOffset,Gain,null,null,true);
+                speaker.Start();timer.Start();B("PreviewTake").Content="Pause take";Paint();return;
+            }
+            reviewing=false;B("PreviewTake").Content="Preview take";
             pipe=new PartPipe(audio,NewPlan(true),audio.Frames);
             speaker=Device.Playback(audio.Music,2,start,Gain,null,pipe,true);speaker.Start();timer.Start();B("Play").Content="Pause";Paint();
         }catch(Exception e){PlaybackFault(e);}
@@ -393,12 +492,44 @@ namespace VoiceRoom {
         if(A.Words[idx].Start>now||A.Words[idx].End<=now)idx=-1;
         if(current!=idx){
             int oldId=current;current=idx;PaintChip(oldId);PaintChip(current);
-            if((speaker!=null||tracking)&&!full&&current>=0&&!dragging&&(tracking||!UI<ScrollViewer>("Scroll").IsMouseOver))Reveal(current);
+            if((speaker!=null||tracking)&&!full&&current>=0&&!dragging&&(tracking||!UI<ScrollViewer>("Scroll").IsMouseOver))Reveal(current,true);
         }
     }
     // Defer scrolling until WPF has measured the row. A queued request may
     // belong to a different song or a row replaced by a timing/paragraph edit.
-    void Reveal(int id){
+    readonly System.Diagnostics.Stopwatch followClock=new System.Diagnostics.Stopwatch();
+    ScrollViewer following;
+    double followFrom,followTo;
+    void StopFollowing(){
+        if(following!=null)CompositionTarget.Rendering-=FollowFrame;
+        following=null;followClock.Reset();
+    }
+    void FollowFrame(object sender,EventArgs e){
+        var view=following;
+        if(view==null||!shown||ended||full||dragging||!view.IsVisible||
+           (speaker==null&&!tracking)||(!tracking&&view.IsMouseOver)){
+            StopFollowing();return;
+        }
+        double t=Math.Min(1,followClock.Elapsed.TotalSeconds/.38);
+        double offset=followFrom+(followTo-followFrom)*t*t*(3-2*t);
+        if(t>=1)StopFollowing();
+        view.ScrollToVerticalOffset(offset);
+    }
+    void FollowRow(ScrollViewer view,double top,double height){
+        double h=view.ViewportHeight;
+        if(top>=0&&top<=.61*h&&top+height<=h)return;
+        double target=Math.Min(view.ScrollableHeight,Math.Max(0,view.VerticalOffset+top-Math.Min(.56*h,Math.Max(0,h-height))));
+        if(following==view&&Math.Abs(followTo-target)<1)return;
+        StopFollowing();
+        double delta=Math.Abs(view.VerticalOffset-target);
+        if(delta<1)return;
+        // A seek should show the chosen words immediately, without racing
+        // through all intervening lyrics.
+        if(top<0||top>=h||delta>.55*h){view.ScrollToVerticalOffset(target);return;}
+        following=view;followFrom=view.VerticalOffset;followTo=target;
+        followClock.Restart();CompositionTarget.Rendering+=FollowFrame;
+    }
+    void Reveal(int id,bool automatic=false){
         if(id<0||id>=chips.Count||!shown||full)return;
         var chip=chips[id];
         Win.Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(()=>{
@@ -407,6 +538,12 @@ namespace VoiceRoom {
             if(!scroll.IsAncestorOf(chip)||!chip.IsArrangeValid||scroll.ViewportHeight<=0)return;
             try{
                 double top=chip.TranslatePoint(new Point(),scroll).Y;
+                if(automatic){
+                    if(current==id&&(speaker!=null||tracking)&&(tracking||!scroll.IsMouseOver))
+                        FollowRow(scroll,top,chip.ActualHeight);
+                    return;
+                }
+                StopFollowing();
                 if(top<0||top+chip.ActualHeight>scroll.ViewportHeight)
                     scroll.ScrollToVerticalOffset(Math.Max(0,scroll.VerticalOffset+top-.29*scroll.ViewportHeight));
             }catch(InvalidOperationException ex){CrashReports.Log("Lyric scroll skipped",ex);}
@@ -435,7 +572,8 @@ namespace VoiceRoom {
             string error=speaker.Error;Pause();
             if(error!=null){Save();Status("Playback paused. "+error+" Press Play to retry.");return;}
             now=0;
-        }else now=speaker.Seconds;
+            reviewing=false;B("PreviewTake").Content="Preview take";
+        }else now=speaker.Seconds+playbackOffset;
         Paint();
     }
     internal PartRequest Request(PartRequest current,bool force){

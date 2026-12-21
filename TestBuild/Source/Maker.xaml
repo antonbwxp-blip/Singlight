@@ -7,7 +7,7 @@
  <Border Style="{DynamicResource panel}" Padding="18,10">
   <Grid>
    <Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition Height="48"/><RowDefinition Height="28"/></Grid.RowDefinitions>
-    <TextBlock Text="Spotify or YouTube" FontSize="17" FontWeight="SemiBold"/>
+    <TextBlock Text="Find a song" FontSize="17" FontWeight="SemiBold"/>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
      <CheckBox x:Name="Auto" HorizontalAlignment="Right" IsChecked="True" ToolTip="While the video tab is active, import one YouTube video directly or send a Spotify track to SpotiSaver. Turn off to disable clipboard detection. Pasting a YouTube link starts a verified import.">Auto-download copied links</CheckBox>
     </StackPanel>
@@ -15,9 +15,9 @@
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="88"/><ColumnDefinition Width="158"/></Grid.ColumnDefinitions>
     <Border CornerRadius="9" Background="{DynamicResource SlInset}" BorderBrush="{DynamicResource SlEdge}" BorderThickness="1" Height="42">
      <Grid Margin="12,0">
-      <Path Data="M 8,12 L 15,5 M 11,4 L 13,2 A 4,4 0 0 1 19,8 L 16,11 M 5,7 L 2,10 A 4,4 0 0 0 8,16 L 10,14" Stroke="{DynamicResource SlAccent}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" HorizontalAlignment="Left"/>
-      <TextBlock x:Name="Placeholder" Text="Paste a Spotify track or YouTube video link" Margin="35,0,0,0" IsHitTestVisible="False" Foreground="{DynamicResource SlSubtle}" TextTrimming="CharacterEllipsis"/>
-      <TextBox x:Name="Address" AutomationProperties.Name="Spotify track or YouTube video link" Margin="34,0,0,0" MaxLength="2048" Foreground="{DynamicResource SlText}" Background="Transparent" BorderThickness="0" CaretBrush="{DynamicResource SlText}" VerticalContentAlignment="Center" FontSize="15"/>
+      <Path Data="M 15,8 A 7,7 0 1 1 1,8 A 7,7 0 1 1 15,8 M 13,13 L 19,19" Stroke="{DynamicResource SlAccent}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+      <TextBlock x:Name="Placeholder" Text="Search by song or artist, or paste a Spotify or YouTube link" Margin="35,0,0,0" IsHitTestVisible="False" Foreground="{DynamicResource SlSubtle}" TextTrimming="CharacterEllipsis"/>
+      <TextBox x:Name="Address" AutomationProperties.Name="Search songs or paste a Spotify or YouTube link" ToolTip="Search terms are sent to YouTube. Paste a song link for a direct import." Margin="34,0,0,0" MaxLength="2048" Foreground="{DynamicResource SlText}" Background="Transparent" BorderThickness="0" CaretBrush="{DynamicResource SlText}" VerticalContentAlignment="Center" FontSize="15"/>
      </Grid>
     </Border>
     <Button Grid.Column="1" Margin="9,0,0,0" x:Name="Paste">Paste</Button>
@@ -192,4 +192,28 @@
    <Button x:Name="Send" Grid.Column="1" HorizontalAlignment="Right" Width="172" Margin="0,0,9,0" Height="43" Background="{DynamicResource SlAccent}" Foreground="{DynamicResource SlOnAccent}" Visibility="Collapsed">Record with Video</Button>
   </Grid>
  </Grid>
+ <Border x:Name="SearchMenu" Grid.RowSpan="3" Panel.ZIndex="40" Visibility="Collapsed" VerticalAlignment="Top" Margin="19,88,265,0" Padding="6" Background="{DynamicResource SlPanel}" BorderBrush="{DynamicResource SlEdge}" BorderThickness="1" CornerRadius="12">
+  <ListBox x:Name="SongSuggestions" AutomationProperties.Name="Song suggestions" Focusable="False" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" MaxHeight="364">
+   <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
+    <Setter Property="Focusable" Value="False"/><Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+     <Border x:Name="Choice" CornerRadius="8" Background="Transparent" Padding="12,5"><ContentPresenter/></Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsSelected" Value="True"><Setter TargetName="Choice" Property="Background" Value="{DynamicResource SlAccentWash}"/></Trigger>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Choice" Property="Background" Value="{DynamicResource SlControl}"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+   </Style></ListBox.ItemContainerStyle>
+   <ListBox.ItemTemplate><DataTemplate>
+    <DockPanel Height="42">
+     <TextBlock DockPanel.Dock="Right" Text="{Binding Length}" Width="51" TextAlignment="Right" FontSize="13" Foreground="{DynamicResource SlSubtle}"/>
+     <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" Margin="12,0,0,0" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SlAccent}"/>
+     <StackPanel VerticalAlignment="Center">
+      <TextBlock Text="{Binding Title}" FontSize="15" Foreground="{DynamicResource SlText}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+      <TextBlock Text="{Binding Artist}" Style="{StaticResource small}" TextTrimming="CharacterEllipsis"/>
+     </StackPanel>
+    </DockPanel>
+   </DataTemplate></ListBox.ItemTemplate>
+  </ListBox>
+ </Border>
 </Grid>

@@ -12,7 +12,7 @@ try {
         if($job.ExitCode -ne 0){throw 'Desktop check failed'}
         Get-Content ..\Check.log
         $opts=(Get-Content Studio.rsp) -replace '^/out:.*','/out:..\PartTests.exe' -replace '^/target:.*','/target:exe' -replace '^/main:.*','/main:VoiceRoom.PartChecks'
-        Set-Content PartTests.rsp -Value ($opts+@('/define:PARTCHECK','TestParts.cs')) -Encoding ASCII
+        Set-Content PartTests.rsp -Value ($opts+@('/define:PARTCHECK','TestParts.cs','Test31.cs')) -Encoding ASCII
         & "$fx\csc.exe" "/lib:$fx\WPF" '@PartTests.rsp'
         if($LASTEXITCODE){throw 'Test build failed'}
         Push-Location ..

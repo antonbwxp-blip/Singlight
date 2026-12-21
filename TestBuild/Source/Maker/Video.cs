@@ -188,7 +188,7 @@ namespace Singlight {
      else{using(var b=new SolidBrush(color))for(int i=0;i<15;i++){int hh=30+random.Next(160);g.FillRectangle(b,843+i*16,287-hh/2,9,hh);}}
      g.ResetClip();
     }
-    string wave=preview?null:p.PathFor("Wave.dat");byte[] peaks=File.Exists(wave)?File.ReadAllBytes(wave):new byte[0];
+    string wave=preview?null:p.ForListening("Wave.dat");byte[] peaks=File.Exists(wave)?File.ReadAllBytes(wave):new byte[0];
     var bars=new StringBuilder();
     for(int i=0;i<220;i++){
      int x=190+i*7,n=peaks.Length==220?2+(int)(peaks[i]*.13):random.Next(4,25);

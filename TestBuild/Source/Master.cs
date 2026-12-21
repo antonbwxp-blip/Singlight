@@ -9,6 +9,9 @@ namespace VoiceRoom {
     public int Tune=60;
     public Performance Study;
     public SingerProfile Personal;
+    internal ReferenceSound Shape;
+    internal PartPlan Parts;
+    internal bool FixedTiming;
     public byte[] SongGuide;
     public byte[] Guide;
     public int GuideOffset;
@@ -29,7 +32,7 @@ namespace VoiceRoom {
         var s=Copy();var f=s.Fx;
         if(!f.AnyGroup)s.Bypass=true;
         if(!f.EssentialsOn){
-            f.Wet=100;f.Fix=f.Rebuild=f.Reverb=f.Blend=s.Reduction=s.Tune=0;
+            f.Wet=100;f.Fix=f.Rebuild=f.Follow=f.Reverb=f.Blend=s.Reduction=s.Tune=0;
         }
         if(!f.HarmoniesOn)f.Harmony=0;
         if(!f.MicrophoneOn){f.AutoEq=f.SmartEq=f.Adapt=f.Declip=0;s.Personal=null;}
@@ -163,14 +166,9 @@ namespace VoiceRoom {
         if(raw.Length<R/6)throw new Exception("This take is too short. Record for at least a second.");
         var fx=settings.Fx;var analysis=new TakeAnalysis();
         var filtered=dryOnly?raw:(float[])raw.Clone();
-        double rebuild=dryOnly?0:Limit(fx.Rebuild*.01,0,1);
-        if(rebuild>0&&fx.MicrophoneOn){
-            fx.Declip=Math.Max(fx.Declip,(int)(100*rebuild));
-            fx.AutoEq=Math.Max(fx.AutoEq,(int)(78*rebuild));
-            fx.SmartEq=Math.Max(fx.SmartEq,(int)(65*rebuild));
-            fx.Adapt=Math.Max(fx.Adapt,(int)(85*rebuild));
-        }
-        if(rebuild>0)VoiceRepair.RepairDropouts(filtered,rebuild);
+        double rescue=dryOnly?0:Limit(Math.Max(fx.Fix,fx.Rebuild)*.01,0,1);
+        double follow=dryOnly||settings.Shape==null&&settings.SongGuide==null&&settings.Guide==null?0:Limit(fx.Follow*.01,0,1);
+        if(rescue>0)VoiceRepair.RepairDropouts(filtered,rescue);
         if(!dryOnly)Smart.Repair(filtered,fx.Declip,analysis);double lp=0,lp2=0;
         if(!dryOnly&&fx.MicrophoneOn)for(int i=0;i<raw.Length;i++){
             lp+=.0072*(filtered[i]-lp);double s=filtered[i]-lp;lp2+=.0072*(s-lp2);filtered[i]=(float)(s-lp2);
@@ -187,9 +185,8 @@ namespace VoiceRoom {
         int reduction=preview?Smart.ApplyProfile(reference.Profile,fx,settings.Reduction,analysis):
             r.Quiet?settings.Reduction:Smart.Inspect(filtered,r.From,r.To,fx,settings.Reduction,analysis);
         if(!dryOnly&&settings.Personal!=null)settings.Personal.Apply(fx,analysis);
-        double rescue=dryOnly?0:Math.Max(fx.Fix*.01,.82*rebuild);
-        double strength=Math.Max(reduction*.01,.58*rescue);
-        double wetNoise=Math.Max(settings.Reduction==0?0:fx.NoiseWet*.01,rescue);
+        double strength=reduction*.01;
+        double wetNoise=settings.Reduction==0?0:fx.NoiseWet*.01;
         float[] cleaned=!dryOnly&&strength>0&&wetNoise>0?new VoiceMask().Clean(filtered,strength,progress,preview&&reference.NoiseProfile.Low!=null?reference.NoiseProfile:r.NoiseProfile):filtered;
         if(cleaned!=filtered&&wetNoise<1)BlendDry(cleaned,filtered,wetNoise);
         r.ReferenceGuide=settings.SongGuide??settings.Guide;
@@ -205,14 +202,17 @@ namespace VoiceRoom {
         progress(76);
         if(dryOnly){r.Vocal=part;if(!preview)r.InputGain=Limit(.13/RefLevel(part),.06,15);}
         else{
-            double pitchWet=Math.Max(settings.Tune==0?0:fx.TuneWet*.01,rescue);
+            int songAt=r.From+settings.Delay*48+settings.GuideOffset+nudge;
+            double pitchWet=settings.Tune==0?0:fx.TuneWet*.01;
             if(preview?!reference.Quiet:!r.Quiet)Smart.Equalize(part,fx,analysis);
-            pitchWet=Math.Max(pitchWet,rebuild);
-            if(rebuild>0&&settings.Guide!=null&&settings.Delay==0)
-                VoiceRepair.AlignPhrases(part,settings.Guide,r.From+settings.GuideOffset+nudge,rebuild);
+            byte[] melody=settings.Guide;
+            if(follow>0&&!settings.FixedTiming&&settings.Delay==0){
+                var timing=settings.SongGuide??melody;
+                if(timing!=null)VoiceRepair.AlignPhrases(part,timing,songAt,follow,settings.Parts);
+            }
             if(pitchWet>0){
                 var before=pitchWet<1?(float[])part.Clone():null;
-                Pitch.Correct(part,Math.Max(settings.Tune*.01,Math.Max(rebuild,.96*rescue)),settings.Guide,r.From+settings.Delay*48+settings.GuideOffset+nudge,rebuild);
+                Pitch.Correct(part,settings.Tune*.01,melody,songAt,follow,settings.Parts);
                 if(before!=null)BlendDry(part,before,pitchWet);
             }
             if(rescue>0&&fx.DynamicsOn){
@@ -223,9 +223,11 @@ namespace VoiceRoom {
                 BlendDry(part,before,rescue);
             }
             r.InputGain=preview?reference.InputGain:Limit(.13/RefLevel(part),.06,15);
-            VocalProcessor.Tone(part,fx,r.InputGain);Fade(part,1);
+            VocalProcessor.Tone(part,fx,r.InputGain);
+            if(follow>0&&settings.Shape!=null)settings.Shape.Shape(part,songAt,settings.Parts,follow,fx.Reverb>0);
+            Fade(part,1);
             progress(81);
-            r.Vocal=VocalProcessor.Space(part,fx,out r.VocalChannels,clock,preview);
+            r.Vocal=VocalProcessor.Space(part,fx,out r.VocalChannels,clock,preview,settings.Shape,songAt);
             if(fx.Harmony>0&&r.Study!=null)Pitch.Harmonize(part,r.Vocal,fx.HarmonyMode,r.Study.Key,fx.Harmony);
             r.OutputGain=preview?reference.OutputGain:Limit(.149/RefLevel(r.Vocal),.12,4);
             Finish(r.Vocal,r.VocalChannels,r.OutputGain);
@@ -303,6 +305,8 @@ namespace VoiceRoom {
                     r.Mix[(j-begin)*2+ch]=(float)(voice*switchGain*settings.Voice*.01+music);
                 }
             }
+            if(blend>0&&settings.Shape!=null&&settings.Music>0&&settings.Voice>0)
+                settings.Shape.Match(r.Mix,begin+settings.SongOrigin,blend);
             Finish(r.Mix,2,.91);
         }
         progress(96);return r;

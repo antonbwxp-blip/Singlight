@@ -52,6 +52,7 @@ namespace Singlight {
    return !NoVideo&&File.Exists(PathFor("Karaoke.mp4"))&&(!Dual||File.Exists(PathFor("WithVocals.mp4")))&&(!ACappella||File.Exists(PathFor("ACappella.mp4")));
   }}
   public int VocalMode;
+  public bool EnhancedRemoval,UltraRemoval;
   public int VideoCopy,LyricsCopy;
   [ScriptIgnore] public int ProjectCopy;
   [ScriptIgnore] public string SavedNote{
@@ -69,6 +70,16 @@ namespace Singlight {
   public byte[] Guide(){
    if(String.IsNullOrEmpty(PitchGuide)||PitchGuide.Length>82000)return null;
    try{return Convert.FromBase64String(PitchGuide);}catch(FormatException){return null;}
+  }
+  Lazy<LocalUltra> localSource;
+  internal LocalUltra LocalMusic{get{return localSource==null?null:localSource.Value;}}
+  internal bool UsingUltra{get{return UltraRemoval||LocalMusic!=null&&File.Exists(LocalMusic.Bed);}}
+  internal string ForListening(string name){
+   if(LocalMusic!=null&&File.Exists(LocalMusic.Bed)){
+    if(name=="Instrumental.mp3")return LocalMusic.Bed;
+    if(name=="Wave.dat"&&File.Exists(LocalMusic.Wave))return LocalMusic.Wave;
+   }
+   return PathFor(name);
   }
   public string PathFor(string name){
    if(name=="Song.singlight")name=SafeFiles.Name(name,ProjectCopy);
@@ -92,6 +103,7 @@ namespace Singlight {
    foreach(Line l in p.Lines)if(l.Singer<1||l.Singer>3)l.Singer=1;
    // Older live-only projects marked all three stems as video choices.
    if(p.LiveAudio&&!p.VideoOnly&&p.Dual&&p.ACappella&&!File.Exists(p.PathFor("Karaoke.mp4"))&&!p.OutputsSelected)p.NoVideo=true;
+   p.localSource=new Lazy<LocalUltra>(()=>LocalUltra.Find(p));
    return p;
   }
   public bool OutputsSelected;
@@ -202,21 +214,22 @@ namespace Singlight {
   const string Raw="-f s16le -ar 44100 -ac 2 -i ";
   // Changing the export choices on an existing song must not silently
   // change which MP3 its editor uses or overwrite any previous video.
-  internal void CopyOutputs(Project source,string destination,bool hq,string lang,string theme,int height){
+  internal void CopyOutputs(Project source,string destination,bool hq,string lang,string theme,int height,bool ultra=false){
    string original=source.PathFor(source.KeepVocals?"Instrumental.mp3":"Original.singlight.mp3");
-   string bed=source.PathFor(source.KeepVocals?"Backing.singlight.mp3":"Instrumental.mp3");
+   string bed=source.ForListening(source.KeepVocals?"Backing.singlight.mp3":"Instrumental.mp3");
    string vocals=source.PathFor("ACappella.mp3");
    bool needVoice=CreateLive||ACappella,needFull=CreateLive||!InstrumentalOnly,needBed=CreateLive||!KeepVocals;
    if(needFull&&!File.Exists(original))throw new IOException("This older project is missing the original mix. Choose the original MP3 to create these outputs.");
    if(needVoice&&!File.Exists(vocals)||needBed&&!File.Exists(bed)){
     if(!File.Exists(original)||!File.Exists(source.PathFor("Lyrics.lrc")))throw new IOException("Choose the original MP3 to generate the missing vocal or instrumental track.");
     bool duets=Duets;Duets=false;
-    try{Separate(original,destination,hq,lang,source.PathFor("Lyrics.lrc"),theme,height);}
+    try{Separate(original,destination,hq,lang,source.PathFor("Lyrics.lrc"),theme,height,ultra);}
     finally{Duets=duets;}
     Song.Lines=source.Lines;Song.Report=source.Report;Song.LyricSource=source.LyricSource;
     Song.Transpose=source.Transpose;Song.Save();return;
    }
    var copy=Json().Deserialize<Project>(Json().Serialize(source));
+   if(source.UsingUltra)copy.UltraRemoval=copy.EnhancedRemoval=true;
    copy.ProjectCopy=copy.VideoCopy=copy.VocalCopy=copy.FullCopy=copy.LyricsCopy=0;
    copy.OutputsSelected=true;copy.NoVideo=SkipVideo;copy.VideoOnly=!CreateLive;copy.LiveAudio=CreateLive;
    copy.ACappella=ACappella;copy.VocalsOnly=VocalsOnly;copy.KeepVocals=copy.ExplicitVocalName=KeepVocals;
@@ -232,10 +245,10 @@ namespace Singlight {
    if(needVoice)SafeFiles.Copy(vocals,copy.PathFor("ACappella.mp3"),Cancel);
    if(copy.Dual||copy.StoredOriginal)SafeFiles.Copy(original,copy.PathFor("Original.singlight.mp3"),Cancel);
    copy.Original=KeepVocals?copy.PathFor("Instrumental.mp3"):needFull?copy.PathFor("Original.singlight.mp3"):"";
-   foreach(string asset in new[]{"Cover.png","Wave.dat"})if(File.Exists(source.PathFor(asset)))SafeFiles.Copy(source.PathFor(asset),copy.PathFor(asset),Cancel);
+   foreach(string asset in new[]{"Cover.png","Wave.dat"})if(File.Exists(source.ForListening(asset)))SafeFiles.Copy(source.ForListening(asset),copy.PathFor(asset),Cancel);
    copy.Save();Song=copy;
   }
-  public void Separate(string file,string output,bool hq,string lang,string lrc,string theme,int height){
+  public void Separate(string file,string output,bool hq,string lang,string lrc,string theme,int height,bool ultra=false){
    if(!File.Exists(file)||!String.Equals(Path.GetExtension(file),".mp3",StringComparison.OrdinalIgnoreCase))throw new Exception("Select an MP3 recording first.");
    Work=Temp();
    try{
@@ -252,7 +265,7 @@ namespace Singlight {
     string stem=Path.Combine(output,name.TrimEnd(' ','.')+(SkipVideo?" - Live lyrics":VocalsOnly?" - A Cappella":KeepVocals?" - With vocals":" - Karaoke")),folder=stem;
     for(int n=2;Directory.Exists(folder)||File.Exists(folder);n++)folder=stem+" ("+n+")";
     Directory.CreateDirectory(folder);
-    Song=new Project{OutputsSelected=true,NoVideo=SkipVideo,LiveAudio=CreateLive,VideoOnly=!CreateLive,DetectedKey=DetectedKey,OriginalKey=OriginalKey,NamedVideo=true,ACappella=ACappella,VocalsOnly=VocalsOnly,Dual=!KeepVocals&&!InstrumentalOnly,KeepVocals=KeepVocals,ExplicitVocalName=KeepVocals,VocalMode=KeepVocals?2:hq?1:0,Original=file,Hash=sig,Title=title,Artist=artist,AudioStem=SongName.Stem(artist,title),Duration=duration,Folder=folder,Theme=theme,Height=height};
+    Song=new Project{OutputsSelected=true,NoVideo=SkipVideo,LiveAudio=CreateLive,VideoOnly=!CreateLive,DetectedKey=DetectedKey,OriginalKey=OriginalKey,NamedVideo=true,ACappella=ACappella,VocalsOnly=VocalsOnly,Dual=!KeepVocals&&!InstrumentalOnly,KeepVocals=KeepVocals,ExplicitVocalName=KeepVocals,UltraRemoval=ultra,EnhancedRemoval=hq,VocalMode=KeepVocals?2:hq?1:0,Original=file,Hash=sig,Title=title,Artist=artist,AudioStem=SongName.Stem(artist,title),Duration=duration,Folder=folder,Theme=theme,Height=height};
     try{FF("-protocol_whitelist file,pipe -f mp3 -i input.mp3 -map 0:v:0 -an -frames:v 1 -vf scale=640:640:force_original_aspect_ratio=increase,crop=640:640 cover.png");if(File.Exists(W("cover.png")))File.Copy(W("cover.png"),Song.PathFor("Cover.png"));}catch(Exception){Cancel.ThrowIfCancellationRequested();}
     if(lrc!=null){
      if(Path.GetDirectoryName(lrc)==Path.Combine(Home,"timings") && Path.GetFileNameWithoutExtension(lrc)!=sig)throw new Exception("This recording changed. Choose the MP3 again before using its saved lyrics.");
@@ -262,7 +275,13 @@ namespace Singlight {
     bool analyze=true; // Isolated vocals also drive automatic alignment of imported lyrics.
     if(analyze){
     Report(3,KeepVocals&&!ACappella?"Finding vocals for timing only":"Separating vocals and instruments");
-    Run("Separate.exe",Q(Work)+(hq?" hq ":" standard ")+AnalysisThreads,s=>{int n;if(int.TryParse(s,out n))Report(3+54*n/100,KeepVocals&&!ACappella?"Analyzing vocals for lyrics only   "+n+"%":"Separating vocals   ·   "+n+"%");});
+    string options=Q(Work)+(ultra?" ultra ":hq?" hq ":" standard ")+AnalysisThreads;
+    Action<string> show=s=>{int n;if(int.TryParse(s,out n))Report(3+54*n/100,KeepVocals&&!ACappella?"Analyzing vocals for lyrics only   "+n+"%":(ultra?"Ultra separation + instrumental repair   ·   ":"Separating vocals   ·   ")+n+"%");};
+    // Isolate the GPU driver in the helper. A driver failure cannot take
+    // down the editor, and cancellation never starts a replacement worker.
+    try{Run("Separate.exe",options+" gpu",show);}
+    catch(OperationCanceledException){throw;}
+    catch(Exception){Cancel.ThrowIfCancellationRequested();Run("Separate.exe",options,show);}
     if(new FileInfo(W("back.pcm")).Length!=new FileInfo(W("mix.pcm")).Length)throw new Exception("The audio length changed during separation.");
     }
     if(analyze)FF(Raw+"back.pcm -codec:a libmp3lame -b:a 320k instrumental.mp3");
@@ -548,7 +567,7 @@ namespace Singlight {
     string target=Path.Combine(p.Folder,stem+".mp3");
     string vocals=Path.Combine(p.Folder,stem+" - A Cappella.mp3");
     if(!File.Exists(target)&&(!(p.ACappella||p.LiveAudio)||!File.Exists(vocals))){
-     SafeFiles.Copy(p.PathFor("Instrumental.mp3"),target,Cancel);
+     SafeFiles.Copy(p.ForListening("Instrumental.mp3"),target,Cancel);
      if(p.ACappella||p.LiveAudio)SafeFiles.Copy(p.PathFor("ACappella.mp3"),vocals,Cancel);
      p.AudioStem=stem;p.VideoCopy=p.VocalCopy=p.FullCopy=0;
     }
@@ -558,7 +577,7 @@ namespace Singlight {
    try{
     Report(initial,"Designing the lyric video");
     SafeFiles.Retry("Preparing lyric video",p.Folder,()=>{Video.Design(p,Work);return true;},Cancel);
-    SafeFiles.Copy(p.PathFor(p.VocalsOnly?"ACappella.mp3":"Instrumental.mp3"),W("audio.mp3"),Cancel);
+    SafeFiles.Copy(p.ForListening(p.VocalsOnly?"ACappella.mp3":"Instrumental.mp3"),W("audio.mp3"),Cancel);
     int height=p.Height==720?720:1080;double total=p.Duration+3;
     string transpose=VoiceRoom.SongKey.Filter(p.Transpose);
     // Repeat the already decoded static textures. Keep rotation, moving

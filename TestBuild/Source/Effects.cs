@@ -6,12 +6,14 @@ namespace VoiceRoom {
     // Missing fields in older presets default to enabled.
     public bool EssentialsOn=true,HarmoniesOn=true,MicrophoneOn=true,DynamicsOn=true,SpaceOn=true;
     internal bool AnyGroup{get{return EssentialsOn||HarmoniesOn||MicrophoneOn||DynamicsOn||SpaceOn;}}
-    public int Rebuild=0,Fix=0,Blend=0,Wet=100,Harmony,HarmonyMode;
+    // Rebuild is read only for older presets. Never opt them into Follow.
+    public int Rebuild=0,Fix=0,Follow=0,Blend=0,Wet=100,Harmony,HarmonyMode;
     // The new rack has one parallel mix. Legacy per-insert blend values
     // must not silently attenuate effects after their controls disappear.
     public void GlobalMix(){
         BodyWet=ClarityWet=AirWet=CompWet=EssWet=DriveWet=WidthWet=ReverbWet=EchoWet=LevelWet=TuneWet=NoiseWet=100;
-        Wet=Math.Max(0,Math.Min(100,Wet));Rebuild=Math.Max(0,Math.Min(100,Rebuild));
+        Wet=Math.Max(0,Math.Min(100,Wet));Fix=Math.Max(0,Math.Min(100,Math.Max(Fix,Rebuild)));Rebuild=0;
+        Follow=Math.Max(0,Math.Min(100,Follow));
     }
     public int AutoEq=65,SmartEq=50,Adapt=70,Declip=80;
     public int BodyWet=100,ClarityWet=100,AirWet=100,CompWet=100,EssWet=100,DriveWet=100,WidthWet=100,ReverbWet=100,EchoWet=100,LevelWet=100,TuneWet=100,NoiseWet=100;
@@ -42,7 +44,7 @@ namespace VoiceRoom {
         }
     }
     Effects(int body,int clarity,int air,int comp,int ess,int drive,int width,int verb,int decay,int echo,int time,int level){
-        Body=body;Clarity=clarity;Air=air;Comp=comp;Ess=ess;Drive=drive;Width=width;Reverb=verb;Decay=decay;Echo=echo;Time=time;Level=level;
+        Blend=36;Body=body;Clarity=clarity;Air=air;Comp=comp;Ess=ess;Drive=drive;Width=width;Reverb=verb;Decay=decay;Echo=echo;Time=time;Level=level;
     }
  }
  internal static class VocalProcessor {
@@ -166,7 +168,7 @@ namespace VoiceRoom {
             r=(damp[0]-damp[1]+damp[2]-damp[3]-damp[4]-damp[5]+damp[6]+damp[7])*.33;
         }
     }
-    internal static float[] Space(float[] dry,Effects fx,out int channels,int clock=0,bool preview=false){
+    internal static float[] Space(float[] dry,Effects fx,out int channels,int clock=0,bool preview=false,ReferenceSound shape=null,int origin=0){
         fx=fx.Copy();fx.Width=fx.Width*fx.WidthWet/100;fx.Echo=fx.Echo*fx.EchoWet/100;fx.Reverb=fx.Reverb*fx.ReverbWet/100;
         channels=fx.Reverb+fx.Width+fx.Echo+fx.Harmony==0?1:2;
         if(channels==1)return dry;
@@ -176,14 +178,20 @@ namespace VoiceRoom {
         var room=fx.Reverb>0?new Ambience(fx.Decay*.01):null;
         var echo=new double[fx.Time*48];int cursor=0;
         double low=0,high=0,smoothed=0,duck=0,voice=0;
-        double verb=fx.Reverb*.012,send=fx.Echo*.012,wide=fx.Width*.0048;
+        double verb=fx.Reverb*.012,send=fx.Echo*.012,wide=fx.Width*.0048,layer=.65,sustain=0;
         for(int i=0;i<frames;i++){
             double s=i<dry.Length?dry[i]:0;
             double l=s,r=s;
             if(wide>0){
                 double a=Tap(dry,i-872-77*Math.Sin(.000083*(i+clock))-39*Math.Sin(.000174*(i+clock)));
                 double b=Tap(dry,i-1247-91*Math.Sin(.000069*(i+clock)+1.7)-46*Math.Sin(.000199*(i+clock)));
-                l+=a*wide;r+=b*wide;
+                // Leave attacks centered. Open up on sustained vowels and
+                // sections where the reference has strong layers.
+                sustain+=.00027*(Math.Min(1,voice*10)-sustain);
+                double target=shape==null?.72:shape.LayerAt(origin+i);
+                layer+=.00018*(target-layer);
+                double width=wide*(.38+.94*layer)*(.42+.68*sustain);
+                l+=a*width;r+=b*width;
             }
             voice+=(Math.Abs(s)-voice)*(Math.Abs(s)>voice?.006:.00012);
             duck=1/(1+voice*10);

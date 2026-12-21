@@ -15,7 +15,7 @@ namespace VoiceRoom {
         var paint=(SolidColorBrush)new BrushConverter().ConvertFromString(color);paint.Freeze();return paint;
     }
     internal static readonly Brush[] ColorsByRole=Enumerable.Range(0,5).Select(i=>(Brush)StudioColors.Get("Part"+i)).ToArray();
-    static readonly Brush[] darkRoles={Ink("#85EAC0"),Ink("#D2B3FF"),Ink("#95CDFF"),Ink("#BEC1CF"),Ink("#FFD397")};
+    static readonly Brush[] darkRoles={Ink("#BFCCFF"),Ink("#D2B3FF"),Ink("#95CDFF"),Ink("#BEC1CF"),Ink("#FFD397")};
     Brush RoleInk(PartRole r){return (score.Color==0?ColorsByRole:darkRoles)[(int)r];}
     internal void ThemeChanged(){if(score!=null){Reset(score);Paint(lastTime);}}
     internal static readonly string[] Fonts={"Segoe UI","Georgia","Trebuchet MS","Arial"};
@@ -155,6 +155,7 @@ namespace VoiceRoom {
         }
     }
     Row leaving,finished,active,coming;
+    internal static FontFamily Face(int index){return new FontFamily(Fonts[Math.Max(0,Math.Min(Fonts.Length-1,index))]);}
     FontFamily family;
     double progress=-1;
     DropShadowEffect glowEffect;
@@ -203,6 +204,7 @@ namespace VoiceRoom {
         sweep.GradientStops.Add(sung);sweep.GradientStops.Add(pending);
         RenderOptions.SetBitmapScalingMode(cover,BitmapScalingMode.HighQuality);
         SizeChanged+=delegate{Place();};
+        Unloaded+=delegate{StopMotion();};
     }
     internal void Artwork(Singlight.Project song){
         ImageBrush artwork=null;
@@ -277,15 +279,16 @@ namespace VoiceRoom {
         if(score!=null){Reset(score);Paint(lastTime);}
     }
     internal void Reset(Arrangement a){
+        StopMotion();
         score=a;previous=-1;runs=null;
-        family=new FontFamily(Fonts[Math.Max(0,Math.Min(Fonts.Length-1,a.Font))]);
+        family=Face(a.Font);
         duet=a.Words.Any(w=>Arrangement.RoleFor(w.Role)==PartRole.Me)&&
              a.Words.Any(w=>Arrangement.RoleFor(w.Role)==PartRole.Backing);
         mine.Prepare(a,PartRole.Me,duet);second.Prepare(a,PartRole.Backing,duet);
         countSlot.Visibility=duet?Visibility.Collapsed:Visibility.Visible;
         var only=a.Words.Length>0?Arrangement.RoleFor(a.Words[0].Role):PartRole.Me;
         solo.Prepare(a,only,!duet);
-        
+
         mine.Aura.Visibility=second.Aura.Visibility=mine.Visibility=second.Visibility=duet?Visibility.Visible:Visibility.Collapsed;
         bool paper=a.Color==0&&StudioColors.Get("Panel").Color.R>145;
         solo.SetCountColor(RoleInk(only),paper);
@@ -315,6 +318,9 @@ namespace VoiceRoom {
         var row=new Row{First=first,Last=last,Words=new Run[last-first+1]};
         var line=row.Line;
         line.FontSize=Math.Max(12,Math.Min(130,score.Size*scale));
+        if(LiveControls)line.FontWeight=FontWeights.Normal;
+        // Let glyphs move through fractional pixels while the line grows.
+        TextOptions.SetTextHintingMode(line,TextHintingMode.Animated);
         line.FontFamily=family;line.FlowDirection=Flow(words[first].Text);
         line.Foreground=score.Color==0?StudioColors.Get("Text"):White;
         for(int i=first;i<=last;i++){
@@ -338,37 +344,78 @@ namespace VoiceRoom {
         return row;
     }
     void LoadRows(int word){
-        lyrics.Children.Clear();
+        StopMotion();
         left=StartOf(word);
-        finished=MakeRow(StartOf(left-1),true);
-        leaving=finished==null?null:MakeRow(StartOf(finished.First-1),true);
-        active=MakeRow(left,false);
+        if(coming!=null&&coming.First==left){
+            // Retain measured text, wrapping and transforms across the handoff.
+            if(leaving!=null)lyrics.Children.Remove(leaving.Line);
+            leaving=finished;finished=active;active=coming;
+            finished.Line.Effect=null;
+            for(int i=finished.First;i<=finished.Last;i++)
+                finished.Words[i-finished.First].Foreground=RoleInk(score.Words[i].Role);
+        }else{
+            lyrics.Children.Clear();
+            finished=MakeRow(StartOf(left-1),true);
+            leaving=finished==null?null:MakeRow(StartOf(finished.First-1),true);
+            active=MakeRow(left,false);
+        }
         right=active.Last;runs=active.Words;
         coming=MakeRow(right+1,false);
         active.Line.Effect=glowEffect;
         previous=-1;progress=-1;
     }
+    // Only interpolate the vertical movement. Word fill, singer cues and
+    // playback position stay on the original device clock.
+    Device moving;
+    double clockOffset,renderTime,sampleTime;
+    readonly System.Diagnostics.Stopwatch frameClock=new System.Diagnostics.Stopwatch();
+    internal void StopMotion(){
+        if(moving!=null)CompositionTarget.Rendering-=RenderScroll;
+        moving=null;frameClock.Reset();
+    }
+    void MoveRows(double seconds,Device playback){
+        if(playback==null||playback.Ended||!IsVisible||finished==null){
+            StopMotion();Scroll(seconds);return;
+        }
+        if(moving==playback&&Math.Abs(seconds-renderTime)<.10)return;
+        StopMotion();Scroll(seconds);
+        if(progress>=1)return;
+        moving=playback;renderTime=seconds;sampleTime=playback.Seconds;
+        clockOffset=seconds-sampleTime;
+        frameClock.Restart();
+        CompositionTarget.Rendering+=RenderScroll;
+    }
+    void RenderScroll(object sender,EventArgs e){
+        if(moving==null||moving.Ended||!IsVisible){StopMotion();return;}
+        double sample=moving.Seconds;
+        if(sample!=sampleTime){sampleTime=sample;frameClock.Restart();}
+        double age=frameClock.Elapsed.TotalSeconds;
+        if(age>.10){StopMotion();return;}
+        // The driver reports whole audio buffers. Bridge only the small gaps
+        // between them and never let a late sample pull the picture backwards.
+        renderTime=Math.Max(renderTime,sample+clockOffset+Math.Min(.02,age));
+        Scroll(renderTime);
+        if(progress>=1)StopMotion();
+    }
     void Scroll(double seconds){
-        // Positions are a pure function of audio time. Pause, seek and
-        // resuming a take never leave a queued animation running.
         double t=1;
         if(finished!=null){
             double began=score.Words[left-1].End;
-            double span=Math.Min(.42,Math.Max(.001,(score.Words[right].End-began)*.68));
+            double span=Math.Min(.64,Math.Max(.001,(score.Words[right].End-began)*.78));
             t=Math.Min(1,Math.Max(0,(seconds-began)/span));t=t*t*(3-2*t);
         }
         if(t==progress)return;
         progress=t;
         lyrics.OpacityMask=t<1?edges:null;
         bool first=finished==null,second=!first&&leaving==null;
-        if(leaving!=null)leaving.Position(25-42*t,.61-.1*t,.76*Math.Pow(1-t,3));
+        if(leaving!=null)leaving.Position(25-42*t,.61-.1*t,.76*(1-t)*(1-t));
         if(finished!=null){
             double from=second?62:90;
             finished.Position(from+(25-from)*t,1-.39*t,1-.24*t);
         }
         double start=second?127:155;
         active.Position(first?62:start+(90-start)*t,.68+.32*t,.67+.33*t);
-        if(coming!=null)coming.Position(first?127:201-46*t,.58+.1*t,.67*t*t);
+        if(coming!=null)coming.Position(first?127:201-46*t,.58+.1*t,.67*t);
     }
     internal void Paint(double seconds,Device playback=null){
         if(score==null)return;
@@ -378,7 +425,7 @@ namespace VoiceRoom {
         bg.StartPoint=new Point(.09+.09*Math.Cos(seconds*.3),.12+.12*Math.Sin(seconds*.22));
         bg.EndPoint=new Point(.9+.1*Math.Sin(seconds*.24),.9+.1*Math.Cos(seconds*.32));
         if(runs==null||id<left||id>right)LoadRows(id);
-        Scroll(seconds);
+        MoveRows(seconds,playback);
         bool before=seconds<current.Start,after=seconds>=current.End;
         int state=id*3+(before?1:after?2:0);
         if(previous!=state){

@@ -14,7 +14,7 @@ namespace VoiceRoom {
     public string Text,Voice,Section,Cast;
     public double Start,End;
     public int Row,Group;
-    public bool Manual,Estimate,BreakBefore,Sound;
+    public bool TextEdited,Manual,Estimate,BreakBefore,Sound;
     public PartRole Role;
     public string Label(){return Cast??Voice??(Group==3?"Both":Group==2?"Voice B":"Voice A");}
     internal PartWord Copy(){return (PartWord)MemberwiseClone();}
@@ -94,6 +94,14 @@ namespace VoiceRoom {
             word.Role=String.Equals(word.Voice,Lead,StringComparison.OrdinalIgnoreCase)?PartRole.Me:PartRole.Backing;
         }
     }
+    internal int Swap(int left,int right){
+        for(int i=left;i<=right;i++){
+            var word=Words[i];
+            word.Role=RoleFor(word.Role)==PartRole.Me?PartRole.Backing:PartRole.Me;
+            word.Manual=true;
+        }
+        return right-left+1;
+    }
     internal int Assign(int left,int right,PartRole role){
         for(int i=left;i<=right;i++){Words[i].Role=RoleFor(role);Words[i].Manual=true;}
         return right-left+1;
@@ -107,7 +115,7 @@ namespace VoiceRoom {
         if(index>0&&(Words[index-1].End>start||Math.Abs(Words[index-1].End-target.Start)<.001))Words[index-1].End=start;
         if(index+1<Words.Length&&(Words[index+1].Start<end||Math.Abs(Words[index+1].Start-target.End)<.001))Words[index+1].Start=end;
         var tokens=Regex.Split(text.Trim(),@"\s+");
-        var newWords=tokens.Select((t,i)=>{var w=target.Copy();w.Text=t;w.BreakBefore=i==0&&target.BreakBefore;w.Start=start+(end-start)*i/tokens.Length;
+        var newWords=tokens.Select((t,i)=>{var w=target.Copy();w.TextEdited=true;w.Text=t;w.BreakBefore=i==0&&target.BreakBefore;w.Start=start+(end-start)*i/tokens.Length;
             w.End=start+(end-start)*(i+1)/tokens.Length;w.Estimate=tokens.Length>1;return w;}).ToArray();
         Words=Words.Take(index).Concat(newWords).Concat(Words.Skip(index+1)).ToArray();return newWords.Length;
     }
@@ -115,6 +123,32 @@ namespace VoiceRoom {
         int lo=0,hi=Words.Length;
         while(lo<hi){int mid=(lo+hi)/2;if(Words[mid].End<=t)lo=mid+1;else hi=mid;}
         return Math.Min(lo,Words.Length-1);
+    }
+ }
+ // Private corrections are keyed by the same project and transcript identity as the arrangement.
+ internal static class LocalWordEdits {
+    internal sealed class Entry {
+        public double Start{get;set;}
+        public string Before{get;set;}
+        public string After{get;set;}
+    }
+    internal static Entry[] Read(string path){
+        var file=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"WordEdits",Path.GetFileName(path));
+        try{
+            if(File.Exists(file)&&new FileInfo(file).Length<262144)
+                return Singlight.Studio.Json().Deserialize<Entry[]>(File.ReadAllText(file))??new Entry[0];
+        }catch(Exception){ /* Optional notes must not block loading a song. */ }
+        return new Entry[0];
+    }
+    internal static void Apply(Arrangement a,Entry[] notes){
+        // Clear the bogus metadata label on older projects, leaving the singer role untouched.
+        if(SingerCredits.Promo(a.Lead))a.Lead=null;
+        foreach(var w in a.Words)if(SingerCredits.Promo(w.Voice))w.Voice=null;
+        foreach(var e in notes){
+            if(e==null||String.IsNullOrWhiteSpace(e.After)||!Regex.IsMatch(e.After,@"^[\p{L}\p{M}'’\-]{1,45}$"))continue;
+            var w=a.Words.FirstOrDefault(t=>!t.TextEdited&&Math.Abs(t.Start-e.Start)<.00001&&t.Text==e.Before);
+            if(w!=null){w.Text=e.After;w.TextEdited=true;}
+        }
     }
  }
  public sealed class PartBook {
@@ -130,6 +164,20 @@ namespace VoiceRoom {
 #else
     internal static string Storage=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Singlight Studio","Arrangements");
 #endif
+    // A portable installation may have a persistent Arrangements directory
+    // even when the user profile is read-only or temporary.
+#if PREVIEW || PARTCHECK || VERIFYAUDIO
+    internal static string Portable;
+#else
+    internal static string Portable=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Arrangements");
+#endif
+    internal string Alternate;
+    static string Newest(string path,string other){
+        string a=SafeFiles.SettingsInput(path);
+        if(other==null)return a;
+        string b=SafeFiles.SettingsInput(other);
+        return File.Exists(b)&&(!File.Exists(a)||File.GetLastWriteTimeUtc(b)>File.GetLastWriteTimeUtc(a))?b:a;
+    }
     internal static PartBook Read(Project song,string file){
         // The new key uses only the project and the original transcript.
         // Singer metadata, the order of JSON properties, and all editor changes
@@ -150,16 +198,15 @@ namespace VoiceRoom {
             writer.Flush();data.Position=0;
             path=Path.Combine(Storage,"live-"+BitConverter.ToString(sha.ComputeHash(data)).Replace("-","")+".json");
         }
-        string read=path;
-#if !PREVIEW && !PARTCHECK && !VERIFYAUDIO
-        if(!File.Exists(read)){
-            string local=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Arrangements",Path.GetFileName(path));
-            if(File.Exists(local)){
-                Directory.CreateDirectory(Storage);
-                File.Copy(local,path,false);
+        string alternate=null;
+        if(!String.IsNullOrEmpty(Portable)){
+            string local=Path.Combine(Portable,Path.GetFileName(path));
+            if(!String.Equals(path,local,StringComparison.OrdinalIgnoreCase)){
+                if(Directory.Exists(Portable)){alternate=path;path=local;}
+                else alternate=local;
             }
         }
-#endif
+        string read=Newest(path,alternate);
         if(!File.Exists(read)){
             string original=projectPath+"\n"+song.Hash+"\n"+Singlight.Studio.Json().Serialize(song.Lines.Count>0?song.Lines:song.Draft);
             using(var sha=SHA256.Create())read=Path.Combine(Storage,BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(original))).Replace("-","")+".json");
@@ -180,14 +227,28 @@ namespace VoiceRoom {
             var map=SingerCredits.Best(book.Active.Words.Select(w=>w.Text).ToArray(),sheets);
             if(map!=null)book.Active.Credits(map);
         }
+        var edits=LocalWordEdits.Read(path);
         foreach(var version in book.Versions){
+            LocalWordEdits.Apply(version,edits);
             version.Words[0].BreakBefore=false;
             foreach(var w in version.Words)w.Role=Arrangement.RoleFor(w.Role);
         }
-        book.FileName=path;return book;
+        book.FileName=path;book.Alternate=alternate;return book;
     }
     internal void Save(){
-        Directory.CreateDirectory(Storage);Singlight.SafeFiles.Write(FileName,Singlight.Studio.Json().Serialize(this));
+        string data=Singlight.Studio.Json().Serialize(this);
+        // Atomic draft/rename with .next recovery. Do not run the export
+        // retry loop on the WPF dispatcher for every singer assignment.
+        try{WriteSnapshot(FileName,data);}
+        catch(Exception e){
+            if(Alternate==null||!(e is IOException||e is UnauthorizedAccessException||e is System.ComponentModel.Win32Exception))throw;
+            WriteSnapshot(Alternate,data);
+            var prior=FileName;FileName=Alternate;Alternate=prior;
+        }
+    }
+    static void WriteSnapshot(string path,string data){
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        SafeFiles.WriteSettings(path,data,true);
     }
  }
 }

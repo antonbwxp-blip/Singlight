@@ -212,7 +212,7 @@
   <ContentControl x:Name="LivePane" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
   <Grid x:Name="RecordPane" Visibility="Collapsed">
    <Grid x:Name="TakeView" Margin="16,14,16,16">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="0.50*" MinWidth="364" MaxWidth="445"/></Grid.ColumnDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="32"/><ColumnDefinition Width="0.50*" MinWidth="364" MaxWidth="445"/></Grid.ColumnDefinitions>
     <Border x:Name="ChannelSidebar" Style="{StaticResource panel}" Width="292" Margin="0,0,16,0" Padding="15,13,9,12">
      <ScrollViewer x:Name="ChannelScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel x:Name="SessionControls" Margin="0,0,7,0">
@@ -227,7 +227,7 @@
       <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource SlAccent}"/></Trigger></ControlTemplate.Triggers>
      </ControlTemplate></Thumb.Template>
     </Thumb>
-         
+
         </StackPanel>
        </Expander>
        <StackPanel x:Name="KeyPanel" Visibility="Collapsed" Margin="0,2,0,14">
@@ -402,6 +402,7 @@
        <Button x:Name="Record" Height="55" Width="190" FontSize="18" Background="{DynamicResource SlCoral}" Foreground="{DynamicResource SlOnCoral}" HorizontalAlignment="Center" ToolTip="Record or stop  •  Ctrl + R">
         <StackPanel Orientation="Horizontal"><Border x:Name="Dot" Background="{DynamicResource SlOnCoral}" CornerRadius="10" Width="17" Height="17" Margin="0,1,12,0"/><TextBlock x:Name="RecordText" Text="Record"/></StackPanel>
        </Button>
+       <Button x:Name="Comp" HorizontalAlignment="Right" Height="44" Width="128" Margin="0,0,161,0" Padding="6,0" Foreground="{DynamicResource SlAccent}" Visibility="Collapsed">Keep take</Button>
        <Button x:Name="Export" HorizontalAlignment="Right" Height="44" Width="154" Background="{DynamicResource SlSecond}" Foreground="{DynamicResource SlOnSecond}" ToolTip="Save only this version as WAV or MP3  •  Ctrl + S">Save audio</Button>
       </Grid>
      </Viewbox>
@@ -411,7 +412,10 @@
        <TextBlock x:Name="Status" Style="{StaticResource dim}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Margin="4,0" Text="Takes stay in memory until you choose a version and save it."/>
       </DockPanel>     <ProgressBar x:Name="Progress" Minimum="0" Maximum="100" Height="3" VerticalAlignment="Bottom" Visibility="Hidden" Foreground="{DynamicResource SlSecond}" Background="{DynamicResource SlTrack}" BorderThickness="0"/></Grid>
     </Grid>
-    <Border Grid.Column="3" Style="{StaticResource panel}" Padding="17,14">
+    <Button x:Name="ToggleVocalStudio" Grid.Column="2" Width="24" Height="52" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="0" Background="{DynamicResource SlControl}" Foreground="{DynamicResource SlAccent}" ToolTip="Hide Vocal studio" AutomationProperties.Name="Hide Vocal studio">
+     <Path x:Name="StudioChevron" Data="M 1,1 L 7,7 L 1,13" Stroke="{DynamicResource SlAccent}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" RenderTransformOrigin=".5,.5"/>
+    </Button>
+    <Border Grid.Column="3" x:Name="VocalStudioPanel" Style="{StaticResource panel}" Padding="17,14">
      <Grid>
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <StackPanel>
