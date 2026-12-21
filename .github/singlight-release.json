@@ -1,7 +1,7 @@
 {
-  "version": "3.1.11",
-  "run": "50727972517",
-  "sha": "c93b0554815766b490863b7b699603c1253fde52",
-  "digest": "sha256:da8b6df0902d5c3f8e606ae2b7e9f588110c877eccaebc95a8d2df12e8f72b79",
-  "notes": "Search for a song or artist in Create karaoke, or open an MP3 and try Ultra to reduce leftover vocals. In Live lyrics, swap duet parts and preview your recording without leaving the song. Got a better verse on your first take? Best takes can bring it into the new recording. The Record tab also gives the save button its own space on smaller screens."
+  "version": "3.1.17",
+  "run": "50733562379",
+  "sha": "1c7d15ea7aa09a8bc446582271460a4801475b82",
+  "digest": "sha256:12d92e2f6ffc6a3cfff17be6778cbe691a24480946ae9f7edf9c41af9e57fedc",
+  "notes": "Play, rewind, trim and start a new take from one centered group in Record. Save stays on the right. In Live lyrics, the next line scrolls up smoothly, paragraph breaks come from matching lyric sources, and Full vocals stays selected when you record. Create karaoke now shows a brighter animated glow, progress messages and an estimate of how much time is left."
 }
