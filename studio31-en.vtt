@@ -1,0 +1,336 @@
+WEBVTT
+
+00:00:01.061 --> 00:00:03.804
+Imagine singing the first
+line of a song you love,
+
+00:00:03.804 --> 00:00:06.878
+and hearing the original
+artist sing the reply.
+
+00:00:07.026 --> 00:00:09.113
+Let's make that happen
+in Singlight Studio.
+
+00:00:09.377 --> 00:00:12.886
+We'll take a song called
+Afterglow through all three tabs.
+
+00:00:12.947 --> 00:00:15.716
+We'll build a duet, record a few takes,
+
+00:00:15.820 --> 00:00:18.662
+shape the sound of your voice,
+and make a lyric video.
+
+00:00:19.042 --> 00:00:22.699
+One thing to remember right away.
+Singlight saves your lyric edits
+
+00:00:22.699 --> 00:00:25.739
+automatically. Recordings
+stay in this session,
+
+00:00:25.822 --> 00:00:29.345
+so export any performance you want
+to keep before you close the app.
+
+00:00:29.523 --> 00:00:32.879
+On Windows, download the zip
+from the Singlight website.
+
+00:00:33.006 --> 00:00:37.904
+Choose Extract All, and open Singlight
+Studio inside the extracted folder.
+
+00:00:38.006 --> 00:00:40.252
+Keep the engine and the
+other files together.
+
+00:00:40.488 --> 00:00:43.971
+Windows may show an unknown publisher
+warning because the build is self
+
+00:00:43.971 --> 00:00:48.275
+signed. You can compare the download
+with the checksum on the release page.
+
+00:00:48.434 --> 00:00:51.377
+If Singlight asks for the
+vocal separation runtime,
+
+00:00:51.395 --> 00:00:53.017
+follow its setup instructions.
+
+00:00:53.398 --> 00:00:58.213
+Here in Create Karaoke, drag an
+MP3 or WAV file onto the record,
+
+00:00:58.230 --> 00:01:02.407
+or click Choose audio. Singlight
+keeps the original file you select.
+
+00:01:02.671 --> 00:01:05.439
+Click Preview. Is this the album version,
+
+00:01:05.457 --> 00:01:08.182
+a live performance, or a radio edit?
+
+00:01:08.374 --> 00:01:11.288
+A few extra bars can throw
+off a whole lyric sheet.
+
+00:01:11.465 --> 00:01:13.777
+You can also type a title or artist,
+
+00:01:13.860 --> 00:01:16.344
+then use the arrows and
+Enter to pick a result.
+
+00:01:16.469 --> 00:01:18.345
+Search sends your query to YouTube.
+
+00:01:18.384 --> 00:01:21.690
+Only use music you have
+permission to download and share.
+
+00:01:21.867 --> 00:01:24.919
+Paste a YouTube or Spotify
+link to import a track.
+
+00:01:25.002 --> 00:01:27.444
+If you'd rather decide
+when an import starts,
+
+00:01:27.571 --> 00:01:29.978
+turn off Auto-download copied links.
+
+00:01:30.273 --> 00:01:32.214
+Set the language to the one you hear.
+
+00:01:32.275 --> 00:01:34.391
+Standard makes a quick first pass.
+
+00:01:34.539 --> 00:01:36.611
+If the lead still cuts
+through the instrumental,
+
+00:01:36.629 --> 00:01:37.729
+try Enhanced.
+
+00:01:37.848 --> 00:01:41.462
+Ultra takes the longest. It checks
+the stereo recording from several
+
+00:01:41.462 --> 00:01:45.823
+angles. Compare the drums and bass
+as well as the leftover voice.
+
+00:01:45.972 --> 00:01:48.000
+The best choice depends on the recording.
+
+00:01:48.236 --> 00:01:50.852
+For a rare song, or one
+you wrote yourself,
+
+00:01:51.066 --> 00:01:54.487
+click Use LRC to supply timed lyrics.
+
+00:01:54.766 --> 00:01:56.402
+Here's how to make a simple file.
+
+00:01:56.635 --> 00:01:59.600
+Put the start time of each
+line in square brackets.
+
+00:01:59.683 --> 00:02:02.430
+Use minutes, seconds, and hundredths.
+
+00:02:02.469 --> 00:02:04.737
+Write the words after
+the closing bracket.
+
+00:02:04.777 --> 00:02:07.299
+Give every repeated chorus its own times.
+
+00:02:07.563 --> 00:02:11.028
+Save as plain text with
+the .lrc extension.
+
+00:02:11.263 --> 00:02:13.292
+If the file only has line times,
+
+00:02:13.310 --> 00:02:17.225
+Singlight uses the isolated voice
+to estimate when each word starts.
+
+00:02:17.489 --> 00:02:19.344
+Check the destination at the bottom.
+
+00:02:19.448 --> 00:02:22.261
+Use Change folder to
+choose a project location.
+
+00:02:22.409 --> 00:02:24.307
+Click Create live lyrics.
+
+00:02:24.455 --> 00:02:26.832
+You'll see an estimate as
+the tracks are prepared.
+
+00:02:27.067 --> 00:02:28.660
+Video export comes later.
+
+00:02:28.896 --> 00:02:31.577
+Now open Live lyrics. On the right,
+
+00:02:31.595 --> 00:02:34.124
+choose the song and
+switch to Original mix.
+
+00:02:34.251 --> 00:02:36.336
+Click First line to skip the intro.
+
+00:02:36.453 --> 00:02:39.077
+Listen to the first
+verse and a fast chorus.
+
+00:02:39.283 --> 00:02:41.812
+Click a word to jump
+there. If you're paused,
+
+00:02:41.852 --> 00:02:45.012
+you stay paused. Click a
+timestamp to hear that line.
+
+00:02:45.117 --> 00:02:47.894
+Double-click a word to edit
+its spelling or timing.
+
+00:02:48.147 --> 00:02:52.091
+If several words sound wrong,
+try Check online lyrics.
+
+00:02:52.196 --> 00:02:56.027
+It compares sources, looks for
+verse credits and paragraph breaks,
+
+00:02:56.027 --> 00:02:59.115
+and can use another chorus
+to repair a rushed section.
+
+00:02:59.380 --> 00:03:01.936
+Sources can disagree. Listen again,
+
+00:03:01.936 --> 00:03:04.553
+especially to names and repeated phrases.
+
+00:03:04.679 --> 00:03:07.535
+If a draft needs review,
+check it against the music.
+
+00:03:07.640 --> 00:03:10.342
+You can retry the lookup
+or bring your own lyrics.
+
+00:03:10.617 --> 00:03:12.733
+What if the first word lands perfectly,
+
+00:03:12.881 --> 00:03:14.932
+but the rest of the line falls behind?
+
+00:03:15.189 --> 00:03:17.108
+Try Auto calibrate timing.
+
+00:03:17.191 --> 00:03:19.155
+This checks the vocal on your computer.
+
+00:03:19.281 --> 00:03:22.732
+Replay the same line and use Undo
+if you preferred the original.
+
+00:03:23.025 --> 00:03:25.728
+Let's build the duet. Under Who sings,
+
+00:03:25.768 --> 00:03:27.666
+drag across the words you want.
+
+00:03:27.727 --> 00:03:31.998
+Drag near the edge to scroll, or
+hold Shift and click the last word.
+
+00:03:32.124 --> 00:03:34.472
+A section heading
+selects a whole passage.
+
+00:03:34.650 --> 00:03:38.158
+I'll sing the first line.
+Select it and press one for Me.
+
+00:03:38.263 --> 00:03:40.625
+That gives you room to sing
+over the instrumental.
+
+00:03:40.831 --> 00:03:45.102
+For the reply, select the next line
+and press two for Second singer.
+
+00:03:45.185 --> 00:03:49.060
+Switch to My arrangement. Play from
+just before the handoff and listen for
+
+00:03:49.060 --> 00:03:50.883
+where the original voice comes back.
+
+00:03:51.144 --> 00:03:53.277
+If the reply comes in
+on the wrong syllable,
+
+00:03:53.277 --> 00:03:57.456
+change just that word. You can give
+the next chorus a completely different
+
+00:03:57.456 --> 00:04:00.231
+arrangement. Wait for
+Saved after an edit.
+
+00:04:00.478 --> 00:04:03.812
+For a long duet, mark a
+clear example of your part,
+
+00:04:03.873 --> 00:04:08.471
+then try Auto recognize. It compares
+voices and phrasing locally.
+
+00:04:08.619 --> 00:04:11.707
+Check the result where singers
+overlap or change register.
+
+00:04:11.972 --> 00:04:14.998
+Want to try the other
+part? Click Swap singers.
+
+00:04:15.187 --> 00:04:18.914
+To swap just a verse, select it
+and hold Shift while you click.
+
+00:04:18.975 --> 00:04:21.021
+Ctrl + Z undoes an edit.
+
+00:04:21.021 --> 00:04:22.865
+Ctrl + Y puts it back.
+
+00:04:23.166 --> 00:04:25.038
+To separate two paragraphs,
+
+00:04:25.038 --> 00:04:28.612
+select the first word of the
+new paragraph and press Enter.
+
+00:04:28.738 --> 00:04:31.900
+Backspace joins them again.
+The timing stays the same.
+
+00:04:32.000 --> 00:04:36.000
+[Instrumental music continues]
+Follow the on-screen instructions.
