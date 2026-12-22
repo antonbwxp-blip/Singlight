@@ -1,6 +1,8 @@
-Singlight Studio 3.1.65 TEST
+Singlight Studio 3.1.66 TEST
 
 Record with controls song preview and what you hear while singing. Final mix instrumental controls the backing for Play mastered mix, Mix and saved mixes. Both menus are in Record and Live lyrics. You can change the final backing after recording. For a duet, try Original mix in Record with and My arrangement in Final mix instrumental.
+
+In Record, drag the upper timeline to move through a playing or paused mix. The waveform follows the same moment. Choose Preview to return to the backing alone.
 
 Choose First line in Record or Live lyrics to start a preview 1.5 seconds before the first lyric. Click the lyrics viewer in Record or Live lyrics to preview, pause or resume. Scroll over the viewer to adjust listening volume. These controls also work in full screen. Clicking during recording leaves the take running.
 

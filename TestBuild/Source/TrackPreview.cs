@@ -60,6 +60,19 @@ namespace VoiceRoom {
     }
     double TrackSeconds{get{return back==null?0:back.Length/(2.0*Audio.Rate);}}
     static string StampTrack(double value){return String.Format("{0}:{1:00}",(int)(value/60),(int)value%60);}
+    bool TakeTimeline{get{return !Recording&&Have&&(play!=null||pausedTake)&&Samples(selected)!=null;}}
+    double TakePosition(double songTime){
+        // The mix may start after the intro, and dry takes have a mic offset.
+        return Math.Max(0,Math.Min(seconds,songTime-VideoPosition(0)));
+    }
+    void SeekViewer(double songTime,bool resume){
+        if(!OnRecord||Locked||ToolsOpen||!HasTrack||stage!=null)return;
+        if(!TakeTimeline){SeekTrack(songTime,resume);return;}
+        Seek(TakePosition(songTime),resume);
+        pausedTake=!resume;
+        trackTime=Math.Max(0,Math.Min(TrackSeconds,VideoPosition(position)));
+        DrawTrack(trackTime);
+    }
     void InitTrackPreview(){
         Btn("TrackPreview").Click+=delegate{ToggleTrackPreview();};
         Btn("TrackStart").Click+=delegate{SeekTrack(0,trackPreview!=null);};
@@ -75,17 +88,26 @@ namespace VoiceRoom {
         var slider=Slide("TrackSeek");
         slider.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent,new MouseButtonEventHandler((o,e)=>{
             if(Locked||!HasTrack)return;
-            resumePreview=trackPreview!=null;StopTrackPreview(false);scrubbingTrack=true;
+            resumePreview=trackPreview!=null||play!=null;
+            if(TakeTimeline){
+                if(play!=null)position=play.Seconds;
+                StopPlaying();pausedTake=true;
+            }else StopTrackPreview(false);
+            scrubbingTrack=true;
         }),true);
         slider.AddHandler(UIElement.PreviewMouseLeftButtonUpEvent,new MouseButtonEventHandler((o,e)=>EndTrackSeek()),true);
         slider.LostMouseCapture+=delegate{if(scrubbingTrack)Win.Dispatcher.BeginInvoke(new Action(EndTrackSeek));};
         slider.ValueChanged+=delegate{
             if(drawingTrack||!HasTrack||Locked)return;
             if(scrubbingTrack){
-                trackTime=slider.Value;
+                if(TakeTimeline){
+                    position=TakePosition(slider.Value);
+                    ShowPosition();
+                    trackTime=Math.Max(0,Math.Min(TrackSeconds,VideoPosition(position)));
+                }else trackTime=slider.Value;
                 Label("TrackNow").Text=StampTrack(trackTime);
                 if(recordDisplay!=null)recordDisplay.Paint(trackTime);
-            }else SeekTrack(slider.Value,trackPreview!=null);
+            }else SeekViewer(slider.Value,trackPreview!=null||play!=null);
         };
         Win.PreviewKeyDown+=(s,e)=>{
             if(!OnRecord||e.Handled||stage!=null||!HasTrack||Locked||ToolsOpen||e.Key!=Key.Space||
@@ -96,7 +118,7 @@ namespace VoiceRoom {
     }
     void EndTrackSeek(){
         if(!scrubbingTrack)return;
-        scrubbingTrack=false;SeekTrack(Slide("TrackSeek").Value,resumePreview);resumePreview=false;
+        scrubbingTrack=false;SeekViewer(Slide("TrackSeek").Value,resumePreview);resumePreview=false;
     }
     void RefreshTrackPreview(bool idle){
         bool visible=HasTrack&&stage==null;
@@ -123,7 +145,7 @@ namespace VoiceRoom {
             Slide("TrackSeek").Value=v;
             Label("TrackNow").Text=StampTrack(v);
             if(recordDisplay!=null){
-                recordDisplay.SetMode(play!=null&&!Recording&&selected==2?recordParts.FinalMode:recordParts.Mode);
+                recordDisplay.SetMode(TakeTimeline&&selected==2?recordParts.FinalMode:recordParts.Mode);
                 recordDisplay.Paint(v,trackPreview??play);
             }
         }finally{drawingTrack=false;}
@@ -136,7 +158,7 @@ namespace VoiceRoom {
             }else {trackTime=trackPreview.Seconds;DrawTrack(trackTime);}
         }else if(play!=null&&HasTrack&&stage==null&&!scrubbingTrack){
             double seconds=VideoClock()??0;
-            if(recordDisplay!=null)trackTime=Math.Max(0,Math.Min(TrackSeconds,seconds));
+            trackTime=Math.Max(0,Math.Min(TrackSeconds,seconds));
             DrawTrack(seconds);
         }
     }

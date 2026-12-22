@@ -17,7 +17,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("3.1.65.0")]
+[assembly:AssemblyVersion("3.1.66.0")]
 namespace VoiceRoom {
  internal partial class Studio {
     public Window Win;
@@ -402,7 +402,7 @@ namespace VoiceRoom {
         }catch(Exception ex){StopPlaying();Alert(ex);}Refresh();
     }
     void Seek(double at,bool start=false){
-        bool resume=start||play!=null;if(start)at=Math.Min(at,Math.Max(0,seconds-.03));StopPlaying();position=Math.Max(0,Math.Min(at,seconds));ShowPosition();
+        bool resume=start||play!=null;if(start)at=Math.Min(at,Math.Max(0,seconds-.03));StopPlaying();pausedTake=!resume&&Have;position=Math.Max(0,Math.Min(at,seconds));ShowPosition();
         if(stage!=null){stage.StopPreview();stage.ShowFrame(VideoPosition(position));}
         if(resume)Listen();else Refresh();
     }
