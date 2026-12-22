@@ -49,6 +49,18 @@ The Windows package retains its TEST labels. Its self-signed certificate is not 
 
 The Windows ZIP includes matching code in its Source folder. See the latest release for the source archive. Use the bundled engine and DLLs when building with Source/Build.ps1. The project code uses the MIT license. Third-party runtime components and models have separate terms; see the included licenses and credits. Earlier standalone source files remain in the repository for historical purposes.
 
+## Publishing a Windows release
+
+Maintainers can use [Ship-Singlight.ps1](.github/Ship-Singlight.ps1) with a versioned Windows app folder containing its source. Run from a Git-enabled PowerShell session signed in to the repository. The app, source and START-HERE version must match.
+
+~~~powershell
+.\.github\Ship-Singlight.ps1 -AppFolder 'D:\Build\SinglightStudio' -Notes 'Describe the changes for singers.' -Publish
+~~~
+
+Omit the final switch for a test build. Add `-PrepareOnly` to inspect the staged files without pushing. The script stages source and notices in a fresh checkout. Personal projects, recordings and settings stay local. Windows Actions downloads the pinned timing models, checks their hashes, builds and signs the app and runs the tests.
+
+Only a successful push build with the explicit `Ship Singlight X.Y.Z` subject and release notes can start automatic publication. The publisher checks the commit, version and archive, verifies both downloads and checks the website. See [Windows builds](https://github.com/antonbwxp-blip/Singlight/actions/workflows/studio-test.yml) and [publication](https://github.com/antonbwxp-blip/Singlight/actions/workflows/publish.yml) for progress. If a build fails, correct the issue before requesting another release. The manual workflow remains available for an already tested build.
+
 ## Legacy releases
 
 [Singlight 1.0](https://antonbwxp-blip.github.io/Singlight/singlight-windows.zip) · [VoiceRoom 1.3](https://github.com/antonbwxp-blip/Singlight/releases/tag/voiceroom-v1.3)

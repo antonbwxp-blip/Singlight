@@ -1,5 +1,9 @@
 name: Publish Singlight
 on:
+  workflow_run:
+    workflows: ["Singlight Windows test build"]
+    types: [completed]
+    branches: ['testing/studio-2.20']
   workflow_dispatch:
     inputs:
       run:
@@ -24,7 +28,7 @@ permissions: {}
 jobs:
   check:
     # publish.py --publish already validates the archive before creating a release.
-    if: github.ref == 'refs/heads/main' && !(github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publish verified Singlight ')) && (github.event_name != 'workflow_dispatch' || !inputs.publish)
+    if: github.event_name != 'workflow_run' && github.ref == 'refs/heads/main' && !(github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publish verified Singlight ')) && (github.event_name != 'workflow_dispatch' || !inputs.publish)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -38,6 +42,7 @@ jobs:
             /.github/publish.py
             /.github/singlight-release.json
             /index.html
+            /tutorial.html
       - id: check
         run: python3 .github/publish.py
         env:
@@ -45,7 +50,11 @@ jobs:
           BUILD_ID: ${{ inputs.run }}
           NOTES: ${{ inputs.notes }}
   release:
-    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publish verified Singlight '))) && github.ref == 'refs/heads/main'
+    if: >-
+      ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_commit.message, 'Ship Singlight ')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Publish verified Singlight '))) && github.ref == 'refs/heads/main'
     permissions:
       contents: write
       actions: read
@@ -60,6 +69,7 @@ jobs:
             /.github/publish.py
             /.github/singlight-release.json
             /index.html
+            /tutorial.html
       - run: python3 .github/publish.py --publish
         env:
           GH_TOKEN: ${{ github.token }}

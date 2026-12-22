@@ -26,6 +26,13 @@ def digest(file):
 
 rid = os.getenv('BUILD_ID')
 pinned = publish and os.environ['GITHUB_EVENT_NAME']=='push'
+automatic = os.environ['GITHUB_EVENT_NAME']=='workflow_run'
+if automatic:
+    trigger = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())['workflow_run']
+    rid = str(trigger['id'])
+    request = trigger['head_commit']['message'].strip().split('\n',1)
+    check(len(request)==2 and re.fullmatch(r'Ship Singlight [0-9]+\.[0-9]+\.[0-9]+', request[0]), 'Invalid release request')
+    notes = request[1].strip()
 if pinned:
     spec = json.loads(Path('.github/singlight-release.json').read_text())
     event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
@@ -43,6 +50,9 @@ assets = api('actions/runs/'+rid+'/artifacts')['artifacts']
 pattern = r'Singlight-Studio-(\d+\.\d+\.\d+)-Windows-x64-Test'
 asset, = [a for a in assets if re.fullmatch(pattern,a['name']) and not a['expired']]
 version = re.fullmatch(pattern,asset['name'])[1]
+if automatic:
+    check(trigger['head_sha']==sha and request[0]=='Ship Singlight '+version, 'Wrong release commit or version')
+    check(api('git/ref/heads/'+branch)['object']['sha']==sha, 'A newer build was pushed')
 if pinned:
     check((version,sha,asset['digest'])==(spec['version'],spec['sha'],spec['digest']), 'Unexpected build')
 tag = 'v'+version
@@ -62,6 +72,10 @@ with zipfile.ZipFile(binary) as z, zipfile.ZipFile(source,'w',zipfile.ZIP_DEFLAT
             src.writestr(zipfile.ZipInfo(n,(2020,1,1,0,0,0)),z.read(n),compress_type=zipfile.ZIP_DEFLATED)
     for item in ('SinglightStudio.exe','engine/Separate.exe','engine/lyrics.bin','engine/ffmpeg.exe','engine/instrumental.onnx','Source/Studio.rsp','Source/Build.ps1','Singlight-Test.cer'):
         check(z.getinfo('SinglightStudio/'+item).file_size>0,item)
+    if tuple(map(int,version.split('.'))) >= (3,1,65):
+        check(binary.stat().st_size <= 1073741824, 'Exceeds in-app update size')
+        for name in ('words.onnx','words-he.onnx','onnxruntime.dll'):
+            check(z.getinfo('SinglightStudio/engine/'+name).file_size>0,'Missing '+name)
     guide = z.read('SinglightStudio/START-HERE.txt').decode('utf-8-sig')
     check(version+' TEST' in guide.splitlines()[0] and 'AssemblyVersion("'+version+'.0")' in z.read('SinglightStudio/Source/App.cs').decode('utf-8-sig'), 'Version mismatch')
 
@@ -69,12 +83,14 @@ page = Path('index.html').read_text()
 old = re.search(r'"softwareVersion":"(\d+\.\d+\.\d+)"',page)[1]
 check(tuple(map(int,version.split('.'))) >= tuple(map(int,old.split('.'))), 'Refusing a downgrade')
 page = page.replace(old,version)
+tutorial = re.sub(r'Windows · Singlight [0-9.]+','Windows · Singlight '+version,Path('tutorial.html').read_text())
+check('Windows · Singlight '+version in tutorial, 'Missing tutorial version')
 page = re.sub(r'Windows x64 · [\d.]+ MiB',f'Windows x64 · {binary.stat().st_size/1048576:.1f} MiB',page)
 if notes:
     start = page.index('<section class="section" id="whats-new">')
     end = page.index('</section>',start)
     page = page[:start]+f'<section class="section" id="whats-new"><div class="kicker">New in {version}</div><h2>What’s new</h2><p class="lead">{html.escape(notes)}</p>'+page[end:]
-guide = guide.replace(version+' TEST',version,1)
+guide = guide.replace('\r\n','\n').replace(version+' TEST',version,1)
 guide = guide.replace('\n\n','\n\nSelf-signed Windows build. Windows may show an unknown publisher warning. The ZIP retains TEST labels.\n\n',1)
 guide = re.sub(r'If you downloaded the Start EXE.*?For the ZIP, extract','Extract',guide,flags=re.S)
 for file in (binary,source):
@@ -86,7 +102,7 @@ with open(os.environ['GITHUB_OUTPUT'],'a') as output:
 if not publish:
     print('Dry run passed for',tag,sha)
     sys.exit(0)
-check(notes and len(notes)<=1200 and (pinned or os.environ['GITHUB_EVENT_NAME']=='workflow_dispatch'), 'Enter a short release note')
+check(notes and len(notes)<=1200 and (automatic or pinned or os.environ['GITHUB_EVENT_NAME']=='workflow_dispatch'), 'Enter a short release note')
 check(api('branches/main')['commit']['sha']==os.environ['GITHUB_SHA'], 'Site changed. Rerun from main.')
 existing = next((r for r in api('releases?per_page=100') if r['tag_name']==tag),None)
 if not existing:
@@ -118,9 +134,20 @@ for f in (binary,source):
     check(digest('public.zip')==digest(f),'Public download mismatch')
 base = os.environ['GITHUB_SHA']
 tree = api('git/commits/'+base)['tree']['sha']
-entries = [dict(path=name,mode='100644',type='blob',content=body) for name,body in [('index.html',page),('studio-guide.txt',guide)]]
+entries = [dict(path=name,mode='100644',type='blob',content=body) for name,body in [('index.html',page),('tutorial.html',tutorial),('studio-guide.txt',guide)]]
 new = post('git/trees',dict(base_tree=tree,tree=entries))['sha']
+commit = base
 if new!=tree:
     commit = post('git/commits',dict(message='Publish Singlight '+version,parents=[base],tree=new))['sha']
     gh('api','-X','PATCH',root+'git/refs/heads/main','-f','sha='+commit,'-F','force=false')
 gh('api','-X','POST',root+'pages/builds')
+print('Published', tag, 'from', sha, flush=True)
+site = api('pages')['html_url'].rstrip('/')+'/'
+for delay in (5,10,15,20,30,45,60,90):
+    time.sleep(delay)
+    response = subprocess.run(['curl','-fsSL','--max-time','20',site+'?build='+commit+'&attempt='+str(delay)],capture_output=True)
+    if response.returncode == 0 and f'/releases/download/{tag}/{binary}' in response.stdout.decode('utf-8',errors='replace'):
+        break
+else:
+    raise SystemExit('Public download link has not appeared on Pages. Retry this job to check deployment.')
+print('Verified website and both public downloads:',site)
