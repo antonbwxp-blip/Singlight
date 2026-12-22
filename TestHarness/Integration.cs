@@ -54,10 +54,15 @@ namespace VoiceRoom {
         File.WriteAllText(keepFile,"preserve me");
         NoteProject(pending);
         var recentItems=Get<StackPanel>("RecentItems");
-        Func<bool> hasDelete=()=>recentItems.Children.OfType<DockPanel>().SelectMany(x=>x.Children.OfType<Button>())
-            .Any(x=>x.Content is System.Windows.Shapes.Path && System.Windows.Automation.AutomationProperties.GetName(x).StartsWith("Delete project ")&&Convert.ToString(x.ToolTip).Contains(pendingFile));
+        Func<bool> hasDelete=()=>recentItems.Children.OfType<DockPanel>().Any(row=>{
+            var buttons=row.Children.OfType<Button>().ToArray();
+            if(!buttons.Any(x=>Convert.ToString(x.ToolTip).Contains(pendingFile)))return false;
+            return !buttons.Any(x=>System.Windows.Automation.AutomationProperties.GetName(x).StartsWith("Delete project "))&&
+                buttons.Any(x=>x.ContextMenu!=null&&System.Windows.Automation.AutomationProperties.GetName(x).StartsWith("Project options for ")&&
+                    x.ContextMenu.Items.OfType<MenuItem>().Count(m=>Convert.ToString(m.Header)=="Delete project…")==1);
+        });
         for(int i=0;i<80&&!hasDelete();i++)await Task.Delay(25);
-        if(!hasDelete())throw new Exception("Missing project delete button");
+        if(!hasDelete())throw new Exception("Expected Delete project only in project options");
         var selection=InspectProject(recent);
         if(selection.Whole||selection.Files.Length!=2)throw new Exception("Mixed folder selection");
         blocked=false;
