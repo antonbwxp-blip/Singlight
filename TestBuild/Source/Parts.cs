@@ -22,6 +22,7 @@ namespace VoiceRoom {
  public sealed class Arrangement {
     public string Title="My part",Lead;
     public PartWord[] Words;
+    internal double FirstLineCue{get{return Words==null||Words.Length==0?0:Math.Max(0,Words[0].Start-1.5);}}
     public bool Glow=true;
     public double Size=44,Height=50;
     public int Color,Font;
@@ -62,6 +63,8 @@ namespace VoiceRoom {
                 double a=timed?line.Marks[j]:pos/total;
                 pos+=Math.Max(2,tokens[j].Length);
                 double b=j==n-1?1:timed?line.Marks[j+1]:pos/total;
+                if(timed&&line.Releases!=null&&line.Releases.Length==n&&
+                    line.Releases[j]>a&&line.Releases[j]<b)b=line.Releases[j];
                 words.Add(new PartWord{Text=tokens[j],Row=row,Group=line.Singer,Start=start+a*(end-start),End=start+b*(end-start),
                     Role=line.Singer==2||line.Singer==3?PartRole.Backing:PartRole.Me,Estimate=(!timed||line.EstimatedMarks)&&n>1});
             }
@@ -206,6 +209,7 @@ namespace VoiceRoom {
                 writer.Write(row.A);writer.Write(row.B);writer.Write(row.Text??"");
                 writer.Write(row.Marks==null?0:row.Marks.Length);
                 if(row.Marks!=null)foreach(double v in row.Marks)writer.Write(v);
+                if(row.Releases!=null){writer.Write(row.Releases.Length);foreach(double v in row.Releases)writer.Write(v);}
             }
             writer.Flush();data.Position=0;
             path=Path.Combine(Storage,"live-"+BitConverter.ToString(sha.ComputeHash(data)).Replace("-","")+".json");
@@ -221,7 +225,7 @@ namespace VoiceRoom {
         string read=Newest(path,alternate);
         if(!File.Exists(read)){
             // Reconstruct the exact pre-word-calibration JSON for legacy file names.
-            string original=projectPath+"\n"+song.Hash+"\n"+Singlight.Studio.Json().Serialize(song.Lines.Count>0?song.Lines:song.Draft).Replace("\"EstimatedMarks\":false,","");
+            string original=projectPath+"\n"+song.Hash+"\n"+Singlight.Studio.Json().Serialize(song.Lines.Count>0?song.Lines:song.Draft).Replace("\"EstimatedMarks\":false,","").Replace("\"Releases\":null,","");
             using(var sha=SHA256.Create())read=Path.Combine(Storage,BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(original))).Replace("-","")+".json");
         }
         PartBook book;

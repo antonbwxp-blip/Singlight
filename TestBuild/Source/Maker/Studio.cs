@@ -19,6 +19,7 @@ namespace Singlight {
   public int Singer=1;
   public bool EstimatedMarks;
   public double[] Marks; // Word onsets, normalized within the line.
+  public double[] Releases; // Optional word ends in the same units, before rests.
   public string Check,Detected;
   public Line() {}
   public Line(double a,double b,string text) {A=a;B=b;Text=text;}
@@ -206,7 +207,7 @@ namespace Singlight {
   }
   public Action<int,string> Report=(i,s)=>{};
   public bool WebCheck,Duets,KeepVocals,InstrumentalOnly,KeepInputCopy,ACappella,VocalsOnly;
-  internal bool CreateLive,SkipVideo;
+  internal bool CreateLive,SkipVideo,AcceptAutomaticLyrics;
   internal void SelectVersions(bool backing,bool full,bool solo){
    SkipVideo=!backing&&!full&&!solo;
    if(SkipVideo&&!CreateLive)throw new ArgumentException("Choose a video to export.");
@@ -399,10 +400,15 @@ namespace Singlight {
      foreach(var l in Song.Lines)if(Lyrics.Sparse(l))l.Check="Review";
      Song.Report="Some lines are uncertain. "+Song.Report;
     }
+    if(CreateLive&&AcceptAutomaticLyrics&&Song.Pending)Lyrics.PrepareAutomatic(Song,false);
     if(lrc==null||!Song.Lines.Any(line=>line.Marks!=null))AutoSync.Align(Song);
     if(lrc!=null&&analyze){
      Report(78,"Matching words to the isolated vocals");
      VocalClock.Import(Song,W("speech.raw"),Cancel);
+    }
+    if(CreateLive&&analyze&&Song.Lines.Count>0){
+     Report(78,"Matching lyrics to the recorded voice");
+     VocalAlignment.Create(this,lang);
     }
     if(Duets&&Song.Lines.Count>1){
      Report(78,"Comparing vocal ranges and tone");

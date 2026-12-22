@@ -1,0 +1,76 @@
+Singlight / third-party components
+
+Portable personal build. Source code for the Windows interface, separation
+worker, subtitle design and pipeline is in source. Build.ps1 rebuilds the
+two application binaries with the .NET Framework 4.x C# compiler. Keep the
+engine directory from the extracted package. It supplies the following items.
+
+FFmpeg 7.1 Essentials, Gyan Windows x86-64 build, unmodified standalone CLI
+Copyright (c) 2000-2024 the FFmpeg developers, GPL version 3 or later.
+See GPL-3.0.txt and FFmpeg.txt for the license and build configuration.
+Binary from imageio-ffmpeg 0.6.0, Windows AMD64 wheel
+https://pypi.org/project/imageio-ffmpeg/0.6.0/#files
+https://www.gyan.dev/ffmpeg/builds/
+https://ffmpeg.org/releases/ffmpeg-7.1.tar.xz
+https://github.com/GyanD/codexffmpeg/releases/tag/7.1
+
+whisper.cpp and ggml, build b5907, Windows CPU x64, MIT
+Copyright (c) 2023-2026 The ggml authors
+Copyright (c) 2022-2026 Georgi Gerganov
+https://github.com/ggml-org/whisper.cpp/releases/tag/b5907
+https://github.com/ggml-org/whisper.cpp/blob/master/LICENSE
+Official archive SHA256 ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b
+
+Whisper small multilingual weights, MIT
+Copyright (c) 2022 OpenAI
+https://github.com/openai/whisper
+Model converted to GGML and quantized locally with whisper-quantize q5_1.
+Source mirror https://github.com/NoMercy-Entertainment/nomercy-whisper-models/releases/tag/v2026.12.13.1717
+Original GGML SHA256 cfd85d74dc730828cef4e13ae65898d9dc6f695fd00394f4399f7310e73cf505
+
+UVR-MDX-NET-Inst_HQ_3.onnx by the Ultimate Vocal Remover project
+Copyright (c) Anjok07 and contributors, MIT
+https://github.com/Anjok07/ultimatevocalremovergui
+https://github.com/nomadkaraoke/python-audio-separator/releases/tag/model-configs
+SHA256 317554b07fe1ea5279a77f2b1520a41ea4b93432560c4ffd08792c30fddf9adc
+Microsoft ONNX Runtime is provided by the host Windows system.
+
+MIT License (for the components identified above)
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions.
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+The supplied song and lyrics remain the property of their respective rights
+holders. This personal bundle includes timing data for the supplied recording.
+No MP3 recordings are embedded in the app.
+
+Local word timing in Singlight Studio 3.1.55
+
+English uses the quantized ONNX export of Facebook wav2vec2-base-960h.
+https://huggingface.co/facebook/wav2vec2-base-960h
+https://huggingface.co/Xenova/wav2vec2-base-960h/blob/main/onnx/model_quantized.onnx
+The model is distributed unchanged as engine/words.onnx.
+
+Hebrew uses the int8 ONNX export of imvladikon wav2vec2-large-xlsr-53-hebrew.
+https://huggingface.co/imvladikon/wav2vec2-large-xlsr-53-hebrew
+https://huggingface.co/XDcobra/wav2vec2-large-xlsr-53-hebrew-ONNX/blob/main/onnx/model_int8.onnx
+The model is distributed unchanged as engine/words-he.onnx.
+Both models use the Apache License 2.0. See Apache-2.0.txt.
+
+Microsoft ONNX Runtime 1.32.0 for Windows x64
+https://github.com/microsoft/onnxruntime/releases/tag/v1.32.0
+See ONNXRuntime-LICENSE.txt and ONNXRuntime-ThirdPartyNotices.txt.

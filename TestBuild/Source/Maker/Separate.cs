@@ -57,7 +57,7 @@ class Separate {
    return module!=P.Zero&&Supports(14)?0:16;
   }
  }
- static void Setup(string path,int threads,bool gpu){
+ static P OpenModel(string path,int threads,bool gpu){
   if(Runtime()!=0)throw new Exception("Vocal separation needs ONNX Runtime 1.14 or newer. Restart Singlight for setup help.");
   P env,opt,mem;
   Check(Fn<EnvironmentFn>(3)(3,"Singlight",out env));
@@ -71,10 +71,49 @@ class Separate {
    Check(((SetFn)Marshal.GetDelegateForFunctionPointer(add,typeof(SetFn)))(opt,0));
   }
   Check(Fn<SessionFn>(7)(env,path,opt,out session));Check(Fn<MemoryFn>(69)(1,0,out mem));
+  run=Fn<RunFn>(9);
+  return mem;
+ }
+ // Read mono PCM in 10 s blocks. Context on both sides prevents clipped
+ // consonants at the seam. Each output frame covers a 320 sample stride.
+ static void WordScores(int threads,bool hebrew){
+  int labels=hebrew?31:32;
+  const int stride=320,frames=500,pad=50,n=(frames+2*pad)*stride+80;
+  var model=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,hebrew?"words-he.onnx":"words.onnx");
+  P mem=OpenModel(model,threads,false);
+  float[] pcm=new float[n],scores=new float[(frames+2*pad)*labels];
+  Check(Fn<TensorFn>(49)(mem,GCHandle.Alloc(pcm,GCHandleType.Pinned).AddrOfPinnedObject(),(P)(pcm.Length*4),new long[]{1,n},(P)2,1,out inp));
+  Check(Fn<TensorFn>(49)(mem,GCHandle.Alloc(scores,GCHandleType.Pinned).AddrOfPinnedObject(),(P)(scores.Length*4),new long[]{1,frames+2*pad,labels},(P)3,1,out outp));
+  nam1=Marshal.StringToHGlobalAnsi("input_values");nam2=Marshal.StringToHGlobalAnsi("logits");
+  using(var file=File.OpenRead("speech.raw"))
+  using(var output=new BinaryWriter(File.Create("words.f32"))){
+   if(file.Length>16000L*2*3600||file.Length%2!=0)throw new InvalidDataException();
+   int length=(int)(file.Length/2);
+   var bytes=new byte[n*2];
+   for(int start=0;start<length;start+=frames*stride){
+    int at=start-pad*stride,first=Math.Max(0,-at),last=Math.Min(n,length-at);
+    file.Position=(at+first)*2L;
+    int p=first*2;
+    while(p<last*2){int read=file.Read(bytes,p,last*2-p);if(read==0)throw new EndOfStreamException();p+=read;}
+    double sum=0,power=0;
+    for(int i=first;i<last;i++){
+     double a=BitConverter.ToInt16(bytes,2*i)/32768.0;sum+=a;power+=a*a;
+    }
+    double mean=sum/(last-first),scale=1/Math.Sqrt(Math.Max(0,power/(last-first)-mean*mean)+1e-7);
+    for(int i=0;i<n;i++)pcm[i]=i<first||i>=last?0:(float)((BitConverter.ToInt16(bytes,2*i)/32768.0-mean)*scale);
+    Check(run(session,P.Zero,ref nam1,ref inp,(P)1,ref nam2,(P)1,ref outp));
+    int take=Math.Min(frames,(length-start+stride-1)/stride);
+    for(int i=0;i<take*labels;i++)output.Write(scores[pad*labels+i]);
+    Console.WriteLine(start/stride+take);
+   }
+  }
+ }
+ static void Setup(string path,int threads,bool gpu){
+  P mem=OpenModel(path,threads,gpu);
   long[] shape={1,4,B,T};
   Check(Fn<TensorFn>(49)(mem,GCHandle.Alloc(X,GCHandleType.Pinned).AddrOfPinnedObject(),(P)(X.Length*4),shape,(P)4,1,out inp));
   Check(Fn<TensorFn>(49)(mem,GCHandle.Alloc(Y,GCHandleType.Pinned).AddrOfPinnedObject(),(P)(Y.Length*4),shape,(P)4,1,out outp));
-  nam1=Marshal.StringToHGlobalAnsi("input");nam2=Marshal.StringToHGlobalAnsi("output");run=Fn<RunFn>(9);
+  nam1=Marshal.StringToHGlobalAnsi("input");nam2=Marshal.StringToHGlobalAnsi("output");
   for(int i=0;i<N;i++){c[i]=(float)Math.Cos(2*Math.PI*i/N);s[i]=-(float)Math.Sin(2*Math.PI*i/N);w[i]=(1-c[i])/2;}
   for(int i=0;i<M;i++)rev[i]=(rev[i>>1]>>1)|((i&1)<<10);
   for(int j=0;j<T;j++)for(int k=0;k<N;k++)norm[j*H+k]+=w[k]*w[k];
@@ -216,6 +255,7 @@ class Separate {
    if(args.Length==1&&args[0]=="--check-onnx")return Runtime();
    int threads=Math.Min(6,Math.Max(1,Environment.ProcessorCount-2)),wanted;
    if(args.Length>2&&int.TryParse(args[2],out wanted)&&wanted>0)threads=Math.Min(threads,wanted);
+   if(args.Length==1&&(args[0]=="--words"||args[0]=="--words-he")){WordScores(threads,args[0]=="--words-he");return 0;}
    bool ultra=args.Length>1&&args[1]=="ultra";
    Process(args[0],ultra||args.Length>1&&args[1]=="hq",threads,ultra,args.Length>3&&args[3]=="gpu");return 0;
   }

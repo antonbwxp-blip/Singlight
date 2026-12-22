@@ -14,12 +14,64 @@ namespace VoiceRoom {
     Device trackPreview;
     double trackTime;
     bool drawingTrack,scrubbingTrack,resumePreview;
-    int alternate;
+    int alternate,finalIndex=-1;
+    // Called with selection events suppressed when the available tracks change.
+    void SetFinalChoices(int index){
+        var output=Pick("FinalMode");var monitor=Pick("BackingMode");
+        output.ItemsSource=monitor.ItemsSource;
+        output.SelectedIndex=finalIndex=index;output.Visibility=monitor.Visibility;
+    }
+    float[] ReadVersion(int index,int key,int length){
+        var path=versionsForSong[index];bool movie=VideoStage.Candidate(path);
+        if(versionAudio[index]!=0)return ReferenceAudio(pair,versionAudio[index],key,length,movie);
+        int renderedKey=movie?SongKey.Clamp(pair.Transpose):0;
+        var samples=Audio.Decode(path,true,movie,0,0,key-renderedKey,movie);
+        if(samples.Length!=length)Array.Resize(ref samples,length);
+        return samples;
+    }
+    async Task ChangeFinalMode(){
+        int index=Pick("FinalMode").SelectedIndex;
+        if(versionChange||Locked||index<0||index==finalIndex||!HasTrack)return;
+        if(fileOriginal!=null){await SwitchFileMix(fileMode,sessionKey,index);return;}
+        var live=recordParts;
+        if(live==null&&(pair==null||index>=versionsForSong.Count))return;
+        bool running=stage!=null?stage.Previewing:trackPreview!=null;
+        double at=stage!=null?stage.PreviewTime:trackPreview!=null?trackPreview.Seconds:trackTime;
+        int monitor=Pick("BackingMode").SelectedIndex;
+        Working("Preparing final mix");
+        try{
+            var request=live==null?null:live.WithMode(live.Mode);
+            if(request!=null)request.FinalMode=index;
+            var data=await Task.Run(()=>request!=null?request.FinalAudio(sessionKey,back):
+                index==monitor?back:ReadVersion(index,sessionKey,back.Length));
+            finalAudio=data;finalIndex=index;recordParts=request;
+            ClearSmart();
+            if(Have){dirty=true;saved[2]=false;}
+            Say("Final mix backing updated. Your headphone track stays the same.");
+        }finally{
+            versionChange=true;
+            try{Pick("FinalMode").SelectedIndex=finalIndex;}finally{versionChange=false;}
+            busy=false;Refresh();
+        }
+        if(Have&&dirty)await UpdateBackingMix();
+        if(!Locked&&OnRecord&&running){
+            if(stage!=null)stage.PlayFrom(at);else SeekTrack(at,true);
+        }
+    }
     double TrackSeconds{get{return back==null?0:back.Length/(2.0*Audio.Rate);}}
     static string StampTrack(double value){return String.Format("{0}:{1:00}",(int)(value/60),(int)value%60);}
     void InitTrackPreview(){
         Btn("TrackPreview").Click+=delegate{ToggleTrackPreview();};
         Btn("TrackStart").Click+=delegate{SeekTrack(0,trackPreview!=null);};
+        Btn("TrackFirst").Click+=delegate{
+            if(recordParts!=null)SeekTrack(recordParts.Score.FirstLineCue,true);
+        };
+        Get<DockPanel>("RecordTransport").SizeChanged+=delegate{
+            bool compact=Get<DockPanel>("RecordTransport").ActualWidth<650;
+            Label("MonitorLabel").Visibility=compact?Visibility.Collapsed:Visibility.Visible;
+            Slide("Monitor").Width=compact?68:94;
+            Btn("TrackPreview").Width=compact?72:90;
+        };
         var slider=Slide("TrackSeek");
         slider.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent,new MouseButtonEventHandler((o,e)=>{
             if(Locked||!HasTrack)return;
@@ -53,6 +105,7 @@ namespace VoiceRoom {
         var bar=Get<DockPanel>("AudioPreviewBar");
         bar.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
         bar.IsEnabled=idle;
+        Btn("TrackFirst").Visibility=recordParts!=null&&recordParts.Score.Words.Length>0?Visibility.Visible:Visibility.Collapsed;
         if(!visible)return;
         Btn("TrackPreview").Content=trackPreview==null?"Preview":"Pause";
         drawingTrack=true;
@@ -69,7 +122,10 @@ namespace VoiceRoom {
         try{
             Slide("TrackSeek").Value=v;
             Label("TrackNow").Text=StampTrack(v);
-            if(recordDisplay!=null)recordDisplay.Paint(v,trackPreview??play);
+            if(recordDisplay!=null){
+                recordDisplay.SetMode(play!=null&&!Recording&&selected==2?recordParts.FinalMode:recordParts.Mode);
+                recordDisplay.Paint(v,trackPreview??play);
+            }
         }finally{drawingTrack=false;}
     }
     void TickTrackPreview(){
@@ -148,30 +204,33 @@ namespace VoiceRoom {
         try{
             var list=Pick("BackingMode");
             list.ItemsSource=PartRequest.Modes.Skip(1).ToArray();
-            list.SelectedIndex=0;list.Visibility=Visibility.Visible;
+            list.SelectedIndex=0;list.Visibility=Visibility.Visible;SetFinalChoices(0);
         }finally{versionChange=false;}
     }
-    async Task SwitchFileMix(int mode,int key){
-        if(fileOriginal==null||mode<0||mode>2||mode==fileMode&&key==sessionKey)return;
+    async Task SwitchFileMix(int mode,int key,int output=-1){
+        if(output<0)output=finalIndex;
+        if(fileOriginal==null||mode<0||mode>2||mode==fileMode&&key==sessionKey&&output==finalIndex)return;
         bool running=trackPreview!=null;
         double at=running?trackPreview.Seconds:trackTime;
         Working("Preparing track");
         try{
             if(fileMusic==null&&stripped!=null&&sessionKey==fileKey)fileMusic=stripped;
-            if(mode!=0&&fileMusic==null)fileMusic=await RemoveSinger(fileOriginal);
-            if(mode==1&&fileVocal==null){
+            if((mode!=0||output!=0)&&fileMusic==null)fileMusic=await RemoveSinger(fileOriginal);
+            if((mode==1||output==1)&&fileVocal==null){
                 fileVocal=await Task.Run(()=>{
                     var v=new float[fileOriginal.Length];
                     for(int i=0;i<v.Length;i++)v[i]=fileOriginal[i]-fileMusic[i];
                     return v;
                 });
             }
-            var mix=mode==0?fileOriginal:mode==1?fileVocal:fileMusic;
+            Func<int,float[]> original=i=>i==0?fileOriginal:i==1?fileVocal:fileMusic;
             if(key!=fileKey)Say("Changing the key to "+SongKey.Label(key)+". This can take a few seconds.");
-            var data=await Task.Run(()=>PartRequest.Shift(mix,key-fileKey));
-            var bed=fileMusic==null?null:mode==2?data:sessionKey==key&&stripped!=null?stripped:
+            var data=mode==fileMode&&sessionKey==key?back:await Task.Run(()=>PartRequest.Shift(original(mode),key-fileKey));
+            var final=mode==output?data:output==finalIndex&&sessionKey==key?MixMusic:
+                await Task.Run(()=>PartRequest.Shift(original(output),key-fileKey));
+            var bed=fileMusic==null?null:mode==2?data:output==2?final:sessionKey==key&&stripped!=null?stripped:
                 await Task.Run(()=>PartRequest.Shift(fileMusic,key-fileKey));
-
+            finalAudio=final;finalIndex=output;
             if(key!=sessionKey)recordKeys.Reset(recordKeys.Detected,recordKeys.Manual,key);
             back=data;stripped=bed;fileMode=mode;sessionKey=key;
             ClearSmart();UpdateKeyHint();
@@ -180,7 +239,7 @@ namespace VoiceRoom {
         }catch(OperationCanceledException){Say("Separation canceled. Kept the previous mix.");}
         catch(Exception ex){Say("Kept the previous mix. "+ex.Message);}
         finally{
-            versionChange=true;try{Pick("BackingMode").SelectedIndex=fileMode;}finally{versionChange=false;}
+            versionChange=true;try{Pick("BackingMode").SelectedIndex=fileMode;Pick("FinalMode").SelectedIndex=finalIndex;}finally{versionChange=false;}
             busy=false;Refresh();
         }
         if(Have&&dirty)await UpdateBackingMix();
@@ -196,13 +255,20 @@ namespace VoiceRoom {
         double at=stage!=null?stage.PreviewTime:trackPreview!=null?trackPreview.Seconds:trackTime;
         if(live!=null){
             if(mode==live.Mode)return;
-            await LoadTrack(backingPath,live.Song,false,sessionKey,false,live.WithMode(mode));
-            if(recordParts!=null)SetLiveMode(recordParts.Mode);
+            var next=live.WithMode(mode);
+            Working("Preparing headphone playback");
+            try{
+                back=mode==finalIndex?MixMusic:await Task.Run(()=>next.Render(sessionKey));
+                recordParts=next;
+                Say("Song preview and headphones updated. Your final mix is unchanged.");
+            }finally{
+                SetLiveMode(recordParts);busy=false;Refresh();
+            }
         }else{
             string file=versionsForSong[mode];
             int fallback=versionAudio[mode];
             await LoadTrack(file,project,false,sessionKey,false,null,fallback);
-            if(pair==project)SetPair(project,backingPath);
+            if(pair==project)SetPair(project,backingPath,finalIndex);
         }
         if(!Locked&&Have&&dirty)await UpdateBackingMix();
         if(Locked||!OnRecord||!HasTrack)return;

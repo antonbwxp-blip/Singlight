@@ -21,8 +21,28 @@ namespace Singlight {
         if(String.IsNullOrWhiteSpace(description)||description.Length>50000)return null;
         var verified=HurricaneRows(description);
         if(verified!=null)return String.Join("\n",verified);
-        if(!Regex.IsMatch(description,LyricsHeader))return null;
+        if(!Regex.IsMatch(description,LyricsHeader))return VerifiedBlock(description);
         return String.Join("\n",CleanSheet(description));
+    }
+    // Some artist descriptions have no lyrics heading. Only accept a block
+    // when its whole normalized text matches a reference in the package.
+    static string VerifiedBlock(string description){
+        if(String.IsNullOrEmpty(description)||description.Length>50000)return null;
+        var rows=description.Replace("\r","").Split('\n').Select(x=>x.Trim()).ToArray();
+        if(rows.Length>600)return null;
+        foreach(var sheet in Sheets.Value.Where(s=>s.sourceOffsets!=null)){
+            int length=sheet.sourceOffsets.Zip(sheet.counts,(a,n)=>a+n).Max();
+            for(int i=0;i<rows.Length;i++){
+                if(rows[i].Length==0||i>0&&rows[i-1].Length>0)continue;
+                var block=new List<string>();int words=0;
+                for(int j=i;j<rows.Length&&words<length;j++){
+                    if(rows[j].Length==0)continue;
+                    words+=Words(rows[j],0).Count();block.Add(rows[j]);
+                }
+                if(words==length&&Digest(block)==sheet.sourceKey)return String.Join("\n",block);
+            }
+        }
+        return null;
     }
     static string ReferenceText(string text,double duration){
         if(Regex.IsMatch(text,@"\[\d+:\d"))
@@ -70,6 +90,10 @@ namespace Singlight {
     // publisher's breaks only after checking the complete digest.
     static string[] ProfileRows(CueSheet sheet,string[] rows){
         if(sheet!=null&&sheet.followAudio)return ArtistRows(sheet,rows);
+        if(sheet!=null&&sheet.sourceOffsets!=null&&Digest(rows)==sheet.sourceKey){
+            var written=Words(String.Join(" ",rows),0).Select(w=>w.Raw).ToArray();
+            rows=sheet.sourceOffsets.Select((offset,i)=>String.Join(" ",written.Skip(offset).Take(sheet.counts[i]))).ToArray();
+        }
         if(sheet==null||sheet.digest==null||Digest(rows)!=sheet.digest)return rows;
         if(rows.Length==sheet.counts.Length&&rows.Select((r,i)=>Words(r,0).Count()==sheet.counts[i]).All(b=>b))return rows;
         var words=Words(String.Join(" ",rows),0).Select(w=>w.Raw).ToArray();
@@ -416,7 +440,7 @@ namespace Singlight {
         if(String.IsNullOrWhiteSpace(p.Title))return "Enter the song title to check lyrics.";
         var sheet=Profile(p);
         bool acoustic=IsEverlastingAcoustic(p),hurricane=IsHurricane(p);
-        if((acoustic||hurricane||sheet!=null&&sheet.followAudio)&&!String.IsNullOrWhiteSpace(video)){
+        if((acoustic||hurricane||sheet!=null&&(sheet.followAudio||sheet.sourceOffsets!=null))&&!String.IsNullOrWhiteSpace(video)){
             string local=replies.Match(p,video);
             if(p.LyricSource!=null||replies.TimingMismatch)return local;
         }

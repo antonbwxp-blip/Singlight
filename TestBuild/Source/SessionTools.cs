@@ -189,6 +189,10 @@ namespace VoiceRoom {
         group.IsExpanded=!Preferences.Data.HideRecents;
         group.Expanded+=delegate{Preferences.Data.HideRecents=false;Preferences.Save();};
         group.Collapsed+=delegate{Preferences.Data.HideRecents=true;Preferences.Save();};
+        var keyGroup=Get<Expander>("KeyGroup");
+        keyGroup.IsExpanded=!Preferences.Data.HideKey;
+        keyGroup.Expanded+=delegate{Preferences.Data.HideKey=false;Preferences.Save();};
+        keyGroup.Collapsed+=delegate{Preferences.Data.HideKey=true;Preferences.Save();};
         recordKeys=new KeyChoice(Label("BackingOriginal"),Pick("BackingKey"));
         Pick("BackingKey").SelectionChanged+=async delegate{
             if(recordKeys.Updating||settingKey||Locked||!HasTrack||backingPath==null||Pick("BackingKey").SelectedIndex<0)return;
@@ -405,10 +409,13 @@ namespace VoiceRoom {
     void DeleteProject(ListedProject item){
         try{
             var set=InspectProject(item);
-            if(MessageBox.Show(Win,set.Whole?"Permanently delete this entire folder and everything inside it?\n\n"+set.Folder+"\n\nAll "+set.Files.Length+" files and "+set.Dirs.Length+" subfolders will be deleted, including recordings and any files you added. This skips the Recycle Bin and cannot be undone.":
-                "Permanently delete this project and "+(set.Files.Length-1)+" associated files?\n\n"+set.Folder+"\n\n"+
-                String.Join("\n",set.Files)+"\n\nThis cannot be undone. These files will skip the Recycle Bin. Other files will stay in place.",
-                "Permanently delete project",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            string name=item.Caption+(String.IsNullOrWhiteSpace(item.Artist)?"":" — "+item.Artist);
+            string scope=set.Whole?
+                "This deletes the entire folder, including recordings and any files you added. It contains "+set.Files.Length+" files and "+set.Dirs.Length+" subfolders.":
+                "This deletes the project and its associated files. Other files stay in place.\n\n"+String.Join("\n",set.Files);
+            string question="Are you sure you want to permanently delete “"+name+"”?\n\n"+set.Folder+"\n\n"+scope+
+                "\n\nThis skips the Recycle Bin and cannot be undone.";
+            if(MessageBox.Show(Win,question,"Delete project?",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             DeleteConfirmed(item,set);
         }catch(Exception ex){Alert(ex);RefreshRecents(false);}
     }
@@ -592,16 +599,19 @@ namespace VoiceRoom {
             DockPanel.SetDock(toggle,Dock.Right);row.Children.Add(toggle);row.Children.Add(b);
             return row;
         }
-        var trash=new System.Windows.Shapes.Path{
-            Width=18,Height=20,Stroke=BrushFor("Danger"),StrokeThickness=1.65,
-            StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,StrokeLineJoin=PenLineJoin.Round,
-            Data=Geometry.Parse("M1,5 H17 M6,5 V3 Q6,1.5 7.5,1.5 H10.5 Q12,1.5 12,3 V5 M3,5 L4,16.5 Q4.1,18.5 6,18.5 H12 Q13.9,18.5 14,16.5 L15,5 M7,8.5 V15 M11,8.5 V15")};
-        var delete=new Button{Content=trash,ToolTip="Permanently delete project and files\n"+item.FileName,
-            Width=34,Height=34,Padding=new Thickness(0),Margin=new Thickness(5,0,0,4),
-            Background=BrushFor("DangerWash"),Foreground=BrushFor("Danger")};
-        System.Windows.Automation.AutomationProperties.SetName(delete,"Delete project "+description);
-        delete.Click+=delegate{DeleteProject(item);};
-        DockPanel.SetDock(delete,Dock.Right);row.Children.Add(delete);row.Children.Add(b);
+        var more=new Button{Content="⋯",FontSize=20,ToolTip="Project options",Width=34,Height=34,
+            Padding=new Thickness(0),Margin=new Thickness(5,0,0,4),Background=BrushFor("Tray"),Foreground=BrushFor("Subtle")};
+        System.Windows.Automation.AutomationProperties.SetName(more,"Project options for "+description);
+        var menu=new ContextMenu{MinWidth=170,FontSize=14,PlacementTarget=more,
+            Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
+        var open=new MenuItem{Header="Open project"};
+        var remove=new MenuItem{Header="Delete project…",Foreground=BrushFor("Danger")};
+        open.Click+=delegate{OpenSession(item.FileName);};
+        remove.Click+=delegate{DeleteProject(item);};
+        menu.Items.Add(open);menu.Items.Add(new Separator());menu.Items.Add(remove);
+        more.ContextMenu=menu;
+        more.Click+=delegate{menu.IsOpen=true;};
+        DockPanel.SetDock(more,Dock.Right);row.Children.Add(more);row.Children.Add(b);
         return row;
     }
     async void OpenSession(string file){

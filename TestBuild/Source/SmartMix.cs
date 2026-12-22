@@ -185,7 +185,7 @@ namespace VoiceRoom {
         if(!Btn("SmartAI").IsEnabled||Locked||analyzing)return;
         analyzing=true;Refresh();
         var next=CapturePreset();int version=smartRevision;
-        var raw=source;var music=back;var melody=guide;
+        var raw=source;var music=MixMusic;var melody=guide;
         int guideStart=HasTrack?takeStart-takeDelay:0;
         var baseline=result!=null&&result.ReferenceGuide==guide?result:null;
         try{

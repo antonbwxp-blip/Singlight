@@ -16,6 +16,7 @@ namespace Singlight {
         public string cueKey{get;set;} public string fullKey{get;set;}
         public int repeatWord{get;set;} public int repeatLength{get;set;}
         public string digest{get;set;} public string audioHash{get;set;}
+        public string sourceKey{get;set;} public int[] sourceOffsets{get;set;}
         public string artist{get;set;} public string title{get;set;} public string video{get;set;}
         public double duration{get;set;} public double[] starts{get;set;}
         public double[] stops{get;set;} public int[] counts{get;set;} public double[][] onsets{get;set;}
@@ -89,13 +90,20 @@ namespace Singlight {
         var m=Regex.Match(html,@"""shortDescription""\s*:\s*(""(?:[^""\\]|\\.)*"")",RegexOptions.CultureInvariant,TimeSpan.FromSeconds(2));
         if(!m.Success)throw new InvalidDataException();
         string text=Studio.Json().Deserialize<string>(m.Groups[1].Value);
-        if(!Regex.IsMatch(text,LyricsHeader))throw new InvalidDataException();
+        if(!Regex.IsMatch(text,LyricsHeader)){
+            text=VerifiedBlock(text);
+            if(text==null)throw new InvalidDataException();
+        }
         return text;
     }
     internal static string Publisher(CueSheet sheet,System.Threading.CancellationToken token=default(System.Threading.CancellationToken)){
         try{return ReadPublisher(sheet,token);}
         catch(Exception){
             token.ThrowIfCancellationRequested();
+            if(sheet.sourceOffsets!=null){
+                try{return YouTube.PublisherDescription(sheet.Url,token);}
+                catch(Exception){token.ThrowIfCancellationRequested();return null;}
+            }
             if(sheet.video=="KuenrrB5D30"&&sheet.followAudio){
                 foreach(var url in new[]{
                     "https://www.lyricsbull.com/happy-feels-like-lyrics-ninth-key-ekoh/",

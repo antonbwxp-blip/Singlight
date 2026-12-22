@@ -1064,7 +1064,7 @@ namespace VoiceRoom {
             if(task!=null&&task.Token==token&&!token.IsCancellationRequested){phase=m;CreationProgress(n,m,encoding);}
         }));
         var job=new Pipeline{Cancel=token,Song=Song,Report=(n,m)=>report(n,m,false)};
-        job.CreateLive=true;
+        job.CreateLive=true;job.AcceptAutomaticLyrics=!review;
         job.SelectVersions(false,false,false);
         job.VideoSheet=videoSheet;job.WebCheck=onlineLyrics;job.Duets=detectDuets;
         bool success=false;

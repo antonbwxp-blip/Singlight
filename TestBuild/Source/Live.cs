@@ -172,11 +172,11 @@ namespace VoiceRoom {
         if(!Have||!dirty||Locked||result==null)return;
         if(rebuilding){settle.Start();return;}
         var cancel=new CancellationTokenSource();background=cancel;rebuilding=true;
-        var input=RenderInput;var prior=result;var track=back;var music=back;
+        var input=RenderInput;var prior=result;var music=MixMusic;
         var config=Config();
         try{
             var next=await Task.Run(()=>Master.Render(input,music,config,n=>cancel.Token.ThrowIfCancellationRequested()));
-            if(cancel.IsCancellationRequested||RenderInput!=input||result!=prior||back!=track||Locked||ToolsOpen||!dirty)return;
+            if(cancel.IsCancellationRequested||RenderInput!=input||result!=prior||MixMusic!=music||Locked||ToolsOpen||!dirty)return;
             double oldClock=VideoPosition(play==null?position:play.Seconds);
             result=next;dirty=false;
             if(selected!=0){
@@ -194,7 +194,7 @@ namespace VoiceRoom {
     Device CreatePlayback(){
         LiveFeed feed=null;
         if(result!=null){
-            var song=back;
+            var song=MixMusic;
             if(selected!=2||song!=null){
                 feed=new LiveFeed(RenderInput,song,result,selected==2,(int)(position*48000),selected==0,source);
                 if(dirty&&selected!=0)feed.Set(Config());

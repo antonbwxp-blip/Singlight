@@ -137,7 +137,7 @@ namespace Singlight {
         foreach(var line in lines){
             double a=Math.Round(line.A+seconds,3),b=Math.Min(duration,Math.Round(line.B+seconds,3));
             if(a<0||b-a<.05)throw new ArgumentException("That shift would push a lyric outside the song. Choose a smaller adjustment.");
-            moved.Add(new Line(a,b,line.Text){Marks=line.Marks,Singer=line.Singer,Check=line.Check,Detected=line.Detected});
+            moved.Add(new Line(a,b,line.Text){Marks=line.Marks,Releases=line.Releases,EstimatedMarks=line.EstimatedMarks,Singer=line.Singer,Check=line.Check,Detected=line.Detected});
         }
         Studio.Check(new Project{Duration=duration,Lines=moved});
         return moved;

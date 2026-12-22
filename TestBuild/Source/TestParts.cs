@@ -1206,12 +1206,14 @@ namespace VoiceRoom {
         ClickEditor("Undo");Select(1,1);ClickEditor("Me");ToggleParagraph();
         if(A.Words[1].Role!=PartRole.Me)throw new Exception("manual assignment");
         Pick("Mode").SelectedIndex=1;
+        Pick("FinalMode").SelectedIndex=3;
+        if(Request(null,true).FinalMode!=3||Pick("FinalMode").Items.Count!=4)throw new Exception("independent final mix");
         if(NewPlan().Main[1]!=1||NewPlan().Harmony[1]!=1||Request(null,true).Mode!=1)
             throw new Exception("original mix recording mode");
         Pick("Mode").SelectedIndex=2;
         if((string)Pick("Mode").SelectedItem!="A cappella"||!NewPlan().VocalsOnly||Request(null,true).Mode!=2)
             throw new Exception("a cappella recording mode");
-        Custom();ClickEditor("Recognize");
+        Pick("Mode").SelectedIndex=Pick("FinalMode").SelectedIndex=0;ClickEditor("Recognize");
         for(int i=0;i<200&&recognizing!=null;i++)await Task.Delay(70);
         if(recognizing!=null||!A.Words[1].Manual||A.Words[1].Role!=PartRole.Me||!A.Words[1].BreakBefore)throw new Exception("recognition lost manual assignments");
         Console.WriteLine("PASS sound recognition preserves manual decisions and paragraph breaks");
@@ -1384,7 +1386,7 @@ namespace VoiceRoom {
             double before=trackPreview.Seconds;
             Pick("BackingMode").SelectedIndex=mode;
             await SettleRecord();
-            if(recordParts==null||recordParts.Mode!=mode||trackPreview==null||trackPreview.Seconds<before-.05||rec!=null||Have)throw new Exception("change mode "+mode);
+            if(recordParts==null||recordParts.Mode!=mode||recordParts.FinalMode!=0||!MixMusic.SequenceEqual(baseline)||trackPreview==null||trackPreview.Seconds<before-.05||rec!=null||Have)throw new Exception("change mode "+mode);
             for(int i=0;i<back.Length;i+=331){
                 float expected=mode==0?baseline[i]:mode==3?firstAudio.Music[i]:mode==1&&firstAudio.Original!=null?firstAudio.Original[i]:firstAudio.Lead[i]+firstAudio.Backing[i]+(mode==1?firstAudio.Music[i]:0);
                 if(Math.Abs(back[i]-expected)>.00001)throw new Exception("wrong audio for mode "+mode);

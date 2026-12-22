@@ -284,6 +284,10 @@ namespace VoiceRoom {
     internal PartPlan(Arrangement arrangement,int mode=0,bool sharedVocal=false,PartAudio audio=null){
         VocalsOnly=mode==2;
         var words=arrangement.Words;
+        // A centered duet cannot be split by stereo width. Use the assigned
+        // passages when available, but let an imported singer stem play in full.
+        bool assignedSecond=mode==4&&sharedVocal&&
+            words.Any(w=>Arrangement.RoleFor(w.Role)==PartRole.Backing);
         var entries=new System.Collections.Generic.List<int>();
         var overlaps=new System.Collections.Generic.List<int>();
         mine=new bool[words.Length];joint=new bool[words.Length];
@@ -302,8 +306,8 @@ namespace VoiceRoom {
                 joint[i]=!sharedVocal||audio.Shape!=null&&audio.Shape.Wide(mid);
                 jointStart[i]=(int)(w.Start*Audio.Rate);jointEnd[i]=(int)(w.End*Audio.Rate);
             }
-            Main[i]=mode==0?(backing&&sharedVocal?1:0):(mode==1||VocalsOnly||mode==5?1:0);
-            Harmony[i]=PlaysSecondSinger(mode,backing)?1:0;
+            Main[i]=(mode==0||assignedSecond)?(backing&&sharedVocal?1:0):(mode==1||VocalsOnly||mode==5?1:0);
+            Harmony[i]=(assignedSecond?backing:PlaysSecondSinger(mode,backing))?1:0;
             if(i==0)continue;
             int cue=(int)Math.Ceiling(w.Start*Audio.Rate);
             int start=cue,stop=cue;
@@ -316,7 +320,12 @@ namespace VoiceRoom {
                 // Fade the voice only, entirely on the Backing side of a
                 // touching pair. Adjacent words of one singer share a ramp,
                 // so short syllables cannot turn a long handoff into a cut.
-                if(backing){
+                if((assignedSecond||mode==0&&sharedVocal)&&cue-edge>=200*ms){
+                    // Put the fade inside the gap, preserving the attack and tail.
+                    start=backing?cue-120*ms:edge+60*ms;
+                    stop=start+60*ms;
+                    if(!backing)entries.Add(cue);
+                }else if(backing){
                     float amount=audio==null?0:SingerAttack.Sustain(audio,cue,sharedVocal);
                     if(amount>.35f)overlaps.Add(cue);
                     int last=i;

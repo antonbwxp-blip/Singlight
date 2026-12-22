@@ -94,11 +94,11 @@ namespace VoiceRoom {
             EndDrag();StopRecognition();Pause();scrub=scrubPlay=false;
             if(lookup!=null){lookup.Cancel();lookup=null;}
         }
-        reviewing=false;B("PreviewTake").Content="Preview take";inTake=reserved;tracking=listening;
+        reviewing=false;B("PreviewTake").Content="Play mastered mix";inTake=reserved;tracking=listening;
         if(listening)CrashReports.Mark(Activity.RecordingLyrics);
         else if(!reserved)CrashReports.Mark(Activity.LiveLyrics);
         B("RecordHere").Content=listening?"■   Stop":reserved?"Please wait":"●   Record";
-        B("RecordHere").ToolTip=listening?"Stop and review the take (Ctrl + R)":"Record this mix from the start (Ctrl + R)";
+        B("RecordHere").ToolTip=listening?"Stop and review the take (Ctrl + R)":"Record your voice while listening to Record with (Ctrl + R)";
         UI<ProgressBar>("LiveInput").Visibility=listening?Visibility.Visible:Visibility.Collapsed;
         State();Status(message);
         if(listening||!reserved){
@@ -136,7 +136,7 @@ namespace VoiceRoom {
             if(request==null)return;
             bool same=songProject!=null&&SongKey.SameFile(request.File,songProject.PathFor("Song.singlight"));
             takingInEditor=true;
-            livePane.TakeState(true,false,"Preparing the selected mix. The microphone is still off.");
+            livePane.TakeState(true,false,"Preparing playback and the final backing. The microphone is still off.");
             // Retain the previous take until the microphone has actually started.
             await LoadTrack(request.Song.PathFor("Instrumental.mp3"),request.Song,false,same?sessionKey:0,false,request);
             if(!OnLive||Locked||recordParts!=request||!HasTrack||!Win.IsLoaded)return;
@@ -150,8 +150,8 @@ namespace VoiceRoom {
     void FinishEditorTake(bool review){
         takingInEditor=false;
         livePane.TakeState(false,false,review?(result!=null&&result.Mix!=null?
-            composite!=null?"Preview take includes the best phrases. In Record, uncheck Best take to hear this take alone.":"Preview take to hear your mix. Save in Record before closing.":"Open Record to review the original take."):
-            "Recording did not start or was too short. Check the selected microphone in Record.");
+            composite!=null?"Your mix includes the best phrases. In Record, uncheck Best take to hear this take alone.":"Choose Play mastered mix to hear your take. Save in Record before closing.":"Open Record to review the original take."):
+            "Recording did not start or was too short. Check the input device in Settings.");
         Refresh();
     }
  }

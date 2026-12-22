@@ -70,6 +70,7 @@ namespace VoiceRoom {
     public bool VocalStudioHidden,HideCueBall,MuteBetweenLyrics,DisableAutoBestTake;
     public bool SlideOnHeldNotes=true;
     public int CueBallPercent=100,LetterOutlinePercent=100;
+    public bool OuterGlow;
     public string LyricEffect="Liquid Light";
     public string MusicBackground="Silk Waves";
     public int LiveWordSize=17,LiveEditorPercent=55,RecordLyricPercent=100,LiveLyricPercent=100;
@@ -78,7 +79,8 @@ namespace VoiceRoom {
     public bool HideRecents,RecentsInitialized,MuteCompletion,EnhancedRemoval,UltraRemoval;
     public Snapshot Last;
     public SingerProfile Singer;
-    public bool UseSinger,AutoMic=true,SkipLongIntros;
+    public bool UseSinger,AutoMic=true,SkipLongIntros,HideKey;
+    public string InputDevice;
     public MicCalibration Calibration;
     public int FontPercent=100;
     public string Appearance="Studio",VideoColors="Aurora";
@@ -178,8 +180,10 @@ namespace VoiceRoom {
         describe();
         var effect=Pick("LyricEffect");
         var ball=Get<CheckBox>("ShowCueBall");
-        effect.ItemsSource=LyricStage.FillStyles;
-        effect.SelectedItem=LyricStage.FillStyles.Contains(Preferences.Data.LyricEffect)?Preferences.Data.LyricEffect:"Liquid Light";
+        var glow=Get<CheckBox>("OuterGlow");
+        glow.IsChecked=Preferences.Data.OuterGlow;
+        effect.ItemsSource=LyricStage.FillOptions;
+        effect.SelectedValue=LyricStage.FillStyles.Contains(Preferences.Data.LyricEffect)?Preferences.Data.LyricEffect:"Liquid Light";
         ball.IsChecked=!Preferences.Data.HideCueBall;
         var slide=Get<CheckBox>("SlideOnHeldNotes");
         slide.IsChecked=Preferences.Data.SlideOnHeldNotes;
@@ -235,7 +239,8 @@ namespace VoiceRoom {
         resetOutline.Click+=delegate{outline.Value=100;};
         Action applyLyrics=delegate{
             if(effect.SelectedIndex<0)return;
-            Preferences.Data.LyricEffect=(string)effect.SelectedItem;
+            Preferences.Data.LyricEffect=(string)effect.SelectedValue;
+            Preferences.Data.OuterGlow=glow.IsChecked==true;
             Preferences.Data.HideCueBall=ball.IsChecked!=true;
             Preferences.Data.SlideOnHeldNotes=slide.IsChecked==true;
             enableBall();updateOutline();redrawLyrics();
@@ -254,6 +259,7 @@ namespace VoiceRoom {
         };
         effect.SelectionChanged+=delegate{applyLyrics();};
         ball.Click+=delegate{applyLyrics();};
+        glow.Click+=delegate{applyLyrics();};
         slide.Click+=delegate{applyLyrics();};
         popup.CustomPopupPlacementCallback=(size,target,offset)=>new[]{
             new CustomPopupPlacement(new Point(target.Width-size.Width-32,target.Height-14),PopupPrimaryAxis.Horizontal)};
@@ -265,9 +271,9 @@ namespace VoiceRoom {
         popup.Closed+=delegate{button.Background=BrushFor("Tray");};
         Action close=delegate{popup.IsOpen=false;button.Focus();};
         Btn("CloseSettings").Click+=delegate{close();};
-        card.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&!Pick("AppColors").IsDropDownOpen&&!effect.IsDropDownOpen){close();e.Handled=true;}};
+        card.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&!Pick("AppColors").IsDropDownOpen&&!effect.IsDropDownOpen&&!Pick("Mic").IsDropDownOpen){close();e.Handled=true;}};
         Win.PreviewMouseDown+=delegate{
-            if(popup.IsOpen&&!card.IsMouseOver&&!button.IsMouseOver&&!Pick("AppColors").IsDropDownOpen&&!effect.IsDropDownOpen)popup.IsOpen=false;
+            if(popup.IsOpen&&!card.IsMouseOver&&!button.IsMouseOver&&!Pick("AppColors").IsDropDownOpen&&!effect.IsDropDownOpen&&!Pick("Mic").IsDropDownOpen)popup.IsOpen=false;
         };
         Win.Deactivated+=delegate{popup.IsOpen=false;};
         Win.LocationChanged+=delegate{popup.IsOpen=false;};
@@ -533,11 +539,14 @@ namespace VoiceRoom {
         Pick("BackingMode").SelectionChanged+=async delegate{
             try{await ChangeBackingMode();}catch(Exception ex){Alert(ex);}
         };
+        Pick("FinalMode").SelectionChanged+=async delegate{
+            try{await ChangeFinalMode();}catch(Exception ex){Alert(ex);}
+        };
         ready=true;
     }
     readonly List<string> versionsForSong=new List<string>();
     readonly List<int> versionAudio=new List<int>();
-    void SetPair(Singlight.Project song,string path){
+    void SetPair(Singlight.Project song,string path,int output=-1){
         var items=new List<string>();versionsForSong.Clear();versionAudio.Clear();
         if(song!=null){
             bool video=VideoStage.Candidate(path);
@@ -565,6 +574,7 @@ namespace VoiceRoom {
                 Enumerable.Range(0,versionsForSong.Count).FirstOrDefault(i=>versionAudio[i]==0&&SongKey.SameFile(versionsForSong[i],path));
             if(index<0&&pair!=null&&song.ACappella&&SongKey.SameFile(path,song.PathFor("ACappella.mp3")))index=items.IndexOf("A cappella");
             mode.SelectedIndex=pair==null?-1:Math.Max(0,index);
+            SetFinalChoices(pair!=null&&output>=0&&output<items.Count?output:mode.SelectedIndex);
         }finally{versionChange=false;}
     }
  }

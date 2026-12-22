@@ -91,7 +91,36 @@ namespace VoiceRoom {
         }finally{Singlight.Studio.Cleanup(p.Folder);}
         Console.WriteLine("PASS first import, blank lines, headings, HTML, Hebrew, repeats, manual joins and LRC roundtrip");
     }
+    static void VocalTimingChecks(){
+        var levels=new double[150];
+        for(int i=0;i<150;i++)if(i<32||i>=50)levels[i]=.2;
+        var line=new Singlight.Line(0,3,"one two"){Marks=new[]{0.0,1.0/3}};
+        var p=new Singlight.Project{Duration=3};p.Lines.Add(line);
+        Singlight.VocalAlignment.Apply(p,levels,null,CancellationToken.None);
+        var copy=Singlight.Studio.Json().Deserialize<Singlight.Project>(Singlight.Studio.Json().Serialize(p));
+        var a=Arrangement.Create(copy);
+        Check(a.Words[0].End>.64&&a.Words[0].End<.76&&a.Words[1].Start==1&&a.Words[1].End==3,"rest and held note after project round trip");
+        Check(Singlight.VocalAlignment.Release(new double[150],0,3)==3,"no evidence");
+        p.LyricSource="Imported LRC";line.Releases=null;
+        Check(Singlight.VocalAlignment.Apply(p,levels,null,CancellationToken.None)==0&&line.Releases==null,"explicit word timestamps");
+        p.LyricSource=null;line.Check="Edited";
+        Check(Singlight.VocalAlignment.Apply(p,levels,null,CancellationToken.None)==0,"edited line");
+        var t=new[]{0.0,1.4,3.0};
+        var notes="ONE|TWO".Select((c,i)=>new Singlight.VocalAlignment.Peak{Letter=c,Confidence=.98,Time=.25*i+.08}).ToArray();
+        Singlight.VocalAlignment.Align(new[]{"one","two"},t,notes,false);
+        Check(t[1]>.95&&t[1]<1.13&&t[0]==0&&t[2]==3,"word peak alignment");
+        var grid=new Singlight.Line(0,6,"A bright light returns again"){Check="Review",Marks=new[]{0.0,.2,.4,.6,.8}};
+        var track=new Singlight.Project{Duration=6};track.Lines.Add(grid);
+        var voice=new double[300];
+        for(int i=0;i<190;i++)voice[i]=.2;
+        for(int i=294;i<300;i++)voice[i]=.12;
+        Check(Singlight.VocalAlignment.Apply(track,voice,null,CancellationToken.None)==1&&grid.EstimatedMarks&&grid.B>3.8&&grid.B<4,"uniform review grid excludes rest and next pickup");
+        Check(Singlight.VocalAlignment.Release(Enumerable.Repeat(.1,300).ToArray(),0,6)==6,"long sustained note");
+        Check(!Singlight.VocalAlignment.Grid(new[]{0.0,.3,.9,1.2}),"nonuniform timing protected");
+        Console.WriteLine("PASS isolated vocal release, sustained words, editable projects, protected marks and letter matching");
+    }
     internal static void Run(){
+        VocalTimingChecks();
         WordChecks();ParagraphChecks();
         const int r=48000;
         var a=new Arrangement{Words=new[]{
@@ -138,14 +167,36 @@ namespace VoiceRoom {
         reference.Mix(10000,chunk,2048,new PartPlan(a,2,true,reference));
         Check(chunk.Take(4096).SequenceEqual(voices.Skip(20000).Take(4096))&&chunk.Skip(4096).All(x=>x==0),"a cappella seek and partial buffer");
         Check(request.WithMode(3).Render(0).SequenceEqual(reference.Music),"instrumental");
-        Check(request.WithMode(4).Render(0)[20024]==reference.Music[20024]+reference.Backing[20024],"second singer");
-        Check(request.WithMode(5).Render(0)[20024]==reference.Music[20024]+reference.Lead[20024],"lead only");
+        int reply=2*r+24;
+        reference.Original[reply]+=.1f;
+        var assigned=request.WithMode(0).Render(0);
+        Check(assigned[20024]==reference.Music[20024]&&assigned[4*r+24]==reference.Music[4*r+24],"second singer leaves Me instrumental");
+        Check(assigned.Skip(2*r).Take(r).SequenceEqual(reference.Original.Skip(2*r).Take(r)),"centered singer and attack preserved");
+        reference.Mix(r-1024,chunk,2048,new PartPlan(a,0,true,reference));
+        Check(chunk.Take(4096).SequenceEqual(assigned.Skip(2*r-2048).Take(4096)),"seek into second singer");
+        var soloScore=a.Copy();
+        soloScore.Words[1].Role=PartRole.Me;
+        var estimate=reference.Render(new PartPlan(soloScore,4,true,reference));
+        Check(estimate[reply]==reference.Music[reply]+reference.Backing[reply],"unassigned stereo fallback");
+        soloScore.Words[0].Role=PartRole.Backing;
+        var swapped=reference.Render(new PartPlan(soloScore,0,true,reference));
+        Check(swapped[20024]==reference.Original[20024]&&swapped[reply]==reference.Music[reply],"second singer follows reassignment");
+        Check(reference.Render(new PartPlan(request.Score,5,reference.Shared,reference))[20024]==reference.Music[20024]+reference.Lead[20024],"lead only");
         reference.Original=null;
-        Console.WriteLine("PASS all six Live mixes, Original mix, A cappella and switching back to My arrangement");
+        var sharedMix=request.WithMode(0).Render(0);
+        Check(sharedMix[reply]==reference.Music[reply]+reference.Lead[reply]+reference.Backing[reply],"shared vocals without original");
+        Check(PartRequest.LiveModes.Length==4,"four public choices");
+        for(int i=0;i<4;i++)for(int j=0;j<4;j++){
+            var routes=request.WithMode(i);routes.FinalMode=j;
+            var monitor=routes.Render(0);var final=routes.FinalAudio(0,monitor);
+            Check(monitor.SequenceEqual(request.WithMode(i).Render(0))&&final.SequenceEqual(request.WithMode(j).Render(0)),"separate monitor and final "+i+"/"+j);
+        }
+        Console.WriteLine("PASS all 16 headphone and final backing combinations, assigned singers and original mix");
         a.Words[0].Group=3;
         var together=reference.Render(new PartPlan(a,0,true,reference));
         Check(together[20024]!=mixed[20024]&&Math.Abs(together[20024]+together[20025]-2*mixed[20024])<.000001,"joint voice, no centered lead");
         reference.Shared=false;
+        Check(reference.Render(new PartPlan(request.Score,4,reference.Shared,reference)).SequenceEqual(reference.Music.Zip(reference.Backing,(x,y)=>x+y)),"independent second stem plays through overlaps");
         var split=reference.Render(new PartPlan(a,0,false,reference));
         Check(Math.Abs(split[20024]-reference.Music[20024]-reference.Backing[20024])<.000001,"imported second voice");
         var current=new KeptVocal{File="song",Raw=first};var other=new KeptVocal{File="song",Raw=second};

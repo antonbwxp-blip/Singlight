@@ -68,7 +68,7 @@ namespace Singlight {
         }
         return bins;
     }
-    internal static void Import(Project song,string path,System.Threading.CancellationToken cancel){
+    internal static double[] RawLevels(string path,System.Threading.CancellationToken cancel){
         var levels=new List<double>();
         using(var stream=System.IO.File.OpenRead(path)){
             byte[] pcm=new byte[640];
@@ -81,7 +81,10 @@ namespace Singlight {
                 levels.Add(Math.Sqrt(sum/320));
             }
         }
-        var bins=levels.ToArray();
+        return levels.ToArray();
+    }
+    internal static void Import(Project song,string path,System.Threading.CancellationToken cancel){
+        var bins=RawLevels(path,cancel);
         foreach(var line in song.Lines){
             if(line.Marks!=null||line.Check=="Edited"||line.Check=="Restored")continue;
             var words=System.Text.RegularExpressions.Regex.Split(line.Text.Trim(),@"\s+");
@@ -148,18 +151,27 @@ namespace Singlight {
         var words=copy.Words;
         var original=baseline.Words.ToLookup(w=>w.Row);
         var levels=Energy(track,cancel);
+        var peaks=VocalAlignment.ForTrack(song,track,cancel);
         int count=locked.Length==0&&song.LyricSource!="Imported LRC"?VoiceRoom.ChorusTiming.Repair(copy,baseline,track,cancel):0;
         foreach(var row in words.GroupBy(w=>w.Row)){
             cancel.ThrowIfCancellationRequested();
             var part=row.ToArray();var src=original[row.Key].ToArray();
-            if(src.Length!=part.Length||part.Length<2||locked.Any(t=>Math.Abs(t-part[0].Start)<.002)||part.Where((w,j)=>w.TextEdited||w.Text!=src[j].Text||
+            if(src.Length!=part.Length||locked.Any(t=>Math.Abs(t-part[0].Start)<.002)||part.Where((w,j)=>w.TextEdited||w.Text!=src[j].Text||
                 Math.Abs(w.Start-src[j].Start)>.001||Math.Abs(w.End-src[j].End)>.001).Any())continue;
             bool estimated=part.All(w=>w.Estimate);
             if(!estimated&&song.LyricSource=="Imported LRC")continue;
-            double[] known=estimated?null:part.Select(w=>w.Start).ToArray();
-            var times=Estimate(levels,part[0].Start,part.Last().End,part.Select(w=>w.Text).ToArray(),known);
-            if(times==null||!part.Where((w,j)=>Math.Abs(w.Start-times[j])>=.035||Math.Abs(w.End-times[j+1])>=.035).Any())continue;
-            for(int j=0;j<part.Length;j++){part[j].Start=times[j];part[j].End=times[j+1];}
+            var text=part.Select(w=>w.Text).ToArray();
+            var known=part.Select(w=>w.Start).Concat(new[]{part.Last().End}).ToArray();
+            bool grid=VocalAlignment.Grid(known)&&song.Lines.Any(l=>l.Check=="Review"&&Math.Abs(l.A-known[0])<.002);
+            var recovered=grid?VocalAlignment.Recover(levels,peaks,text,known):null;
+            var times=recovered??Estimate(levels,part[0].Start,part.Last().End,text,estimated?null:known)??known;
+            double[] ends;
+            VocalAlignment.Refine(levels,recovered==null?peaks:null,text,times,estimated,out ends);
+            for(int j=0;j<part.Length-1;j++)
+                if(part[j].End<part[j+1].Start-.001&&part[j].End>times[j]+.05)
+                    ends[j]=Math.Min(ends[j],part[j].End);
+            if(!part.Where((w,j)=>Math.Abs(w.Start-times[j])>=.035||Math.Abs(w.End-ends[j])>=.035).Any())continue;
+            for(int j=0;j<part.Length;j++){part[j].Start=times[j];part[j].End=ends[j];if(recovered!=null)part[j].Estimate=true;}
             count++;
         }
         return count;

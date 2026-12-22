@@ -17,7 +17,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("3.1.52.0")]
+[assembly:AssemblyVersion("3.1.65.0")]
 namespace VoiceRoom {
  internal partial class Studio {
     public Window Win;
@@ -48,7 +48,9 @@ namespace VoiceRoom {
     bool settingPreset;
     int selected=1;
     Result result;
-    float[] source,back;
+    float[] source,back,finalAudio;
+    // back is the song preview and headphones. Only the output path uses MixMusic.
+    float[] MixMusic{get{return finalAudio??back;}}
     double seconds,position;
     int recordingStart,takeStart;
     internal static int IntroCue(bool enabled,double first,double length,int countIn=0){
@@ -98,7 +100,13 @@ namespace VoiceRoom {
         if(customRoot==null&& !Path.IsPathRooted(root))root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"Singlight Studio");
         if(customRoot==null&&Directory.Exists(Preferences.Data.AudioFolder))root=Preferences.Data.AudioFolder;
         wave=Get<Canvas>("Wave");
-        Pick("Mic").ItemsSource=Device.Inputs();Pick("Mic").SelectedIndex=0;
+        var devices=Device.Inputs();var mic=Pick("Mic");
+        mic.ItemsSource=devices;
+        mic.SelectedIndex=Math.Max(0,Array.IndexOf(devices,Preferences.Data.InputDevice));
+        mic.SelectionChanged+=delegate{
+            Preferences.Data.InputDevice=mic.SelectedIndex>0?mic.SelectedItem as string:null;
+            if(!Preferences.Save())Say("This input device selection will last for this session.");
+        };
         Pick("Tone").ItemsSource=Effects.Names;Pick("Tone").SelectedIndex=0;
         Pick("PitchMode").ItemsSource=new[]{"Tune to song","Tune to notes"};Pick("PitchMode").SelectedIndex=0;
         Pick("PitchMode").SelectionChanged+=delegate{Change();};
@@ -238,7 +246,7 @@ namespace VoiceRoom {
         Btn("Track").IsEnabled=Btn("Import").IsEnabled=Pick("Mic").IsEnabled=idle;
         Slide("Monitor").IsEnabled=idle||(Recording&&HasTrack);
         Btn("Track").Visibility=HasTrack?Visibility.Collapsed:Visibility.Visible;
-        Get<StackPanel>("RecordLyricSize").Visibility=recordDisplay!=null?Visibility.Visible:Visibility.Collapsed;
+        Btn("RecordFull").Visibility=Get<StackPanel>("RecordLyricSize").Visibility=recordDisplay!=null?Visibility.Visible:Visibility.Collapsed;
         Btn("Video").Visibility=stage==null||stage.Visible?Visibility.Collapsed:Visibility.Visible;
         Btn("Video").IsEnabled=!busy;
         if(stage!=null)stage.Controls(busy||calibration!=null,Recording);
@@ -255,15 +263,16 @@ namespace VoiceRoom {
         Btn("Export").IsEnabled=Btn("Play").IsEnabled=Btn("Rewind").IsEnabled=idle&&Have&&Samples(selected)!=null;
         Btn("CreateVideo").IsEnabled=idle&&!ToolsOpen&&recordParts!=null&&recordDisplay!=null;
         Btn("Export").Content=Have?"Save "+versions[selected].ToLowerInvariant():"Save audio";
-        Btn("Play").Content=play==null?"▶   Play":"Ⅱ   Pause";
         Get<CheckBox>("MuteBetweenLyrics").IsEnabled=idle&&recordParts!=null;
         Get<CheckBox>("Filters").IsEnabled=idle;
         bool filters=Get<CheckBox>("Filters").IsChecked==true;
         Pick("PitchMode").Visibility=guide!=null?Visibility.Visible:Visibility.Collapsed;
         Label("PitchLabel").Visibility=guide==null?Visibility.Visible:Visibility.Collapsed;
         RefreshRack(idle,filters);
-        Pick("BackingMode").IsEnabled=Slide("VoiceGain").IsEnabled=idle&&HasTrack;
+        Pick("BackingMode").IsEnabled=Pick("FinalMode").IsEnabled=Slide("VoiceGain").IsEnabled=idle&&HasTrack;
         bool wet=filters&&fx.AnyGroup&&(!fx.EssentialsOn||fx.Wet>0);
+        Btn("Play").Content=play!=null?"Ⅱ   Pause":!Have||selected==2?"▶   Play mastered mix":
+            selected==0?"▶   Play original":wet?"▶   Play mastered vocal":"▶   Play dry vocal";
         Btn("Vocal").Content=versions[1]=wet?"Mastered":"Dry vocal";
         Btn("Export").ToolTip=(RecordingLevel.Applies(selected,result)?
             "Save at -14 LUFS with a -1 dB true-peak ceiling":"Save without loudness adjustment")+"  ·  WAV or MP3  ·  Ctrl + S";
@@ -294,7 +303,7 @@ namespace VoiceRoom {
     }
     Settings Config(){
         var current=fx.Copy();current.Reverb=(int)Slide("Room").Value;
-        var plan=recordParts!=null&&recordParts.Mode==0?recordParts.Plan:null;
+        var plan=recordParts!=null&&recordParts.FinalMode==0?recordParts.Plan:null;
         var gate=recordParts!=null&&Get<CheckBox>("MuteBetweenLyrics").IsChecked==true?
             recordParts.MicGate:null;
         return new Settings{Lyrics=gate,Shape=recordParts!=null?recordParts.Audio.Shape:null,Parts=plan,SingerEntries=plan!=null?plan.MyEntries:null,BackingOverlaps=plan!=null?plan.Overlaps:null,
@@ -376,14 +385,16 @@ namespace VoiceRoom {
             ShowPosition();
         }
     }
-    void StopPlaying(){StopTrackPreview(false);if(play!=null){play.Dispose();play=null;}}
+    bool pausedTake;
+    void StopPlaying(){pausedTake=false;StopTrackPreview(false);if(play!=null){play.Dispose();play=null;}}
     void Listen(){
         if(Locked||!Have)return;
         StopTrackPreview(false);
         if(stage!=null)stage.StopPreview();
         try{
-            if(play!=null){position=play.Seconds;StopPlaying();}
+            if(play!=null){position=play.Seconds;StopPlaying();pausedTake=true;}
             else{
+                pausedTake=false;
                 if(position>=seconds-.01)position=0;
                 if(stage!=null)stage.ShowFrame(VideoPosition(position));
                 play=CreatePlayback();play.Start();
@@ -500,6 +511,7 @@ namespace VoiceRoom {
     int lastPage;
     void SwitchPage(){
         int was=lastPage;lastPage=pages.SelectedIndex;
+        if(recordFull&&!OnRecord)SetRecordFull(false);
         if(was==2&&livePane!=null)livePane.Leave();
         CrashReports.Mark(OnLive?Activity.LiveLyrics:OnRecord?Activity.RecordTab:Activity.CreateKaraoke);
         if(!OnRecord){CloseTools();StopPlaying();if(stage!=null)stage.ReturnToStudio();}
@@ -536,7 +548,7 @@ namespace VoiceRoom {
     async void Track(){
         if(HasTrack){
             CancelUpdate();StopPlaying();ClearVideo();if(selected==2)Choose(Samples(1)!=null?1:0);
-            ClearSmart();SetPair(null,null);back=null;backName=null;guide=null;ClearBackingCache();if(result!=null)result.Mix=null;saved[2]=false;
+            ClearSmart();SetPair(null,null);back=finalAudio=null;backName=null;guide=null;ClearBackingCache();if(result!=null)result.Mix=null;saved[2]=false;
             if(Have&&result!=null&&(result.ReferenceGuide!=null||dirty))EditSound();
             if(!Have&&managedName)NameFields(new Singlight.SongName());
             Say("Backing removed. Files you saved are unchanged.");Refresh();return;
@@ -564,6 +576,12 @@ namespace VoiceRoom {
                 var samples=Audio.Decode(media,true,checkVideo,0,0,referenceMix?0:currentKey-renderedKey,checkVideo&&project!=null);
                 return referenceMix?ReferenceAudio(project,reference,currentKey,samples.Length,checkVideo):samples;
             });
+            // Prepare both tracks before replacing the current session. A key
+            // change must transpose both from the original audio.
+            int keepOutput=arrangement==null&&!switchProject&&pair!=null&&pair==project?finalIndex:-1;
+            var output=arrangement!=null?await Task.Run(()=>arrangement.FinalAudio(currentKey,data)):
+                keepOutput<0?data:currentKey==sessionKey&&MixMusic.Length==data.Length?MixMusic:
+                await Task.Run(()=>ReadVersion(keepOutput,currentKey,data.Length));
             bool sameTrack=!switchProject&&(project!=null?project==songProject:SongKey.SameFile(path,backingPath));
             int detected=sameTrack?recordKeys.Detected:project==null?-1:MusicalKey.Valid(project.DetectedKey);
             int original=sameTrack?recordKeys.Manual:project==null?-1:MusicalKey.Valid(project.OriginalKey);
@@ -587,7 +605,8 @@ namespace VoiceRoom {
             alternate=reference;
             if(reference!=0)stripped=reference==3?data:null;
             ClearSmart();back=data;backName=reference!=0?project.Title+"   /   "+PartRequest.Modes[reference]:Path.GetFileName(path);
-            SetPair(arrangement==null?project:null,path);
+            finalAudio=output;
+            SetPair(arrangement==null?project:null,path,keepOutput);
             if(project!=null)NoteProject(project);
             if(Have){dirty=true;Say("Choose Apply now to mix this track with your take, or record a new take.");}
             else Say(project!=null&&project.ACappella?(project.Multiple?"Choose A cappella above the video to study the singer in isolation.":"Listen to the isolated voice or select Instrumental to sing with the music."):pair!=null?"Switch between Instrumental and With vocals above the video.":stage!=null?"Use headphones to keep the backing track out of your mic.":"Press Record to start the backing track and microphone together.");
@@ -695,7 +714,7 @@ namespace VoiceRoom {
     async Task Render(){
         Working("Mastering");Say("Checking the edges and balancing your voice…");
         var settings=Config();var progress=Get<ProgressBar>("Progress");
-        float[] music=back;
+        float[] music=MixMusic;
         var input=RenderInput;
         result=await Task.Run(()=>Master.Render(input,music,settings,n=>Win.Dispatcher.BeginInvoke(new Action(()=>progress.Value=n))));
         if(activeTake!=null&&composite==null&&activeTake.File==TakeSong&&activeTake.Key==(HasTrack?sessionKey:0))
@@ -1205,7 +1224,11 @@ namespace VoiceRoom {
             app.DispatcherUnhandledException+=(o,e)=>CrashReports.Log("Unhandled UI exception",e.Exception,true);
             var ui=new Studio(null);
             CrashReports.Mark(Activity.CreateKaraoke);
-            if(args.Length>0&&File.Exists(args[0]))ui.Make(Path.GetFullPath(args[0]));
+            if(args.Length==2&&args[0]=="--live"&&File.Exists(args[1])&&String.Equals(Path.GetExtension(args[1]),".singlight",StringComparison.OrdinalIgnoreCase)){
+                string project=Path.GetFullPath(args[1]);
+                ui.Win.Loaded+=delegate{ui.Win.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>ui.OpenLivePreview(project)));};
+            }
+            else if(args.Length>0&&File.Exists(args[0]))ui.Make(Path.GetFullPath(args[0]));
             else if(args.Length==0||args[0]=="--live")ui.ShowPlayerOnStart();
             ui.Win.Loaded+=RuntimeCheck.OnLoaded;
             app.Run(ui.Win);

@@ -1,4 +1,4 @@
-/nologo
+﻿/nologo
 /platform:x64
 /optimize+
 /codepage:65001
@@ -67,6 +67,7 @@ Online.cs
 SafeFiles.cs
 Timing.cs
 Sync.cs
+VocalAlignment.cs
 Browser.cs
 RecorderTools.cs
 Melody.cs

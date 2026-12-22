@@ -323,7 +323,7 @@ namespace VoiceRoom {
     async void Recognize(){
         if(recognizing!=null){StopRecognition();State();Status("Recognition canceled.");return;}
         if(book==null||inTake||audio==null||loading)return;
-        Pause();Custom();
+        Pause();
         if(lookup!=null){lookup.Cancel();lookup=null;}
         var target=A;var copy=A.Copy();var input=audio;
         var job=recognizing=new CancellationTokenSource();
