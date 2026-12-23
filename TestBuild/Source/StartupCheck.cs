@@ -81,14 +81,19 @@ namespace VoiceRoom {
         }
         using(var parts=asm.GetManifestResourceStream("Parts.xaml")){
             var livePanel=(FrameworkElement)XamlReader.Load(parts);
+            Check(livePanel.FindName("StageGraphics") is System.Windows.Controls.Button,"Live lyrics graphics");
             Check(livePanel.FindName("Mode")!=null&&livePanel.FindName("FinalMode")!=null&&livePanel.FindName("CreateVideo")==null&&livePanel.FindName("CalibrateTiming")!=null,"Live lyrics calibration");
         }
         using(var stream=asm.GetManifestResourceStream("Studio.xaml")){
             var window=(Window)XamlReader.Load(stream);
             Check(window.FindName("AppColors")!=null&&StudioColors.All.Length>=10,"studio colors");
-            foreach(string name in new[]{"ReadySound","SkipLongIntros","HebrewDownload","LyricFont","LyricEffect","MusicBackground","BackgroundOff","LayerCount","LetterOutline","ResetOutline","OutlineOptions","RecordTransport","ShowCueBall","SlideOnHeldNotes","BallOptions","BallSize","BallSample","DefaultBallSize","SettingsScroll","SettingsButton","SettingsPopup","CloseSettings","SmallerFont","DefaultFont","LargerFont","Workspace","PageScroll","OpenCalibration","CalibratePanel","StartCalibration","TestResult","BackSettings","ClearCalibration"})
+            var hebrew=window.FindName("HebrewTimingOptions") as FrameworkElement;
+            Check(hebrew!=null&&hebrew.Visibility==Visibility.Collapsed,"optional Hebrew timing settings start hidden");
+            foreach(string name in new[]{"RecordGraphics","GraphicsPopup","GraphicsCard","GraphicsScroll","CloseGraphics"})
                 Check(window.FindName(name)!=null,name);
-            foreach(string name in new[]{"Feedback","Mic","KeyGroup","SessionWidthGrip","TrackFirst","MonitorLabel","RecordFull","RecordFullView","FullActions","BackingMode","FinalMode","RecentItems","RecentGroup","RecoverProjects","BackingOriginal","BackingKey","SuggestKey","ProfileOn","DirectorStatus","LearnVoice","ForgetVoice","PhraseList","RackRows","EssentialsOn","SmartAI","UndoSmart","UseAdvice","AutoMic","CaptionVersion","BrandLogo","CreateVideo","TakeExports"})
+            foreach(string name in new[]{"ProjectsTab","ProjectsPane","ProjectCards","CardSize","DeleteSelected","ReadySound","SkipLongIntros","HebrewDownload","LyricFont","LyricEffect","MusicBackground","BackgroundOff","LayerCount","LetterOutline","ResetOutline","OutlineOptions","RecordTransport","ShowCueBall","SlideOnHeldNotes","BallOptions","BallSize","BallSample","DefaultBallSize","SettingsScroll","DeleteTheme","DeleteThemePanel","DeleteThemePrompt","CancelDeleteTheme","ConfirmDeleteTheme","SettingsButton","SettingsPopup","CloseSettings","SmallerFont","DefaultFont","LargerFont","Workspace","PageScroll","OpenCalibration","CalibratePanel","StartCalibration","TestResult","BackSettings","ClearCalibration"})
+                Check(window.FindName(name)!=null,name);
+            foreach(string name in new[]{"Feedback","Mic","KeyGroup","SessionWidthGrip","TrackFirst","MonitorLabel","Monitor","PreviewVolume","ProjectVolume","RecordFull","RecordFullView","FullActions","BackingMode","FinalMode","RecentItems","RecentGroup","RecoverProjects","BackingOriginal","BackingKey","SuggestKey","ProfileOn","DirectorStatus","LearnVoice","ForgetVoice","PhraseList","RackRows","EssentialsOn","SmartAI","UndoSmart","UseAdvice","AutoMic","CaptionVersion","BrandLogo","CreateVideo","TakeExports"})
                 Check(window.FindName(name)!=null,name);
             window.Close();
         }

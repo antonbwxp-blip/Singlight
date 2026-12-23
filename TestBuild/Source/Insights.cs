@@ -10,7 +10,7 @@ namespace VoiceRoom {
     TextBlock micNote;
     TakeAnalysis plotted;
     float ListeningVolume(){
-        double gain=Slide("Monitor").Value/100;
+        double gain=Recording?MonitorGain:PreviewGain;
         if(!Recording&&result!=null&&Get<CheckBox>("MatchLevel").IsChecked==true)
             gain*=selected==0?result.MatchDry:selected==1?result.MatchWet:1;
         return (float)gain;
@@ -39,7 +39,7 @@ namespace VoiceRoom {
         Action resize=()=>SizeWavePanel();
         InitWaveGrip();
         area.SizeChanged+=delegate{resize();};
-        Get<DockPanel>("RecordTransport").SizeChanged+=delegate{resize();};
+        Get<Grid>("RecordTransport").SizeChanged+=delegate{resize();};
         Get<Canvas>("EqPlot").SizeChanged+=delegate{DrawEq();};
         Get<CheckBox>("MatchLevel").Click+=delegate{if(play!=null&&!Recording)play.Volume=ListeningVolume();};
         Get<Border>("AudioInsights").IsVisibleChanged+=delegate{

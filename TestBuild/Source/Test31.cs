@@ -262,6 +262,16 @@ namespace VoiceRoom {
         Console.WriteLine("PASS punch-in clock, lead-in, crossfades, silent rollback, early and late joins");
     }
     static void OptionalHebrewChecks(){
+        var song=new Singlight.Project{Title="שלום",Artist="מלאכים",DetectedLanguages=new[]{"en"}};
+        song.Lines.Add(new Singlight.Line(0,1,"Good evening"));
+        Check(!Studio.HasHebrewVocals(null)&&!Studio.HasHebrewVocals(song),"Hebrew title alone leaves settings hidden");
+        Check(Studio.HasHebrewVocals(null,new[]{"en","he"}),"mixed Hebrew import");
+        song.DetectedLanguages=new[]{"he"};
+        Check(Studio.HasHebrewVocals(song),"Hebrew project saved with language metadata");
+        song.DetectedLanguages=null;
+        song.Lines.Add(new Singlight.Line(1,2,"הלילה"));
+        Check(Studio.HasHebrewVocals(song),"legacy Hebrew lyrics");
+        Console.WriteLine("PASS conditional Hebrew settings for new, multilingual and existing projects");
         string prior=Singlight.Studio.Home;
         var root=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"SinglightTiming-"+Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(root);
@@ -289,7 +299,177 @@ namespace VoiceRoom {
         }
         Console.WriteLine("PASS optional Hebrew timing opt-out, invalid transfer and cancellation");
     }
+    static void QuietEndingChecks(){
+        double gate;
+        var levels=Enumerable.Repeat(8.0,300).ToList();
+        levels[140]=3500;
+        Check(Singlight.Timing.FadeEnd(levels,110,out gate)<0,"isolated click");
+        Check(Singlight.Timing.FadeEnd(Enumerable.Repeat(310.0,300).ToList(),110,out gate)<0,"stationary bleed");
+        levels[140]=8;
+        for(int i=150;i<182;i++)levels[i]=270;
+        int end=Singlight.Timing.FadeEnd(levels,110,out gate);
+        Check(end>181&&end<=200,"quiet singing");
+        string chorus="we dance in the light";
+        var earlier=new[]{new Singlight.Line(2,5,chorus)}.ToList();
+        var words="we dance on the light".Split(' ');
+        var tokens=words.Select((w,i)=>new Singlight.Studio.Token{text=" "+w,t_dtw=765+i*30,p=.95}).ToList();
+        var reading=new Singlight.Studio.Result{transcription=new[]{new Singlight.Studio.Phrase{
+            text=String.Join(" ",words),tokens=tokens}}.ToList()};
+        Func<int> count=()=>Singlight.Timing.FadeLines(reading,earlier,0,5.5,end*.05,levels,gate,chorus).Count;
+        Check(count()==0,"insufficient matching words");
+        earlier.Insert(0,new Singlight.Line(0,1.9,"we dance on water"));
+        var extra=Singlight.Timing.FadeLines(reading,earlier,0,5.5,end*.05,levels,gate,chorus);
+        Check(extra.Count==1&&extra[0].Text==chorus&&extra[0].Check=="Review"&&
+              extra[0].A>=7.45&&extra[0].A<7.6&&extra[0].B<9.3&&Singlight.Timing.Valid(extra[0],5),"quiet phrase consensus and boundaries");
+        foreach(var token in tokens)token.p=.22;
+        Check(count()==0,"low confidence");
+        foreach(var token in tokens)token.p=.95;
+        for(int i=150;i<182;i++)levels[i]=0;
+        Check(count()==0,"no vocal support");
+        Console.WriteLine("PASS quiet repeats, bounded attacks, corroboration, silence, clicks and steady leakage");
+    }
+    static void ExportBrandChecks(){
+        Check(VideoBrand.HoldSeconds==7&&VideoBrand.FadeFrames==24&&VideoBrand.Fade(1)<.01&&
+            VideoBrand.Fade(24)>.99&&Enumerable.Range(1,24).All(i=>VideoBrand.Fade(i)>VideoBrand.Fade(i-1)),
+            "smooth post-song fade and full QR hold");
+        bool old=Preferences.Data.HideVideoBranding;
+        try{
+            foreach(bool hide in new[]{true,false}){
+                Preferences.Data.HideVideoBranding=hide;
+                var body=new System.Windows.Controls.StackPanel();
+                var option=Studio.VideoBrandingPicker(body);
+                Check(option.IsChecked==!hide&&body.Children.Contains(option),"video branding preference");
+            }
+            foreach(var res in new[]{Studio.VideoResolution.HD,Studio.VideoResolution.FullHD,Studio.VideoResolution.UHD}){
+                int density=res.Height==2160?2:1;
+                var card=VideoBrand.Card(res.Width,res.Height,density);
+                Check(card.ContentBounds.Contains(0,0)&&card.ContentBounds.Contains(res.Width/density-1,res.Height/density-1),"full-size end card");
+            }
+        }finally{Preferences.Data.HideVideoBranding=old;}
+        Console.WriteLine("PASS export logo preference and QR end card at HD, Full HD and 4K");
+    }
+    static void VocalRepeatChecks(){
+        var song=new Singlight.Project{Duration=28,LyricSource="Catalog + recorded vocals"};
+        var heard=new System.Collections.Generic.List<Singlight.Line>();
+        foreach(double t in new[]{0.0,12.0}){
+            song.Lines.Add(new Singlight.Line(t,t+4,"we begin"){Check="Aligned",Marks=new[]{0.0,.25}});
+            song.Lines.Add(new Singlight.Line(t+4,t+7,"a little further now"){Check="Review",Marks=new[]{0.0,.25,.5,.75}});
+            heard.Add(new Singlight.Line(t,t+2,"we begin"));
+            heard.Add(new Singlight.Line(t+2,t+5,"a little farther now"){Marks=new[]{0.0,.15,.55,.85}});
+        }
+        song.Lines[3].Check="Publisher";
+        Check(Singlight.VocalAlignment.ClockRepeats(song,heard)==0,"a single reading cannot move the clock");
+        song.Lines[3].Check="Review";
+        Check(Singlight.VocalAlignment.ClockRepeats(song,heard)==2&&song.Lines[0].B==2&&song.Lines[0].Marks[1]==.5&&
+              song.Lines[1].A==2&&song.Lines[1].B==5&&song.Lines[1].Text=="a little further now","repeat clock and preceding anchors");
+        Singlight.Studio.Check(song);
+        song.Lines.Clear();
+        var marks=new[]{0.0,.1,.2,.5,.6,.7,.8,.82,.84};
+        var line=new Singlight.Line(1,7,"we sing now we sing now we sing now"){Marks=marks,Check="Aligned"};
+        song.Lines.Add(line);
+        var peaks=new System.Collections.Generic.List<Singlight.VocalAlignment.Peak>();
+        for(int j=0;j<3;j++){
+            int k=0;
+            foreach(char ch in "WE|SING|NOW|")peaks.Add(new Singlight.VocalAlignment.Peak{Letter=ch,Time=1.045+2*j+.1*k++,Confidence=.94});
+        }
+        Check(Singlight.VocalAlignment.ClockLoops(song,peaks.Take(24).ToArray())==0,"missing vocal copy");
+        line.Check="Edited";
+        Check(Singlight.VocalAlignment.ClockLoops(song,peaks.ToArray())==0,"protected repeat");
+        line.Check="Aligned";
+        Check(Singlight.VocalAlignment.ClockLoops(song,peaks.ToArray())==1&&Math.Abs(line.A+line.Marks[6]*(line.B-line.A)-5)<.001,"collapsed hook timing");
+        Console.WriteLine("PASS repeated clocks, independent vocal support, missing copies and protected lyrics");
+    }
+    static void ConnectedWordChecks(){
+        var e=new double[100];
+        var starts=new[]{0.0,.4,.9,1.5};
+        e[6]=.5;
+        Check(Singlight.VocalAlignment.RefineAttacks(e,new[]{"turn","it","up"},starts,.17)==0,"ignore transient");
+        for(int i=10;i<80;i++)e[i]=.1;
+        e[34]=e[35]=.015;
+        Check(Singlight.VocalAlignment.RefineAttacks(e,new[]{"turn","it","up"},starts,.17)==2&&
+            Math.Abs(starts[0]-.2)<.001&&Math.Abs(starts[1]-.72)<.001,"rest and sustained short-word onset");
+        var p=new Singlight.Project{Duration=10,LyricSource="Automatic transcription"};
+        string full="we can hear the night wind in the valley";
+        var fused=new Singlight.Line(0,4,"we can hear the nightwind in the valley"){Check="Review",
+            Marks=new[]{0.0,.1,.2,.3,.4,.6,.7,.8}};
+        p.Lines.Add(fused);p.Lines.Add(new Singlight.Line(5,9,full));
+        Check(Singlight.Lyrics.SplitJoinedWords(p,full+" and another line today",CancellationToken.None)==0,"unconfirmed split");
+        string twice=full+" "+full;
+        fused.Check="Edited";
+        Check(Singlight.Lyrics.SplitJoinedWords(p,twice,CancellationToken.None)==0,"edited word preserved");
+        fused.Check="Review";
+        Check(Singlight.Lyrics.SplitJoinedWords(p,twice,CancellationToken.None)==1&&fused.Text==full&&
+            Singlight.Timing.Valid(fused,9)&&fused.Marks[4]==.4&&fused.Marks[6]==.6&&fused.Detected.Contains("nightwind"),"confirmed split preserves adjacent marks");
+        Console.WriteLine("PASS connected words, sustained energy, context agreement and isolated timing changes");
+    }
+    static void EstimateChecks(){
+        var eta=new KaraokePane.CreationEstimate(true,false);
+        Check(eta.TimeLeft(0)=="Estimating time…","no clock until duration is known");
+        eta.Report(3,false,.5,272);
+        eta.Report(30,false,9,272,50);
+        eta.Report(57,false,17.5,272,100);
+        eta.Report(57,false,21.6,272);
+        Check(eta.TimeLeft(22).Contains("m"),"fast separation must leave time for transcription");
+        eta.Report(59,false,25,272);
+        int last=int.MaxValue,stable=0;
+        for(int i=1;i<16;i++){
+            int percent=100*i/16;
+            double now=25+i*5+(i%2==0?-.5:.5);
+            eta.Report(59+percent*16/100,false,now,272,percent);
+            string display=eta.TimeLeft(now);
+            var units=System.Text.RegularExpressions.Regex.Match(display,@"^About (\d+)(?:m (\d+)s| min| sec) left$");
+            Check(units.Success,"no gaps in the transcription countdown");
+            int seconds=int.Parse(units.Groups[1].Value)*(display.Contains("m")?60:1);
+            if(units.Groups[2].Success)seconds+=int.Parse(units.Groups[2].Value);
+            if(seconds==last)stable++;
+            Check(seconds<=last&&seconds>5,"stable transcription countdown");
+            last=seconds;
+        }
+        Check(stable>0,"small changes stay in the same time bucket");
+        eta.Report(76,false,105,272);
+        eta.Report(78,false,107,272,0,true);
+        Check(eta.TimeLeft(200)=="Downloading timing…","no false ETA during a model download");
+        eta.Report(78,false,230,272,0);eta.Report(78,false,235,272,50);
+        eta.Report(79,false,240,272);
+        var prefs=new Preferences();
+        eta.Learn(prefs);
+        Check(eta.TimeLeft(241)=="Finishing up…"&&prefs.ConversionRates.ContainsKey("separate0")&&
+            !prefs.ConversionRates.ContainsKey("review")&&Math.Abs(prefs.ConversionRates["transcript"]-80.0/272)<.001,
+            "learn from completed passes only, excluding first-time downloads");
+        var retry=new KaraokePane.CreationEstimate(true,false,2);
+        retry.Report(3,false,1,200);
+        retry.Report(57,false,60,200,100);retry.Report(59,false,63,200);
+        retry.Report(67,false,85,200,50);retry.Report(60,false,90,200,0);
+        Check(retry.TimeLeft(185)=="Transcribing…","a stalled pass cannot count down to zero");
+        retry.Report(76,false,191,200);retry.Report(79,false,197,200);
+        retry.Learn(prefs);
+        Check(prefs.ConversionRates.ContainsKey("separate2")&&Math.Abs(prefs.ConversionRates["transcript"]-80.0/272)<.001,
+            "separate speed by quality and ignore retried passes");
+        var imported=new KaraokePane.CreationEstimate(true,false,0,true);
+        imported.Report(57,false,20,272);
+        Check(imported.TimeLeft(20).Contains("sec"),"imported lyrics skip transcription");
+        Console.WriteLine("PASS conversion timing for fast separation, slow transcription, downloads, retries and imported lyrics");
+    }
+    static void SongRevealChecks(){
+        const int exit=SongReveal.ExitAtMs;
+        Check(SongReveal.TotalMs==4150&&SongReveal.Fade(0,exit)==0&&SongReveal.Fade(400,exit)==.5&&
+            SongReveal.Fade(800,exit)==1&&SongReveal.Fade(exit,exit)==1&&SongReveal.Fade(3625,exit)==.5&&
+            SongReveal.Fade(4150,exit)==0&&SongReveal.Fade(3900,4000)==1,"slow reveal, opaque handoff and complete fade");
+        var v=new System.Windows.Media.DrawingVisual();
+        using(var dc=v.RenderOpen())SongReveal.Draw(dc,920,580,2.30,0);
+        var frame=new System.Windows.Media.Imaging.RenderTargetBitmap(920,580,96,96,System.Windows.Media.PixelFormats.Pbgra32);
+        frame.Render(v);
+        int[] pixels=new int[920*580];frame.CopyPixels(pixels,920*4,0);
+        Check(pixels[0]==-1&&pixels[290*920+460]!=-1&&pixels.All(c=>(c>>24)==-1),"white field and waveform");
+        Console.WriteLine("PASS new song reveal, opaque editor handoff and delayed audio");
+    }
     internal static void Run(){
+        EstimateChecks();
+        SongRevealChecks();
+        VocalRepeatChecks();
+        ConnectedWordChecks();
+        QuietEndingChecks();
+        ExportBrandChecks();
         OptionalHebrewChecks();
         PunchChecks();
         EntranceChecks();

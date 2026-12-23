@@ -11,7 +11,6 @@ namespace VoiceRoom {
     int wordSize;
     bool inTake,tracking;
     Action recordAction;
-    internal float TakeVolume{get{return Gain;}}
     void InitEditor(Action record){
         recordAction=record;
         ActionOn("RecordHere",record);

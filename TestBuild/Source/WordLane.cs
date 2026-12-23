@@ -170,7 +170,9 @@ namespace VoiceRoom {
             Btn("WaveIn").IsEnabled=LaneLength>.011;
         }
         if(lastLaneVisible!=show||lastLaneTake!=take){
-            lastLaneVisible=show;lastLaneTake=take;SizeWavePanel();
+            lastLaneVisible=show;lastLaneTake=take;
+            if(OnRecord)LayoutWorkspace();
+            SizeWavePanel();
         }
         if(show){
             if(energy==null&&laneScan==null&&laneAudio!=null)ScanVocals(laneAudio);

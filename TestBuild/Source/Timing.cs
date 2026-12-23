@@ -44,7 +44,8 @@ namespace Singlight {
         double best=.54,at=estimate;
         for(int i=low;i<=high;i++){
             if(levels[i]<threshold||levels[i-1]>=threshold||levels[i-2]>=threshold||levels[i+1]<threshold*.8)continue;
-            double time=i*.05-.035;
+            // The first loud 50 ms bin already includes the attack.
+            double time=i*.05+.01;
             double score=Math.Abs(time-estimate);
             if(i>=5&&levels[i-3]+levels[i-4]+levels[i-5]<threshold*2.4)score-=.13;
             if(score<best){best=score;at=time;}
@@ -62,7 +63,7 @@ namespace Singlight {
         return false;
     }
     static bool Punct(string s){return Regex.IsMatch(s,@"[,.!?;:،。！？]$");}
-    internal static List<Line> FromVoice(Studio.Result result,double lo,double hi,List<double> levels,double threshold){
+    internal static List<Line> FromVoice(Studio.Result result,double lo,double hi,List<double> levels,double threshold,bool fade=false){
         var list=new List<Beat>();
         int missing=0,seen=0;
         foreach(var phrase in result.transcription){
@@ -92,10 +93,18 @@ namespace Singlight {
         for(int i=0;i<list.Count;i++){
             var x=list[i];var prev=i==0?null:list[i-1];
             double gap=prev==null?1:x.Raw-prev.End;
-            double estimate=x.Raw-Math.Min(.47,Math.Max(.10,gap+.045));
+            // The previous DTW peak is near the boundary in connected
+            // singing. Don't subtract a second lead-in from that boundary.
+            double estimate=x.Raw-Math.Min(.41,Math.Max(.05,gap-.015));
             if(prev!=null&&gap<-.08)return null;
             if(prev!=null&&Punct(prev.Text)&&gap>.75)estimate-=.06;
             double earliest=prev==null?lo:prev.At+.045;
+            // Gain during a fade also lifts breath and backing leakage.
+            // Bound each pickup and release by the actual decoded peaks.
+            if(fade&&(prev==null||gap>.9)){
+                earliest=Math.Max(earliest,x.Raw-.27);
+                estimate=x.Raw-.17;
+            }
             double latest=hi-.08-.045*(list.Count-1-i);
             if(latest<earliest)return null;
             if(x.Phrase||gap>.54||prev==null||Punct(prev.Text))estimate=Attack(estimate,earliest,Math.Min(latest,x.Raw+.03),levels,threshold);
@@ -118,6 +127,7 @@ namespace Singlight {
             var last=list[stop-1];
             double start=list[from].At,end=stop<list.Count?list[stop].At:hi;
             double floor=last.At+.075;
+            if(fade)end=Math.Min(end,Math.Max(floor,last.End+.52));
             if(end-floor>.18)end=Tail(floor,end,levels,threshold);
             if(end-start>=.105&&Audible(start,end,levels,threshold)){
                 var words=list.GetRange(from,stop-from);
@@ -128,6 +138,87 @@ namespace Singlight {
             from=stop;
         }
         return output.Count>0?output:null;
+    }
+    // A local floor catches a fade that never clears the song-wide gate.
+    // Ignore isolated clicks, stationary leakage and long instrumental breaks.
+    internal static int FadeEnd(List<double> levels,int start,out double gate){
+        gate=0;
+        int stop=Math.Min(levels.Count,start+360);
+        if(start<0||stop-start<14)return -1;
+        var sorted=levels.GetRange(start,stop-start).OrderBy(x=>x).ToArray();
+        gate=Math.Max(72,sorted[sorted.Length/5]*3);
+        int last=-1,hot=0;
+        for(int i=start;i<stop;i++){
+            if(levels[i]>gate)hot++;
+            if(i>=start+18&&levels[i-18]>gate)hot--;
+            if(hot<8||levels[i]<gate*1.6)continue;
+            if(i-(last<0?start:last)>140)break;
+            last=i;
+        }
+        return last<0?-1:Math.Min(stop,last+16);
+    }
+    internal static List<Line> FadeLines(Studio.Result reading,List<Line> earlier,double origin,double start,
+                                         double stop,List<double> levels,double gate,string continuous=null){
+        var added=new List<Line>();
+        if(reading==null||reading.transcription==null||earlier.Count==0)return added;
+        Func<string,string[]> keys=s=>Regex.Split(s.Trim(),@"\s+").Select(VoiceRoom.SingerCredits.Key)
+            .Where(x=>x.Length>0).ToArray();
+        var prior=keys(String.Join(" ",earlier.Select(l=>l.Text)));
+        var phrases=new HashSet<string>();
+        for(int i=0;i+2<prior.Length;i++)phrases.Add(String.Join(" ",prior,i,3));
+        // DTW may put a hallucinated word in a pause even at high confidence.
+        // Require energy near its peak in the original, unamplified stem.
+        var tokens=reading.transcription.Where(r=>r.tokens!=null&&!Lyrics.Filler(r.text)).SelectMany(r=>r.tokens)
+            .Where(t=>t.t_dtw>=0&&!String.IsNullOrEmpty(t.text)&&!t.text.StartsWith("[_")).ToList();
+        var supported=new List<Studio.Token>();
+        foreach(var t in tokens){
+            double at=origin+t.t_dtw*.01;
+            if(at<start||at>=stop||!Regex.IsMatch(t.text,@"[\p{L}\p{N}\p{M}]"))continue;
+            if(Audible(at-.16,at+.12,levels,gate))supported.Add(t);
+        }
+        if(supported.Count<3)return added;
+        var result=new Studio.Result{transcription=new List<Studio.Phrase>{
+            new Studio.Phrase{text=String.Concat(supported.Select(t=>t.text)),tokens=supported}}};
+        var lines=FromVoice(result,origin,stop,levels,gate,true);
+        if(lines==null)return added;
+        foreach(var l in lines){
+            var words=keys(l.Text);
+            if(l.A<start||l.B>stop||words.Length<3||words.Length>12*(l.B-l.A)||!Valid(l,words.Length)||
+               Lyrics.Sparse(l)||l.Text.Length>180||words.Any(w=>Regex.IsMatch(w,@"(.)\1{4}")))continue;
+            if(!Enumerable.Range(0,words.Length-2).Any(i=>phrases.Contains(String.Join(" ",words,i,3))))continue;
+            var confidence=supported.Where(t=>origin+t.t_dtw*.01>=l.A&&origin+t.t_dtw*.01<=l.B+.10).ToArray();
+            if(confidence.Length<3||confidence.Average(t=>t.p)<.72)continue;
+            if(!String.IsNullOrWhiteSpace(continuous))ConfirmRepeat(l,prior,continuous);
+            l.Check="Review";added.Add(l);
+        }
+        return added;
+    }
+    // Correct an interior word only if a five-word sequence occurs in
+    // both the previous lyrics and the independent full-song reading.
+    // Preserve word counts, timing and the original review text.
+    static void ConfirmRepeat(Line line,string[] prior,string continuous){
+        var raw=Regex.Split(line.Text.Trim(),@"\s+");
+        var keys=raw.Select(VoiceRoom.SingerCredits.Key).ToArray();
+        var reading=Regex.Split(continuous.Trim(),@"\s+");
+        var text=reading.Select(VoiceRoom.SingerCredits.Key).ToArray();
+        if(keys.Length<5||text.Length>6000||prior.Length>6000)return;
+        string history=" "+String.Join(" ",prior)+" ";
+        for(int i=1;i<keys.Length-1;i++){
+            int from=Math.Max(0,Math.Min(i-1,keys.Length-5));
+            string replacement=null;
+            for(int j=0;j+5<=text.Length;j++){
+                if(text[j]!=keys[from]||text[j+4]!=keys[from+4])continue;
+                int k=j+i-from;
+                if(!Enumerable.Range(1,3).All(n=>j+n==k||text[j+n]==keys[from+n]))continue;
+                if(text[k]==keys[i]){replacement=null;break;}
+                if(!history.Contains(" "+String.Join(" ",text,j,5)+" "))continue;
+                if(replacement!=null&&VoiceRoom.SingerCredits.Key(replacement)!=text[k]){replacement=null;break;}
+                replacement=reading[k];
+            }
+            if(replacement!=null&&Regex.IsMatch(replacement,@"^[\p{L}\p{M}'’\-]{1,32}$"))raw[i]=replacement;
+        }
+        string corrected=String.Join(" ",raw);
+        if(corrected!=line.Text&&corrected.Length<=180){line.Detected=line.Text;line.Text=corrected;}
     }
     // Preserve a single offset for the entire take. Reject rather than
     // silently dropping a line or clamping all early words to zero.

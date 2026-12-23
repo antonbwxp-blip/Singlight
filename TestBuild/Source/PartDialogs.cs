@@ -76,36 +76,63 @@ namespace VoiceRoom {
         stage.SetScale(percent);
         if(save)StoreLayout();
     }
-    void Appearance(){
-        var copy=A.Copy();
-        Action paint=()=>{stage.Reset(copy,DisplayMode);stage.Paint(now);};
-        bool done=Dialog("Lyric style","Apply",panel=>{
+    internal bool CanStyle{get{return book!=null&&!loading&&!inTake;}}
+    internal static Arrangement EditStyle(Window owner,Arrangement current,Action<Arrangement> refresh){
+        var copy=current.Copy();
+        Action paint=()=>refresh(copy);
+        bool done=Dialog(owner,"Song appearance","Apply",panel=>{
             Action<string,double,double,double,Action<double>> range=(label,value,min,max,change)=>{
                 Caption(panel,label);var slider=new Slider{Minimum=min,Maximum=max,Value=value,Height=30};
                 slider.ValueChanged+=delegate{change(slider.Value);paint();};panel.Children.Add(slider);
             };
-            range("Text size",A.Size,25,72,v=>copy.Size=v);
-            range("Vertical position",A.Height,5,95,v=>copy.Height=v);
+            range("Text size",current.Size,25,72,v=>copy.Size=v);
+            range("Vertical position",current.Height,5,95,v=>copy.Height=v);
             var shared=LyricFontChoice.Current;
             if(shared==null){
-                var font=new ComboBox{ItemsSource=LyricStage.Fonts,SelectedIndex=A.Font};
+                var font=new ComboBox{ItemsSource=LyricStage.Fonts,SelectedIndex=current.Font};
                 Caption(panel,"Song font");panel.Children.Add(font);
                 font.SelectionChanged+=delegate{copy.Font=font.SelectedIndex;paint();};
-            }else Caption(panel,"Lyric font · "+shared.Name+"\nChoose Use song font in Settings to edit this song’s typeface.");
-            var color=new ComboBox{ItemsSource=new[]{"Studio theme","Sunset","Blue hour","Midnight","Aurora"},SelectedIndex=A.Color};
-            Caption(panel,"Background");panel.Children.Add(color);
-            color.SelectionChanged+=delegate{copy.Color=color.SelectedIndex;paint();};
-            var glow=new CheckBox{Content="Use lyric effect from Settings",IsChecked=A.Glow,Margin=new Thickness(0,14,0,0),
-                ToolTip="Turn off for plain lyrics in this song. Choose the effect and cue ball in Settings."};
+            }else Caption(panel,"Lyric font · "+shared.Name+"\nChoose Use song font in Lyric graphics to edit this song’s typeface.");
+            if(ConcertScene.Index(Preferences.Data.MusicScene)==0){
+                var color=new ComboBox{ItemsSource=new[]{"Studio theme","Sunset","Blue hour","Midnight","Aurora"},SelectedIndex=current.Color};
+                Caption(panel,"Background");panel.Children.Add(color);
+                color.SelectionChanged+=delegate{copy.Color=color.SelectedIndex;paint();};
+            }else Caption(panel,"Scene · "+Preferences.Data.MusicScene+"\nChoose Studio background in Lyric graphics to use this song’s colors.");
+            var glow=new CheckBox{Content="Use the shared lyric effect",IsChecked=current.Glow,Margin=new Thickness(0,14,0,0),
+                ToolTip="Turn off for plain lyrics in this song. Choose the effect and cue ball in Lyric graphics."};
             glow.Click+=delegate{copy.Glow=glow.IsChecked==true;paint();};panel.Children.Add(glow);
         },()=>null);
-        if(done){Remember();
-            if(A.Font!=copy.Font){
-                var face=LyricStage.Face(copy.Font);
-                foreach(var chip in chips)((TextBlock)chip.Child).FontFamily=face;
+        return done?copy:null;
+    }
+    internal static void CopyStyle(Arrangement target,Arrangement copy){
+        target.Font=copy.Font;target.Size=copy.Size;target.Height=copy.Height;target.Color=copy.Color;target.Glow=copy.Glow;
+    }
+    internal void Appearance(){
+        if(!CanStyle)return;
+        var original=A;
+        try{
+            var copy=EditStyle(Win,original,v=>{stage.Reset(v,DisplayMode);stage.Paint(now);});
+            if(copy!=null&&CanStyle&&A==original){
+                Remember();CopyStyle(A,copy);Change();ThemeChanged();
             }
-            A.Font=copy.Font;A.Size=copy.Size;A.Height=copy.Height;A.Color=copy.Color;A.Glow=copy.Glow;Change();}
-        stage.Reset(A,DisplayMode);stage.Paint(now);
+        }finally{if(book!=null){stage.Reset(A,DisplayMode);stage.Paint(now);}}
+    }
+    internal static void SaveStyle(PartBook target,PartRequest request,Arrangement style){
+        if(target==null||!WordTiming.Same(target.Active,request.Score))
+            throw new InvalidOperationException("The arrangement changed. Reopen the project before changing its appearance.");
+        var prior=target.Active;
+        target.Active=prior.Copy();
+        CopyStyle(target.Active,style);
+        try{target.Save();}catch{target.Active=prior;throw;}
+    }
+    internal void StoreStyle(PartRequest request,Arrangement style){
+        if(!CanStyle||!SongKey.SameFile(CurrentFile,request.File))
+            throw new InvalidOperationException("Wait for the song to finish loading.");
+        var before=A;
+        SaveStyle(book,request,style);
+        undo.Add(before);if(undo.Count>50)undo.RemoveAt(0);redo.Clear();
+        dirty=false;saveLater.Stop();Info("Saved","Saved");
+        stage.Reset(A,DisplayMode);ThemeChanged();State();
     }
  }
 }

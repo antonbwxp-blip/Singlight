@@ -111,18 +111,25 @@ namespace VoiceRoom {
  }
  internal partial class Studio {
     bool SongPanel{get{return Get<Border>("AudioInsights").Visibility!=Visibility.Visible;}}
+    double WaveHeightLimit(double free){
+        // Let the lyric viewer give up a little height before it would
+        // squeeze the recorded waveform out from under the word lane.
+        double limit=free-160;
+        if(WordsVisible&&Have)limit=Math.Max(limit,Math.Min(211,free-100));
+        return Math.Max(126,Math.Min(640,limit));
+    }
     void SizeWavePanel(){
         var area=Get<Grid>("StudioArea");if(area.ActualHeight<1)return;
         double free=area.ActualHeight-area.RowDefinitions[1].ActualHeight;
         var card=Get<Border>("TimelineCard");
         int want=SongPanel?Preferences.Data.SongTimelineHeight:Preferences.Data.TimelineHeight;
         if(WordsVisible)want=Math.Max(want,Have?211:164);
-        card.Height=Math.Max(126,Math.Min(Math.Min(640,free-160),want));
+        card.Height=Math.Min(WaveHeightLimit(free),want);
         Label("EqSummary").MaxHeight=free-card.Height<245?21:60;
     }
     void SetWaveHeight(double value){
         var area=Get<Grid>("StudioArea");
-        int h=(int)Math.Round(Math.Max(126,Math.Min(Math.Min(640,area.ActualHeight-area.RowDefinitions[1].ActualHeight-160),value)));
+        int h=(int)Math.Round(Math.Max(126,Math.Min(WaveHeightLimit(area.ActualHeight-area.RowDefinitions[1].ActualHeight),value)));
         if(SongPanel)Preferences.Data.SongTimelineHeight=h;else Preferences.Data.TimelineHeight=h;
         SizeWavePanel();if(ready){persist.Stop();persist.Start();}
     }

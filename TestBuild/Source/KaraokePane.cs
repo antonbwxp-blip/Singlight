@@ -26,6 +26,9 @@ namespace VoiceRoom {
     [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
     internal Action CompletedSound;
     internal Action<string> LiveOpen;
+    internal Func<string,Task> RevealCreated;
+    bool revealing;
+    internal bool Revealing{get{return revealing;}}
     internal bool OnlineParts{get{return onlineLyrics&&detectDuets;}}
     Task<int> keyScan;
     bool OutputChange{get{return Song!=null&&!Song.LiveAudio;}}
@@ -264,6 +267,8 @@ namespace VoiceRoom {
     }
     void LanguageLabel(string[] result,bool listening=false){
         languagePreview=result;
+        if(!listening&&!Preferences.Data.HasImportedHebrewSong&&Studio.HasHebrewVocals(Song,result))
+            Studio.NoteHebrewSong(owner);
         var box=Choice("Language");
         var items=(string[])box.ItemsSource;
         var names=(result??new string[0]).Select(LanguageName).Where(n=>!String.IsNullOrEmpty(n)).Distinct();
@@ -421,7 +426,7 @@ namespace VoiceRoom {
             Detect();
         }));
     }
-    bool MayDetect{get{return auto.IsChecked==true&&rendered&&!disposed&&!dialog&&owner.IsActive&&owner.WindowState!=WindowState.Minimized&&View.IsVisible&&View.IsEnabled&&!Busy&&active==null&&!playing;}}
+    bool MayDetect{get{return auto.IsChecked==true&&rendered&&!disposed&&!dialog&&!revealing&&owner.IsActive&&owner.WindowState!=WindowState.Minimized&&View.IsVisible&&View.IsEnabled&&!Busy&&active==null&&!playing;}}
     void ReadOnce(uint n,Func<string> read,Func<uint> current){
         if(sequence==n)return;
         try{
@@ -630,44 +635,124 @@ namespace VoiceRoom {
         }
         else Say("Import cancelled. Your previous song and settings are unchanged.");
     }
-    // The pipeline reserves 80 points for preparation on a new song. Once
-    // encoding starts, estimate from the encoder's own clock and progress.
-    sealed class CreationEstimate {
-        readonly bool fresh,video;
-        bool rendering,finishing;
-        int last,baseline;
-        double started,updated,secondsLeft=-1;
-        public CreationEstimate(bool analyze,bool export){fresh=analyze;video=export;}
-        public void Report(int value,bool encoding,double now){
-            if(encoding&&!rendering){
-                rendering=true;last=baseline=0;
+    // The bar allocates fixed spans to very different operations. Estimate
+    // the time for each pass independently and sum the outstanding work.
+    internal sealed class CreationEstimate {
+        enum Pass { Separation, Backing, Transcript, Review, Words }
+        readonly bool fresh,video,imported,web;
+        readonly string[] keys;
+        readonly double[] rates,budget=new double[5],samples=new double[5];
+        int stage=-1,percent,last,shown;
+        double length,started,updated,deadline=-1,reserve;
+        bool rendering,finishing,downloading,retried;
+        public CreationEstimate(bool analyze,bool export,int quality=0,bool lrc=false,bool online=false,
+                System.Collections.Generic.Dictionary<string,double> history=null){
+            fresh=analyze;video=export;imported=lrc;web=online&&!lrc;
+            keys=new[]{"separate"+quality,"backing","transcript",web?"reviewOnline":lrc?"reviewImported":"review","words"};
+            // Seconds per second of audio until this PC has completed a song.
+            rates=new[]{quality==2 ? .27 : quality==1 ? .14 : .07, .03, .31, web ? .05 : .008, .018};
+            if(history!=null)for(int i=0;i<rates.Length;i++){
+                double learned;
+                if(history.TryGetValue(keys[i],out learned)&&learned>0&&learned<30)rates[i]=learned;
             }
-            finishing=value>=99||(!video&&value>=79);
-            if(value<=last||finishing||(!rendering&&!fresh))return;
-            last=value;
-            // Loading a model and designing the first frame are one-off
-            // costs. Measure speed between actual progress samples.
-            if(!rendering&&value<=3)return;
-            if(baseline==0){baseline=value;started=now;return;}
+        }
+        void Initialize(double duration){
+            length=duration;
+            for(int i=0;i<rates.Length;i++)budget[i]=1+length*rates[i];
+            if(imported)budget[(int)Pass.Transcript]=0;
+            if(length>1200)budget[(int)Pass.Words]=0;
+            if(web)budget[(int)Pass.Review]+=5;
+        }
+        void CompletePass(double now){
+            if(stage<0||retried||downloading||length<30||now<=started)return;
             double elapsed=now-started;
-            if(elapsed<1.5||value-baseline<2)return;
-            // Before the first encoded frame, allow roughly half of a new
-            // video job for export. Live lyrics finish after preparation.
-            double total=rendering?99:80.0/(video ? .55 : 1);
-            secondsLeft=elapsed*(total-value)/(value-baseline);updated=now;
+            if(elapsed<1||elapsed>Math.Max(90,budget[stage]*6))return;
+            samples[stage]=elapsed/length;
+        }
+        internal void Learn(Preferences prefs){
+            if(!finishing||!fresh||rendering)return;
+            if(prefs.ConversionRates==null)prefs.ConversionRates=new System.Collections.Generic.Dictionary<string,double>();
+            for(int i=0;i<samples.Length;i++){
+                if(samples[i]<=0)continue;
+                double prior;
+                if(!prefs.ConversionRates.TryGetValue(keys[i],out prior)||!(prior>0&&prior<30))prior=samples[i];
+                // Limit the influence of unusually busy or quiet conversions.
+                double measured=Math.Max(prior*.5,Math.Min(prior*2,samples[i]));
+                prefs.ConversionRates[keys[i]]=.65*prior+.35*measured;
+            }
+        }
+        public void Report(int value,bool encoding,double now,double duration=0,int pc=-1,bool download=false){
+            if(encoding&&!rendering){
+                rendering=true;finishing=false;last=shown=0;started=now;deadline=-1;reserve=0;
+            }
+            if(rendering){
+                if(!encoding||value<last)return;
+                last=value;finishing=value>=99;
+                if(value>1&&now-started>=1.5)deadline=now+(now-started)*(99-value)/value;
+                updated=now;return;
+            }
+            if(!fresh||finishing||value<3)return;
+            last=Math.Max(value,last);
+            if(length==0&&duration>0&&duration<=7200)Initialize(duration);
+            if(value>=79&&!video){
+                CompletePass(now);finishing=true;downloading=false;return;
+            }
+            if(length==0)return;
+            if(download){downloading=true;return;}
+            if(downloading){retried=true;downloading=false;deadline=now+reserve;shown=0;}
+            int next=(int)(value<57?Pass.Separation:value<59?Pass.Backing:value<76?Pass.Transcript:
+                value==78&&(pc>=0||stage==(int)Pass.Words)?Pass.Words:Pass.Review);
+            if(next<stage)return;
+            if(next!=stage){
+                CompletePass(now);
+                stage=next;started=updated=now;percent=0;retried=false;
+                reserve=budget.Skip(stage+1).Sum()+(video?length*.45:0);
+                deadline=now+budget[stage]+reserve;
+                return;
+            }
+            if(pc<0)return;
+            if(pc<percent){
+                // A fallback worker has restarted a pass. Discard its old rate.
+                if(pc!=0&&pc+10>=percent)return;
+                started=updated=now;percent=0;retried=true;deadline=now+budget[stage]+reserve;
+            }
+            if(pc<=percent||pc>100)return;
+            percent=pc;
+            double elapsed=now-started;
+            if(elapsed<1.5||pc<4)return;
+            double measured=elapsed*100/pc;
+            double confidence=Math.Min(1,pc/30.0);
+            double total=budget[stage]*(1-confidence)+measured*confidence;
+            double target=now+reserve+total*(1-pc/100.0);
+            // Smooth the expected finish time, not the countdown. Reports are
+            // irregular, so an event burst must not count as many seconds.
+            double weight=1-Math.Exp(-(now-updated)/6);
+            deadline+=weight*(target-deadline);
+            updated=now;
         }
         public string TimeLeft(double now){
             if(finishing)return "Finishing up…";
-            if(secondsLeft<0)return "Estimating time…";
-            double age=now-updated;
-            if(age>Math.Min(40,Math.Max(8,secondsLeft)))return "Updating estimate…";
-            double left=Math.Max(5,secondsLeft-age);
-            if(left>=90)return "About "+Math.Floor(left/60+.5)+" min left";
-            if(left>=55)return "About 1 min left";
-            return "About "+(5*Math.Ceiling(left/5))+" sec left";
+            if(downloading)return "Downloading timing…";
+            if(!fresh&&!rendering)return "Preparing lyrics…";
+            if(deadline<0)return "Estimating time…";
+            double left=Math.Max(reserve,deadline-now);
+            if(rendering&&now-updated>40)return "Updating estimate…";
+            if(!rendering&&now>=deadline-reserve&&now-updated>8){
+                if(stage==(int)Pass.Transcript)return "Transcribing…";
+                if(stage==(int)Pass.Separation)return "Separating vocals…";
+                if(stage==(int)Pass.Backing)return "Saving audio…";
+                return "Checking lyrics…";
+            }
+            if(left<3)return rendering?"Finishing video…":"Matching lyrics…";
+            int unit=left>300?30:left>60?15:5;
+            int rounded=unit*(int)(unit==5?Math.Ceiling(left/unit):Math.Floor(left/unit+.5));
+            // Do not bounce back up a bucket for a small correction.
+            if(shown==0||rounded<shown||left>shown+Math.Max(5,shown*.08))shown=rounded;
+            string time=shown<60?shown+" sec":shown%60==0?(shown/60)+" min":(shown/60)+"m "+(shown%60)+"s";
+            return "About "+time+" left";
         }
         public string Message(){
-            if(finishing||(rendering&&(last>=85||(last>=60&&secondsLeft>0&&secondsLeft<=10))))return "Almost there. It’ll be ready soon.";
+            if(finishing||(rendering&&last>=85))return "Almost there. It’ll be ready soon.";
             if(rendering)return last<50?"Your video is taking shape.":"You’re past the halfway mark!";
             if(last>=58)return "Getting your lyrics ready to sing.";
             if(last>=3)return "Bringing out the music in your song.";
@@ -736,8 +821,8 @@ namespace VoiceRoom {
         if(estimate==null||!Busy||task.IsCancellationRequested)return;
         Label("TimeLeft").Text=estimate.TimeLeft(lightTime.Elapsed.TotalSeconds);
     }
-    void CreationProgress(int value,string message,bool encoding){
-        estimate.Report(value,encoding,lightTime.Elapsed.TotalSeconds);
+    void CreationProgress(int value,string message,bool encoding,double duration=0,int percent=-1,bool download=false){
+        estimate.Report(value,encoding,lightTime.Elapsed.TotalSeconds,duration,percent,download);
         SwipeMessage(lightTime.Elapsed.TotalSeconds);
         UpdateEstimate();
         int start=encoding&&Song==null?80:0;
@@ -1088,6 +1173,7 @@ namespace VoiceRoom {
     }
     void Start(){StartRendering(false);}
     async void StartRendering(bool acceptPreview){
+        if(revealing)return;
         if(Busy){Cancel(false);return;}
         if(path==null||active!=null)return;
         if(Song!=null&&!Song.Pending&&!OutputChange&&Song.Lines.Count>0){
@@ -1111,13 +1197,19 @@ namespace VoiceRoom {
         string lang=codes[Choice("Language").SelectedIndex],theme=SelectedVideoColors;
         int height=Choice("Resolution").SelectedIndex==0?1080:720;
         task=new CancellationTokenSource();var token=task.Token;
-        estimate=new CreationEstimate(analyze,false);
+        estimate=new CreationEstimate(analyze,false,ultra?2:hq?1:0,lrc!=null,onlineLyrics,Preferences.Data.ConversionRates);
         State();RenderLight(true);CreationProgress(0,"Starting local processing...",false);
         string phase="Reading the recording";
-        Action<int,string,bool> report=(n,m,encoding)=>owner.Dispatcher.BeginInvoke((Action)(()=>{
-            if(task!=null&&task.Token==token&&!token.IsCancellationRequested){phase=m;CreationProgress(n,m,encoding);}
-        }));
-        var job=new Pipeline{LanguagePreview=languagePreview,Cancel=token,Song=Song,Report=(n,m)=>report(n,m,false)};
+        var job=new Pipeline{LanguagePreview=languagePreview,Cancel=token,Song=Song};
+        job.DetailedReport=(n,m,percent,download)=>{
+            double duration=job.Song==null?0:job.Song.Duration;
+            owner.Dispatcher.BeginInvoke((Action)(()=>{
+                if(task!=null&&task.Token==token&&!token.IsCancellationRequested){
+                    phase=m;CreationProgress(n,m,false,duration,percent,download);
+                }
+            }));
+        };
+        job.Report=(n,m)=>job.DetailedReport(n,m,-1,false);
         job.CreateLive=true;job.AcceptAutomaticLyrics=!review;
         job.SelectVersions(false,false,false);
         job.VideoSheet=videoSheet;job.WebCheck=onlineLyrics;job.Duets=detectDuets;
@@ -1150,7 +1242,9 @@ namespace VoiceRoom {
             if(job.Song.Lines.Count==0&&(job.Song.Draft==null||job.Song.Draft.Count==0)){
                 stale=true;Progress(100,"Audio saved. Choose Edit lyrics to add words before opening Live lyrics.");
             }else{
-                success=true;stale=true;Progress(100,"Live project ready. Open Live lyrics to sing or change parts.");
+                success=true;stale=true;
+                if(analyze)estimate.Learn(Preferences.Data);
+                Progress(100,"Live project ready. Open Live lyrics to sing or change parts.");
             }
         }catch(OperationCanceledException){Progress(0,"Conversion cancelled. Your original recording is unchanged.");}
         catch(Exception ex){
@@ -1166,14 +1260,22 @@ namespace VoiceRoom {
                 Song=job.Song;LanguageLabel(Song.DetectedLanguages);if((Song.Dual||Song.StoredOriginal)&&File.Exists(Song.Original))path=Song.Original;Singlight.Identify.Remember(Song);Cover(Singlight.YouTube.ProjectCover(Song));
                 if(!File.Exists(Song.PathFor("Song.singlight")))Say("Your work is still in memory. Close the file using the project folder and try again.");
             }
-            task.Dispose();task=null;RenderLight(false);State();
+            task.Dispose();task=null;
+            revealing=success&&analyze&&!exiting&&!disposed&&View.IsVisible&&RevealCreated!=null&&
+                !job.Song.Pending&&job.Song.Lines.Count>0;
+            // Keep the conversion artwork visible until the white fade covers it.
+            if(!revealing){RenderLight(false);State();}
         }
         if(exiting){exiting=false;owner.Close();return;}
         if(disposed||!success)return;
         if(!Preferences.Data.MuteCompletion&&CompletedSound!=null)CompletedSound();
         var file=job.Song.PathFor("Song.singlight");
         Preferences.Data.RecentVideos=SongKey.Remember(Preferences.Data.RecentVideos,file);Preferences.Save();
-        if(LiveOpen!=null)LiveOpen(file);
+        if(revealing){
+            try{await RevealCreated(file);}
+            catch(Exception ex){if(!disposed)Warn("Your project is saved. Choose Open live lyrics to try again.\n\n"+ex.Message);}
+            finally{revealing=false;if(!disposed){RenderLight(false);State();}}
+        }else if(LiveOpen!=null)LiveOpen(file);
     }
     public void Dispose(){
         disposed=true;StopLanguageScan();DismissSearch();CancelRecovery();motion.Stop();lightTime.Stop();timer.Stop();StopDirect();Stop();
@@ -1206,10 +1308,10 @@ namespace VoiceRoom {
            time.TranslatePoint(new Point(time.ActualWidth,0),View).X>Btn("Go").TranslatePoint(new Point(),View).X||
            Get<Viewbox>("ProjectActions").IsVisible)throw new Exception("Creation message or time overlaps the controls");
         var timing=new CreationEstimate(true,true);
-        timing.Report(4,false,3);timing.Report(22,false,30);
-        if(timing.TimeLeft(30)!="About 3 min left"||timing.TimeLeft(80)!="Updating estimate…")throw new Exception("Preparation estimate");
+        timing.Report(4,false,3,180,2);timing.Report(22,false,30,180,36);
+        if(!timing.TimeLeft(30).Contains("min")&&!timing.TimeLeft(30).Contains("m "))throw new Exception("Preparation estimate");
         timing.Report(0,true,125);timing.Report(1,true,130);timing.Report(50,true,160);
-        if(timing.TimeLeft(160)!="About 30 sec left")throw new Exception("Encoding estimate");
+        if(timing.TimeLeft(160)!="About 35 sec left")throw new Exception("Encoding estimate");
         timing.Report(92,true,185);
         if(!timing.Message().Contains("soon"))throw new Exception("Finishing message");
         await Task.Delay(230);double angle=spin.Angle;var spot=spotCenter;

@@ -65,10 +65,17 @@ namespace VoiceRoom {
         if(!Directory.Exists(path))return fallback;
         return path;
     }
+    public int ProjectCardSize=244;
     public int RecentHeight,SessionWidth=292;
+    // Preserve the existing settings keys. RecordVolume is for headphone
+    // monitoring and LiveVolume is the shared preview level across tabs.
     public double RecordVolume=85,LiveVolume=68;
     public bool VocalStudioHidden,HideCueBall,MuteBetweenLyrics,DisableAutoBestTake;
     public bool PlayOnWaveClick,DisableHebrewDownload;
+    public bool HasImportedHebrewSong;
+    public bool HideVideoBranding;
+    // Local processing seconds per second of audio, without song metadata.
+    public Dictionary<string,double> ConversionRates=new Dictionary<string,double>();
     public bool ShowWordLane=true;
     public bool SlideOnHeldNotes=true;
     public int CueBallPercent=100,LetterOutlinePercent=100;
@@ -76,6 +83,8 @@ namespace VoiceRoom {
     public string LyricFont="";
     public string LyricEffect="Liquid Light";
     public string MusicBackground="Silk Waves";
+    public string MusicScene="";
+    public bool SceneArtwork;
     public int LiveWordSize=17,LiveEditorPercent=55,RecordLyricPercent=100,LiveLyricPercent=100;
     public int AudioFormat=1,TimelineHeight=200,SongTimelineHeight=148,ExportMode=0,VideoVersions;
     public string[] RecentVideos=new string[0];
@@ -167,6 +176,33 @@ namespace VoiceRoom {
             if(!Preferences.Save())Say("Lyric font changed for this session only.");
         };
     }
+    // Both preview toolbars open this one card. Only the anchor changes.
+    void ToggleGraphics(object sender,RoutedEventArgs e){
+        var popup=Get<Popup>("GraphicsPopup");
+        var anchor=(Button)sender;
+        if(popup.IsOpen&&popup.PlacementTarget==anchor){popup.IsOpen=false;return;}
+        Get<Popup>("SettingsPopup").IsOpen=false;
+        popup.IsOpen=false;
+        popup.PlacementTarget=anchor;
+        popup.IsOpen=true;
+    }
+    // Use the importer's language result or actual lyrics from older projects.
+    // A title, artist, system language or installed model says nothing about the vocals.
+    internal static bool HasHebrewVocals(Singlight.Project song,string[] detected=null){
+        var languages=detected??(song==null?null:song.DetectedLanguages);
+        if(languages!=null&&languages.Any(c=>String.Equals(c,"he",StringComparison.OrdinalIgnoreCase)||
+            String.Equals(c,"iw",StringComparison.OrdinalIgnoreCase)))return true;
+        if(song==null)return false;
+        var lines=song.Lines!=null&&song.Lines.Count>0?song.Lines:song.Draft;
+        return lines!=null&&lines.Any(l=>l!=null&&l.Text!=null&&l.Text.Count(c=>c>='א'&&c<='ת')>=3);
+    }
+    internal static void NoteHebrewSong(Window owner){
+        if(Preferences.Data.HasImportedHebrewSong)return;
+        Preferences.Data.HasImportedHebrewSong=true;
+        var group=owner.FindName("HebrewTimingOptions") as StackPanel;
+        if(group!=null)group.Visibility=Visibility.Visible;
+        Preferences.Save();
+    }
     void InitSettings(){
         var button=Btn("SettingsButton");
         var popup=Get<Popup>("SettingsPopup");
@@ -195,7 +231,14 @@ namespace VoiceRoom {
         }
         describe();
         var font=Pick("LyricFont");
+        var scene=Pick("MusicScene");
+        var sceneArt=Get<CheckBox>("SceneArtwork");
+        scene.ItemsSource=ConcertScene.Names;
+        scene.SelectedIndex=ConcertScene.Index(Preferences.Data.MusicScene);
+        sceneArt.Visibility=scene.SelectedIndex==0?Visibility.Collapsed:Visibility.Visible;
+        sceneArt.IsChecked=Preferences.Data.SceneArtwork;
         var download=Get<CheckBox>("HebrewDownload");
+        Get<StackPanel>("HebrewTimingOptions").Visibility=Preferences.Data.HasImportedHebrewSong?Visibility.Visible:Visibility.Collapsed;
         download.IsChecked=!Preferences.Data.DisableHebrewDownload;
         download.Click+=delegate{
             Preferences.Data.DisableHebrewDownload=download.IsChecked!=true;
@@ -276,6 +319,16 @@ namespace VoiceRoom {
             if(!Preferences.Save())Say("Background changed for this session only.");
         };
         foreach(var choice in layers)choice.Click+=delegate{applyBackground();};
+        Action applyScene=delegate{
+            if(scene.SelectedIndex<0)return;
+            Preferences.Data.MusicScene=(string)scene.SelectedItem;
+            Preferences.Data.SceneArtwork=sceneArt.IsChecked==true;
+            sceneArt.Visibility=scene.SelectedIndex==0?Visibility.Collapsed:Visibility.Visible;
+            redrawLyrics();
+            if(!Preferences.Save())Say("Scene changed for this session only.");
+        };
+        scene.SelectionChanged+=delegate{applyScene();};
+        sceneArt.Click+=delegate{applyScene();};
         clear.Click+=delegate{
             foreach(var choice in layers)choice.IsChecked=false;
             applyBackground();
@@ -286,23 +339,58 @@ namespace VoiceRoom {
         slide.Click+=delegate{applyLyrics();};
         popup.CustomPopupPlacementCallback=(size,target,offset)=>new[]{
             new CustomPopupPlacement(new Point(target.Width-size.Width-32,target.Height-14),PopupPrimaryAxis.Horizontal)};
-        button.Click+=delegate{popup.IsOpen=!popup.IsOpen;};
-        popup.Opened+=delegate{
-            // Enumerate local typefaces only when the chooser is first needed.
+        var graphics=Get<Popup>("GraphicsPopup");
+        var graphicsCard=Get<Border>("GraphicsCard");
+        var dismiss=Btn("CloseGraphics");
+        var appearance=Btn("ThisSongStyle");
+        appearance.Click+=delegate{
+            graphics.IsOpen=false;
+            try{
+                if(OnLive&&livePane!=null)livePane.Appearance();
+                else if(OnRecord)RecordAppearance();
+            }catch(Exception ex){Say(ex.Message);}
+        };
+        Btn("RecordGraphics").Click+=ToggleGraphics;
+        graphics.CustomPopupPlacementCallback=(size,target,offset)=>new[]{
+            new CustomPopupPlacement(new Point(target.Width-size.Width+12,target.Height-6),PopupPrimaryAxis.Horizontal),
+            new CustomPopupPlacement(new Point(target.Width-size.Width+12,-size.Height+6),PopupPrimaryAxis.Horizontal)};
+        graphics.Opened+=delegate{
+            appearance.Visibility=!Locked&&(OnLive?livePane!=null&&livePane.CanStyle:recordParts!=null&&recordDisplay!=null)
+                ?Visibility.Visible:Visibility.Collapsed;
             if(font.ItemsSource==null)InitLyricFont(font,redrawLyrics);
+            Get<ScrollViewer>("GraphicsScroll").ScrollToTop();
+            dismiss.Focus();
+        };
+        Action hideGraphics=delegate{
+            var target=graphics.PlacementTarget;
+            graphics.IsOpen=false;
+            if(target!=null&&target.IsVisible)target.Focus();
+        };
+        dismiss.Click+=delegate{hideGraphics();};
+        graphicsCard.PreviewKeyDown+=(s,e)=>{
+            if(e.Key==Key.Escape&&!font.IsDropDownOpen&&!effect.IsDropDownOpen&&!scene.IsDropDownOpen){hideGraphics();e.Handled=true;}
+        };
+        button.Click+=delegate{graphics.IsOpen=false;popup.IsOpen=!popup.IsOpen;};
+        popup.Opened+=delegate{
             Get<ScrollViewer>("SettingsScroll").ScrollToTop();
             button.Background=BrushFor("AccentWash");
         };
         popup.Closed+=delegate{button.Background=BrushFor("Tray");};
         Action close=delegate{popup.IsOpen=false;button.Focus();};
         Btn("CloseSettings").Click+=delegate{close();};
-        card.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&!Pick("AppColors").IsDropDownOpen&&!font.IsDropDownOpen&&!effect.IsDropDownOpen&&!Pick("Mic").IsDropDownOpen){close();e.Handled=true;}};
+        card.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&!Pick("AppColors").IsDropDownOpen&&!Pick("Mic").IsDropDownOpen){close();e.Handled=true;}};
         Win.PreviewMouseDown+=delegate{
-            if(popup.IsOpen&&!card.IsMouseOver&&!button.IsMouseOver&&!Pick("AppColors").IsDropDownOpen&&!font.IsDropDownOpen&&!effect.IsDropDownOpen&&!Pick("Mic").IsDropDownOpen)popup.IsOpen=false;
+            if(popup.IsOpen&&!card.IsMouseOver&&!button.IsMouseOver&&!Pick("AppColors").IsDropDownOpen&&!Pick("Mic").IsDropDownOpen)popup.IsOpen=false;
+            if(graphics.IsOpen&&!graphicsCard.IsMouseOver&&!graphics.PlacementTarget.IsMouseOver&&!font.IsDropDownOpen&&!effect.IsDropDownOpen&&!scene.IsDropDownOpen)graphics.IsOpen=false;
         };
-        Win.Deactivated+=delegate{popup.IsOpen=false;};
-        Win.LocationChanged+=delegate{popup.IsOpen=false;};
-        Win.SizeChanged+=delegate{popup.IsOpen=false;};
+        Action closePopups=delegate{popup.IsOpen=graphics.IsOpen=false;};
+        Win.Deactivated+=delegate{closePopups();};
+        Win.LocationChanged+=delegate{closePopups();};
+        Win.SizeChanged+=delegate{closePopups();};
+        Win.PreviewKeyDown+=(s,e)=>{
+            if(graphics.IsOpen&&e.Key==Key.Escape&&!font.IsDropDownOpen&&!effect.IsDropDownOpen&&!scene.IsDropDownOpen){hideGraphics();e.Handled=true;}
+        };
+        pages.SelectionChanged+=(s,e)=>{if(e.OriginalSource==pages)graphics.IsOpen=false;};
         Btn("SmallerFont").Click+=delegate{ApplyFontSize(Preferences.Data.FontPercent-10,true);};
         Btn("LargerFont").Click+=delegate{ApplyFontSize(Preferences.Data.FontPercent+10,true);};
         Btn("DefaultFont").Click+=delegate{ApplyFontSize(100,true);};
@@ -323,6 +411,8 @@ namespace VoiceRoom {
         var transform=new ScaleTransform(zoom,zoom);transform.Freeze();
         Get<Grid>("Workspace").LayoutTransform=transform;
         Get<Border>("SettingsCard").LayoutTransform=transform;
+        Get<Border>("GraphicsCard").LayoutTransform=transform;
+        Get<ScrollViewer>("GraphicsScroll").MaxHeight=Math.Max(180,(SystemParameters.WorkArea.Height-175)/zoom-130);
         Get<ScrollViewer>("SettingsScroll").MaxHeight=Math.Max(200,(SystemParameters.WorkArea.Height-84)/zoom-102);
         LayoutWorkspace();
         if(save&&!Preferences.Save())Say("Font size changed for this session only.");
@@ -334,8 +424,10 @@ namespace VoiceRoom {
         var area=Get<Grid>("Workspace");
         double zoom=Preferences.Data.FontPercent/100.0;
         const double minWidth=940;
-        double minHeight=550;
-        if(!OnRecord&&!OnLive){
+        // Leave room for both the waveform and its word lane when the
+        // transport and take controls wrap on a small display.
+        double minHeight=OnRecord&&!recordFull&&WordsVisible&&Have?670:550;
+        if(!OnRecord&&!OnLive&&!OnProjects){
             // The two centre panels are in a Viewbox. Preserve the space they
             // normally have or the Viewbox would shrink as the font grows.
             // Maker.xaml reserves 311 units for the header, footer and
@@ -367,6 +459,30 @@ namespace VoiceRoom {
             Tune=(int)Slide("Tune").Value,Noise=(int)Slide("Reduce").Value,Mode=Pick("PitchMode").SelectedIndex,
             Music=(int)Slide("Music").Value,Voice=(int)Slide("VoiceGain").Value,Delay=0,
             Enabled=Get<CheckBox>("Filters").IsChecked==true};
+    }
+    float MonitorGain{get{return (float)(Slide("Monitor").Value/100);}}
+    float PreviewGain{get{return (float)(Slide("PreviewVolume").Value/100);}}
+    // Record owns the two persistent levels. Extra controls only mirror them,
+    // including the video player that can detach into a separate window.
+    internal static void LinkVolume(Slider control,Slider source){
+        control.SetBinding(Slider.ValueProperty,new System.Windows.Data.Binding("Value"){
+            Source=source,Mode=System.Windows.Data.BindingMode.TwoWay
+        });
+    }
+    void InitListeningVolumes(){
+        var monitor=Slide("Monitor");var preview=Slide("PreviewVolume");
+        RememberVolume(monitor,Preferences.Data.RecordVolume,v=>Preferences.Data.RecordVolume=v);
+        RememberVolume(preview,Preferences.Data.LiveVolume,v=>Preferences.Data.LiveVolume=v);
+        LinkVolume(Slide("ProjectVolume"),preview);
+        monitor.ValueChanged+=delegate{
+            if(Recording&&play!=null)play.Volume=MonitorGain;
+        };
+        preview.ValueChanged+=delegate{
+            if(!Recording&&play!=null)play.Volume=ListeningVolume();
+            if(trackPreview!=null)trackPreview.Volume=PreviewGain;
+            if(toolPlayer!=null)toolPlayer.Volume=PreviewGain;
+            if(libraryPlayer!=null)libraryPlayer.Volume=preview.Value/100;
+        };
     }
     void RememberVolume(Slider slider,double saved,Action<double> update){
         if(!double.IsNaN(saved))slider.Value=Math.Max(slider.Minimum,Math.Min(slider.Maximum,saved));

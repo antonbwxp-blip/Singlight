@@ -208,6 +208,13 @@ namespace Singlight {
    }
   }
   public Action<int,string> Report=(i,s)=>{};
+  // The overall progress bar reserves a fixed span for each stage. Pass
+  // unrounded stage progress separately so the time estimate can use it.
+  internal Action<int,string,int,bool> DetailedReport;
+  internal void Measured(int value,string message,int percent,bool download=false){
+   if(DetailedReport!=null)DetailedReport(value,message,percent,download);
+   else Report(value,message);
+  }
   public bool WebCheck,Duets,KeepVocals,InstrumentalOnly,KeepInputCopy,ACappella,VocalsOnly;
   internal bool CreateLive,SkipVideo,AcceptAutomaticLyrics;
   internal void SelectVersions(bool backing,bool full,bool solo){
@@ -365,7 +372,7 @@ namespace Singlight {
     if(analyze){
     Report(3,KeepVocals&&!ACappella?"Finding vocals for timing only":"Separating vocals and instruments");
     string options=Q(Work)+(ultra?" ultra ":hq?" hq ":" standard ")+AnalysisThreads;
-    Action<string> show=s=>{int n;if(int.TryParse(s,out n))Report(3+54*n/100,KeepVocals&&!ACappella?"Analyzing vocals for lyrics only   "+n+"%":(ultra?"Ultra separation + instrumental repair   ·   ":"Separating vocals   ·   ")+n+"%");};
+    Action<string> show=s=>{int n;if(int.TryParse(s,out n))Measured(3+54*n/100,KeepVocals&&!ACappella?"Analyzing vocals for lyrics only   "+n+"%":(ultra?"Ultra separation + instrumental repair   ·   ":"Separating vocals   ·   ")+n+"%",n);};
     // Isolate the GPU driver in the helper. A driver failure cannot take
     // down the editor, and cancellation never starts a replacement worker.
     try{Run("Separate.exe",options+" gpu",show);}
@@ -401,9 +408,12 @@ namespace Singlight {
     SafeFiles.Retry("Preparing waveform",Song.PathFor("Wave.dat"),()=>{SaveWave();return true;},Cancel);
     // Fetch first-round metadata while the isolated voice is transcribed.
     // All matching still waits for the full draft, word marks and melody.
+    var vocalLevels=new List<double>();
+    List<Line> heard=null;
+    string continuous=null;
     using(var early=WebCheck&&lrc==null?Lyrics.EarlyLookup.Start(Song,Cancel):null){
     if(analyze){
-    if(lrc==null){Report(58,"Finding vocal phrases");Song.Lines=Transcribe(lang);
+    if(lrc==null){Report(58,"Finding vocal phrases");Song.Lines=heard=Transcribe(lang,vocalLevels);
      Song.Report=Song.Lines.Any(x=>x.Marks!=null)?"Word timing from isolated vocals. ":"Phrase timing from isolated vocals. ";}
     else FF(Raw+"voice.pcm -ar 16000 -ac 1 -af highpass=f=90,volume=1.4 -f s16le speech.raw");
     Report(78,"Learning the melody for pitch correction");
@@ -423,7 +433,8 @@ namespace Singlight {
       Run("whisper-cli.exe","-m "+Q(Engine("lyrics.bin"))+" -l "+lang+" -t "+AnalysisThreads+
           " -ojf -ml 180 -sow -sns -bs 3 -bo 3 context.wav");
       var reading=Json().Deserialize<Result>(File.ReadAllText(W("context.wav.json")));
-      return String.Join("\n",reading.transcription.Select(x=>x.text.Trim()).Where(x=>x.Length>0&&!Lyrics.Filler(x)));
+      continuous=String.Join("\n",reading.transcription.Select(x=>x.text.Trim()).Where(x=>x.Length>0&&!Lyrics.Filler(x)));
+      return continuous;
      },early);
      Report(78,Song.Pending?"Preparing the best available lyrics.":"Lyrics checked. "+Song.Lines.Count+" lines ready.");
     }
@@ -437,6 +448,8 @@ namespace Singlight {
      Song.Report="Some lines are uncertain. "+Song.Report;
     }
     if(CreateLive&&AcceptAutomaticLyrics&&Song.Pending)Lyrics.PrepareAutomatic(Song,false);
+    if(lrc==null&&Song.LyricSource=="Automatic transcription"&&!Song.Pending)
+     RecoverFade(lang,vocalLevels,continuous);
     if(lrc==null||!Song.Lines.Any(line=>line.Marks!=null))AutoSync.Align(Song);
     if(lrc!=null&&analyze){
      Report(78,"Matching words to the isolated vocals");
@@ -444,7 +457,7 @@ namespace Singlight {
     }
     if(CreateLive&&analyze&&Song.Lines.Count>0){
      Report(78,"Matching lyrics to the recorded voice");
-     VocalAlignment.Create(this,lang);
+     VocalAlignment.Create(this,lang,heard,continuous);
     }
     if(Duets&&Song.Lines.Count>1){
      Report(78,"Comparing vocal ranges and tone");
@@ -486,7 +499,7 @@ namespace Singlight {
   }
   // speech.raw is already high-passed 16 kHz mono PCM. Preserve the same
   // millisecond cut positions without launching a converter for each phrase.
-  internal void SpeechClip(string name,double start,double end){
+  internal void SpeechClip(string name,double start,double end,double[] gain=null){
    const int rate=16000,bytesPerMs=rate*2/1000;
    long offset=(long)Math.Round(start*1000)*bytesPerMs;
    long requested=(long)Math.Round((end-start)*1000)*bytesPerMs;
@@ -501,19 +514,60 @@ namespace Singlight {
      writer.Write((short)1);writer.Write((short)1);writer.Write(rate);writer.Write(rate*2);
      writer.Write((short)2);writer.Write((short)16);
      writer.Write(Encoding.ASCII.GetBytes("data"));writer.Write((int)bytes);
-     var buf=new byte[32768];
+     var buf=new byte[32768];int sample=0;
      while(bytes>0){
       Cancel.ThrowIfCancellationRequested();
       int n=(int)Math.Min(bytes,buf.Length);
-      ReadBlock(input,buf,n);writer.Write(buf,0,n);bytes-=n;
+      ReadBlock(input,buf,n);
+      if(gain!=null)for(int i=0;i<n;i+=2,sample++){
+       int frame=sample/800;
+       double scale=gain[frame]+(gain[frame+1]-gain[frame])*(sample%800)/800.0;
+       int value=(int)Math.Max(-32760,Math.Min(32760,BitConverter.ToInt16(buf,i)*scale));
+       buf[i]=(byte)value;buf[i+1]=(byte)(value>>8);
+      }
+      writer.Write(buf,0,n);bytes-=n;
      }
     }
    }
   }
-  List<Line> Transcribe(string language){
+  // Run at most one short extra decode. Keep the preceding vocal in the clip
+  // for language and phrasing context, but only append new, supported words.
+  internal void RecoverFade(string language,List<double> levels,string continuous=null){
+   if(Song.Lines.Count==0||levels.Count==0)return;
+   int start=(int)Math.Ceiling(Song.Lines.Last().B*20)+6;
+   double gate;
+   int end=Timing.FadeEnd(levels,start,out gate);
+   if(end<=start)return;
+   if(language=="auto"&&Song.DetectedLanguages!=null&&Song.DetectedLanguages.Length==1)
+    language=Song.DetectedLanguages[0];
+   if(!Regex.IsMatch(language??"","^[a-z]{2,4}$"))return;
+   int begin=Math.Max(0,start-144);
+   var gain=new double[end-begin+1];
+   for(int i=0;i<gain.Length;i++){
+    double peak=1;
+    for(int j=Math.Max(begin,begin+i-12);j<Math.Min(end,begin+i+13);j++)peak=Math.Max(peak,levels[j]);
+    gain[i]=Math.Min(30,Math.Max(1,3400/peak));
+   }
+   try{
+    Report(78,"Checking for quiet vocals at the end");
+    SpeechClip("fade.wav",begin*.05,end*.05,gain);
+    Run("whisper-cli.exe","-nfa -dtw small -m "+Q(Engine("lyrics.bin"))+" -l "+language+" -t "+AnalysisThreads+
+     " -ojf -ml 180 -sow -sns -mc 0 -bs 5 -bo 5 fade.wav");
+    var reading=Json().Deserialize<Result>(File.ReadAllText(W("fade.wav.json")));
+    var extra=Timing.FadeLines(reading,Song.Lines,begin*.05,start*.05,end*.05,levels,gate,continuous);
+    if(extra.Count==0)return;
+    Check(new Project{Duration=Song.Duration,Lines=Song.Lines.Concat(extra).ToList()});
+    Song.Lines.AddRange(extra);
+    Song.Report+=" Recovered "+extra.Count+" quiet ending lines for review.";
+   }catch(Exception e){
+    Cancel.ThrowIfCancellationRequested();
+    if(e is OutOfMemoryException)throw;
+    Song.Report+=" Quiet ending check unavailable.";
+   }
+  }
+  List<Line> Transcribe(string language,List<double> rms){
    if(!Regex.IsMatch(language,@"^[a-z]{2,4}$"))throw new Exception("Choose a valid language.");
    FF(Raw+"voice.pcm -ar 16000 -ac 1 -af highpass=f=90,volume=1.4 -f s16le speech.raw");
-   var rms=new List<double>();
    using(var br=new BinaryReader(File.OpenRead(W("speech.raw")))){
     while(br.BaseStream.Position+1600<=br.BaseStream.Length){double sum=0;for(int i=0;i<800;i++){double x=br.ReadInt16();sum+=x*x;}rms.Add(Math.Sqrt(sum/800));}
    }
@@ -572,13 +626,13 @@ namespace Singlight {
    Action<string> recognize=mode=>Run("whisper-cli.exe",mode+"-m "+Q(Engine("lyrics.bin"))+" -l "+language+" -t "+AnalysisThreads+" -ojf -pp -ml 180 -sow -sns -mc 0 -bs 5 -bo 5 "+string.Join(" ",clips),s=>{
     if(language=="auto")ReadLanguage(detected,s);
     if(s.Contains("processing '"))part=Math.Min(part+1,clips.Count);
-    var m=Regex.Match(s,@"progress =\s*(\d+)%");if(m.Success){int pc=(Math.Max(0,part-1)*100+int.Parse(m.Groups[1].Value))/clips.Count;Report(59+pc*16/100,"Transcribing lyrics   ·   "+pc+"%");}
+    var m=Regex.Match(s,@"progress =\s*(\d+)%");if(m.Success){int pc=(Math.Max(0,part-1)*100+int.Parse(m.Groups[1].Value))/clips.Count;Measured(59+pc*16/100,"Transcribing lyrics   ·   "+pc+"%",pc);}
    });
    try{recognize("-nfa -dtw small ");}
    catch(Exception ex){
     Cancel.ThrowIfCancellationRequested();
     if(SafeFiles.Locked(ex))throw;
-    Report(60,"Retrying with standard transcription");recognize("");
+    part=0;Measured(60,"Retrying with standard transcription",0);recognize("");
    }
    if(detected.Count>0)Song.DetectedLanguages=detected.Concat(LanguagePreview??new string[0]).Distinct().ToArray();
    for(int k=0;k<clips.Count;k++){
@@ -688,14 +742,31 @@ namespace Singlight {
     SafeFiles.Copy(p.ForListening(p.VocalsOnly?"ACappella.mp3":"Instrumental.mp3"),W("audio.mp3"),Cancel);
     int height=p.Height==720?720:1080;double total=p.Duration+3;
     string transpose=VoiceRoom.SongKey.Filter(p.Transpose);
+    const string cpu="libx264 -threads 5 -preset veryfast -tune stillimage -x264-params aq-mode=3 -crf 18";
+    string hardware=VoiceRoom.LiveLyricsPane.ProbeVideo(height*16/9,height,Cancel);
     // Repeat the already decoded static textures. Keep rotation, moving
     // lights, lyric timing and encoding downstream at the original 24 fps.
     string args="-progress pipe:1 -nostats -framerate 24 -i background.png -f mp3 -i audio.mp3 -i aura.png -i violet.png -framerate 24 -i rim.png"+
                 " -filter_complex_threads 2 -filter_complex \"[4:v]format=rgba,loop=loop=-1:size=1:start=0,rotate=0.37*t:fillcolor=none[rim];"+
                 "[0:v]format=yuv420p,loop=loop=-1:size=1:start=0[bg];[bg][2:v]overlay=x='-592+285*sin(t*0.46)':y='-197+350*cos(t*0.49)':eval=frame[left];"+
                 "[left][3:v]overlay=x='1050+276*cos(t*0.43)':y='-177+348*sin(t*0.48)':eval=frame[lit];"+
-                "[lit][rim]overlay=700:27,scale=-2:"+height+",setsar=1,ass=words.ass,format=yuv420p[video]\" -map \"[video]\" -map 1:a -af "+transpose+"asetpts=N/SR/TB,adelay=3000:all=1,volume="+(p.KeepVocals||p.VocalsOnly?"1":"0.95")+" -c:a aac -b:a 256k -c:v libx264 -threads 5 -preset veryfast -tune stillimage -x264-params aq-mode=3 -crf 18 -t "+F(total)+" -movflags +faststart movie.mp4";
-    FF(args,s=>{long n;if(s.StartsWith("out_time_us=")&&long.TryParse(s.Substring(12),out n)){int pc=(int)Math.Max(0,Math.Min(100,n/10000.0/total));Report(initial+(99-initial)*pc/100,"Rendering video   ·   "+pc+"%");}});
+                "[lit][rim]overlay=700:27,scale=-2:"+height+",setsar=1,ass=words.ass,format=yuv420p[video]\" -map \"[video]\" -map 1:a -af "+transpose+"asetpts=N/SR/TB,adelay=3000:all=1,volume="+(p.KeepVocals||p.VocalsOnly?"1":"0.95")+" -c:a aac -b:a 256k -c:v ";
+    string tail=" -t "+F(total)+" -movflags +faststart movie.mp4";
+    int pc=0;
+    Action<string> update=s=>{
+     long n;
+     if(s.StartsWith("out_time_us=")&&long.TryParse(s.Substring(12),out n)){
+      pc=(int)Math.Max(pc,Math.Min(100,n/10000.0/total));
+      Report(initial+(99-initial)*pc/100,"Rendering video · "+VoiceRoom.LiveLyricsPane.CodecName(hardware)+" · "+pc+"%");
+     }
+    };
+    try{FF(args+(hardware??cpu)+tail,update);}
+    catch(Exception failure){
+     Cancel.ThrowIfCancellationRequested();
+     if(hardware==null||!failure.Message.StartsWith("ffmpeg.exe failed",StringComparison.OrdinalIgnoreCase))throw;
+     hardware=null;
+     FF(args+cpu+tail,update);
+    }
     if(new FileInfo(W("movie.mp4")).Length<2000)throw new Exception("No video frames were written.");
     Cancel.ThrowIfCancellationRequested();Report(99,"Saving video");
     SafeFiles.Copy(W("movie.mp4"),tmp,Cancel);

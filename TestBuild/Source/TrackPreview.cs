@@ -80,11 +80,16 @@ namespace VoiceRoom {
         Btn("TrackFirst").Click+=delegate{
             if(recordParts!=null)SeekTrack(recordParts.Score.FirstLineCue,true);
         };
-        Get<DockPanel>("RecordTransport").SizeChanged+=delegate{
-            bool compact=Get<DockPanel>("RecordTransport").ActualWidth<650;
-            Label("MonitorLabel").Visibility=compact?Visibility.Collapsed:Visibility.Visible;
-            Slide("Monitor").Width=compact?68:94;
-            Btn("TrackPreview").Width=compact?72:90;
+        var transport=Get<Grid>("RecordTransport");
+        transport.SizeChanged+=delegate{
+            // Keep the seek bar usable when Session and Vocal studio are open.
+            double width=transport.ActualWidth;
+            bool stacked=width<(recordFull?1060:790);
+            var bar=Get<DockPanel>("AudioPreviewBar");
+            Grid.SetRow(bar,stacked?0:1);
+            Grid.SetColumn(bar,stacked?0:1);
+            Grid.SetColumnSpan(bar,stacked?3:1);
+            Btn("TrackPreview").Width=width<520?74:90;
         };
         var slider=Slide("TrackSeek");
         slider.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent,new MouseButtonEventHandler((o,e)=>{
@@ -136,11 +141,12 @@ namespace VoiceRoom {
     }
     void RefreshTrackPreview(bool idle){
         bool visible=HasTrack&&stage==null;
-        // The video player supplies its own linked volume control.
-        Get<DockPanel>("RecordTransport").Visibility=stage==null||!stage.Visible?Visibility.Visible:Visibility.Collapsed;
+        // The embedded video player has its own linked pair of sliders.
+        Get<Grid>("RecordTransport").Visibility=stage==null||!stage.Visible?Visibility.Visible:Visibility.Collapsed;
         var bar=Get<DockPanel>("AudioPreviewBar");
-        bar.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
-        bar.IsEnabled=idle;
+        var controls=Get<StackPanel>("TrackControls");
+        controls.Visibility=bar.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
+        controls.IsEnabled=bar.IsEnabled=idle;
         Btn("TrackFirst").Visibility=recordParts!=null&&recordParts.Score.Words.Length>0?Visibility.Visible:Visibility.Collapsed;
         if(!visible)return;
         Btn("TrackPreview").Content=trackPreview==null?"Preview":"Pause";
@@ -198,7 +204,7 @@ namespace VoiceRoom {
         try{
             if(run){
                 FinishTone.Stop();
-                trackPreview=Device.Playback(back,2,trackTime,(float)(Slide("Monitor").Value/100),visualize:recordDisplay!=null);
+                trackPreview=Device.Playback(back,2,trackTime,PreviewGain,visualize:recordDisplay!=null);
                 trackPreview.Start();
             }
         }catch(Exception e){StopTrackPreview(false);Say("Could not preview this track. "+e.Message);}

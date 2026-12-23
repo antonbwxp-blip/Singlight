@@ -1,6 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Customize theme" Width="378"
- SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="Manual" ShowInTaskbar="False"
+ SizeToContent="Height" ResizeMode="NoResize" WindowStyle="ToolWindow" WindowStartupLocation="Manual" ShowInTaskbar="False"
  Background="{DynamicResource SlPanel}" Foreground="{DynamicResource EditorLabel}" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
  <Window.Resources>
   <Style x:Key="tone" TargetType="Slider">
@@ -65,12 +65,23 @@
     <DockPanel><TextBlock x:Name="LVal" DockPanel.Dock="Right"/><TextBlock Text="Lightness"/></DockPanel>
     <Slider x:Name="Light" Style="{StaticResource tone}" Maximum="100" AutomationProperties.Name="Lightness"/>
     <CheckBox x:Name="Linked" Foreground="{DynamicResource EditorLabel}" Margin="0,6,0,0" IsChecked="False" Content="Adjust related shades together"/>
-    <TextBlock x:Name="Ratio" Foreground="{DynamicResource SlSubtle}" Margin="0,6,0,9" FontSize="12" TextWrapping="Wrap"/>
-    <UniformGrid Columns="3" Margin="-2,0">
-     <Button x:Name="Compare" Height="31" FontSize="13" Padding="4,0" Margin="2,0" Content="Compare" ToolTip="Switch between the saved colors and your edits"/>
-     <Button x:Name="Copy" Height="31" FontSize="13" Padding="4,0" Margin="2,0" Content="Copy palette"/>
-     <Button x:Name="Paste" Height="31" FontSize="13" Padding="4,0" Margin="2,0" Content="Paste palette"/>
-    </UniformGrid>
+    <Border BorderBrush="{DynamicResource SlLine}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,9,0,0">
+     <StackPanel>
+      <TextBlock Text="Whole theme" FontWeight="SemiBold" Margin="0,0,0,5"/>
+      <DockPanel><TextBlock x:Name="BrightnessValue" DockPanel.Dock="Right"/><TextBlock Text="Brightness"/></DockPanel>
+      <Slider x:Name="Brightness" Style="{StaticResource tone}" Minimum="-100" Maximum="100" AutomationProperties.Name="Theme brightness" ToolTip="Lighten or darken the whole theme. Double-click to reset.">
+       <Slider.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#171719" Offset="0"/><GradientStop Color="#F9F9F9" Offset="1"/>
+       </LinearGradientBrush></Slider.Background>
+      </Slider>
+      <DockPanel><TextBlock x:Name="ContrastValue" DockPanel.Dock="Right"/><TextBlock Text="Contrast"/></DockPanel>
+      <Slider x:Name="Contrast" Style="{StaticResource tone}" Minimum="-100" Maximum="100" AutomationProperties.Name="Theme contrast" ToolTip="Adjust the difference between light and dark shades. Double-click to reset.">
+       <Slider.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#858585" Offset="0"/><GradientStop Color="#181818" Offset=".48"/><GradientStop Color="#EEEEEE" Offset=".52"/><GradientStop Color="#FFFFFF" Offset="1"/>
+       </LinearGradientBrush></Slider.Background>
+      </Slider>
+     </StackPanel>
+    </Border>
    </StackPanel>
   </ScrollViewer>
  </DockPanel>

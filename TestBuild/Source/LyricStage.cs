@@ -84,6 +84,7 @@ namespace VoiceRoom {
     }
     internal void RefreshCueBall(){lightCue.InvalidateVisual();}
     internal void ThemeChanged(){if(score!=null){Reset(score,mixMode);Paint(lastTime);}}
+    internal void PreviewAppearance(Arrangement arrangement){Reset(arrangement,mixMode);Paint(lastTime);}
     internal static readonly string[] Fonts={"Segoe UI","Georgia","Trebuchet MS","Arial"};
     static readonly Brush White=Ink("#F8FAFF");
     const double CountInSeconds=8;
@@ -1105,7 +1106,9 @@ namespace VoiceRoom {
     }
     VideoStyle style;
     bool Karaoke{get{return style==VideoStyle.Karaoke;}}
-    internal void PrepareExport(VideoStyle choice=VideoStyle.Karaoke){
+    int sceneDensity;
+    internal void PrepareExport(VideoStyle choice=VideoStyle.Karaoke,int density=1){
+        sceneDensity=density;
         cover.Exporting=true;
         style=choice;
     }
@@ -1322,7 +1325,8 @@ namespace VoiceRoom {
         return f<.25?"AccentWash":f>.75?"SecondWash":"Panel";
     }
     void ApplyInk(Arrangement a,PartRole only,bool preview){
-        bool themed=a.Color==0,light=StudioColors.Get("Panel").Color.R>145;
+        int scene=ConcertScene.Index(Preferences.Data.MusicScene);
+        bool themed=a.Color==0&&scene==0,light=StudioColors.Get("Panel").Color.R>145;
         bool paper=themed&&light;
         // Leave headroom for the white core on dark stages.
         unsungInk=themed?StudioColors.Get("Text"):(SolidColorBrush)White;
@@ -1332,6 +1336,12 @@ namespace VoiceRoom {
         muted=themed?StudioColors.Get("LeadIn").Color:Color.FromRgb(208,208,208);
         myInk=StageInk(PartRole.Me,!themed&&light);
         secondInk=StageInk(PartRole.Backing,!themed&&light);
+        cover.Opacity=scene==0||Preferences.Data.SceneArtwork?1:0;
+        if(scene>0){
+            myInk=PaletteItem.Solid(ConcertScene.Tone(scene,2));
+            secondInk=PaletteItem.Solid(Blend(ConcertScene.Tone(scene,1),Colors.White,.38));
+            muted=Color.FromRgb(181,194,219);
+        }
         paperInk=paper;
         mineLit=LitInk(myInk,paper,out mineGlass);
         secondLit=LitInk(secondInk,paper,out secondGlass);
@@ -1348,8 +1358,8 @@ namespace VoiceRoom {
         string[] shades=new[]{"","4C2B42 302237 654738","1B3146 182031 244466","1A1B27 1C1E29 151620","244E50 202A43 453568"}[Math.Max(0,Math.Min(4,a.Color))].Split(' ');
         string[] palette={"AccentWash","Panel","SecondWash"};
         bg.GradientStops.Clear();
-        for(int i=0;i<3;i++)bg.GradientStops.Add(new GradientStop(themed?StudioColors.Get(palette[i]).Color:(Color)ColorConverter.ConvertFromString("#"+shades[i]),i*.5));
-        backdrop.Configure(Preferences.Data.MusicBackground,glow,secondInk.Color,paper,bg,preview);
+        for(int i=0;i<3;i++)bg.GradientStops.Add(new GradientStop(scene>0?ConcertScene.Tone(scene,3):themed?StudioColors.Get(palette[i]).Color:(Color)ColorConverter.ConvertFromString("#"+shades[i]),i*.5));
+        backdrop.Configure(Preferences.Data.MusicBackground,glow,secondInk.Color,paper,bg,preview,scene,sceneDensity);
     }
     // Measure rests on the complete score. Filtering out the other singer
     // must not turn a sung verse into an instrumental break.

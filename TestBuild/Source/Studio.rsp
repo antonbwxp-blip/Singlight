@@ -80,6 +80,7 @@ Melody.cs
 Identify.cs
 IdentifyWindow.cs
 KaraokePane.cs
+SongReveal.cs
 
 Updates.cs
 ArtistAlignment.cs
@@ -110,4 +111,6 @@ PartDialogs.cs
 LyricStage.cs
 CoverEditor.cs
 RecordVisualizer.cs
+ConcertScene.cs
+/resource:Concert.bin,Concert.bin
 /resource:Parts.xaml,Parts.xaml

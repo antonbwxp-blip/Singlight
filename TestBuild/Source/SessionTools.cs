@@ -220,6 +220,7 @@ namespace VoiceRoom {
     }
     void NoteProject(Project p){
         if(p==null||String.IsNullOrEmpty(p.Folder))return;
+        if(!Preferences.Data.HasImportedHebrewSong&&HasHebrewVocals(p))NoteHebrewSong(Win);
         string file=p.PathFor("Song.singlight");
         Preferences.Data.RecentVideos=SongKey.Remember(Preferences.Data.RecentVideos,file);
         Preferences.Save();RefreshRecents(!Preferences.Data.RecentsInitialized);
@@ -329,6 +330,8 @@ namespace VoiceRoom {
         string stem=Singlight.SongName.Stem(song.Artist,song.Title);
         string baseName=stem.Substring(0,Math.Min(58,stem.Length)).TrimEnd(' ','.')+song.Suffix;
         string label=Path.GetFileName(folder);
+        if((song.LiveAudio||song.NoVideo)&&label.IndexOf(" - Live lyrics",StringComparison.OrdinalIgnoreCase)>=0)
+            baseName=stem.Substring(0,Math.Min(58,stem.Length)).TrimEnd(' ','.')+" - Live lyrics";
         bool generated=Regex.IsMatch(label,"^"+Regex.Escape(baseName)+@"(?: \(\d+\))?(?: \(deleted [0-9a-f]{8}\))?$",
             RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
         if(!String.IsNullOrEmpty(song.AudioStem)&&!String.Equals(song.AudioStem,stem,StringComparison.OrdinalIgnoreCase))
@@ -419,7 +422,7 @@ namespace VoiceRoom {
             DeleteConfirmed(item,set);
         }catch(Exception ex){Alert(ex);RefreshRecents(false);}
     }
-    void DeleteConfirmed(ListedProject item,DeleteSet confirmed){
+    void DeleteConfirmed(ListedProject item,DeleteSet confirmed,bool refresh=true){
         var set=InspectProject(item);
         if(!SongKey.SameFile(set.Folder,confirmed.Folder)||!set.Dirs.SequenceEqual(confirmed.Dirs)||set.Whole!=confirmed.Whole||!set.Files.SequenceEqual(confirmed.Files)||!set.Versions.SequenceEqual(confirmed.Versions))
             throw new IOException("Project files changed. Review the refreshed list.");
@@ -432,7 +435,7 @@ namespace VoiceRoom {
         PendingInput.ForgetFolder(set.Folder);
         d.RecentVideos=keep;d.RecentsInitialized=true;Preferences.Save();
         Say(localFailed?"Project deleted. The local Ultra track is still in use.":"Project permanently deleted, including "+set.Files.Length+" files.");
-        RefreshRecents(false);
+        if(refresh)RefreshRecents(false);
     }
     // Recover descriptors deleted by the earlier test version.
     void RestoreProject(string path){
@@ -451,7 +454,345 @@ namespace VoiceRoom {
         }catch(Exception ex){Alert(ex);}
         RefreshRecents(false);
     }
-    sealed class ListedProject {internal string FileName,Caption,Artist;internal DateTime Modified;}
+    bool OnProjects{get{return pages.SelectedIndex==3;}}
+    int libraryVersion;
+    readonly Dictionary<ListedProject,CheckBox> cards=new Dictionary<ListedProject,CheckBox>();
+    MediaPlayer libraryPlayer;
+    Button previewButton;
+    // Coordinates stay in the scrolling content so the anchor stays on the
+    // original card when the user scrolls to reach another row.
+    sealed class ProjectDrag {
+        internal Point Origin;
+        internal HashSet<CheckBox> Before;
+        internal bool Add,Active,Background,Capturing;
+    }
+    ProjectDrag projectDrag;
+    bool updatingCards;
+    readonly System.Windows.Threading.DispatcherTimer projectScrollTimer=
+        new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(32)};
+    void InitProjectDrag(){
+        var surface=Get<Grid>("ProjectSurface");
+        var scroll=Get<ScrollViewer>("ProjectScroll");
+        // Buttons have already captured the mouse at this point. Leave their
+        // normal click alone until the pointer crosses the Windows drag threshold.
+        surface.AddHandler(System.Windows.Input.Mouse.MouseDownEvent,new System.Windows.Input.MouseButtonEventHandler((s,e)=>{
+            if(e.ChangedButton!=System.Windows.Input.MouseButton.Left||!OnProjects||Locked||cards.Count==0)return;
+            bool background=!surface.IsMouseCaptureWithin;
+            if(background&&!surface.CaptureMouse())return;
+            projectDrag=new ProjectDrag{Origin=e.GetPosition(surface),Background=background,
+                Add=(System.Windows.Input.Keyboard.Modifiers&System.Windows.Input.ModifierKeys.Control)!=0,
+                Before=new HashSet<CheckBox>(cards.Values.Where(b=>b.IsChecked==true))};
+        }),true);
+        surface.PreviewMouseMove+=(s,e)=>{
+            if(projectDrag==null||projectDrag.Capturing)return;
+            if(e.LeftButton!=System.Windows.Input.MouseButtonState.Pressed||!surface.IsMouseCaptureWithin){
+                EndProjectDrag(true);return;
+            }
+            if(DragProjects(e.GetPosition(surface)))e.Handled=true;
+        };
+        surface.PreviewMouseLeftButtonUp+=(s,e)=>{
+            var drag=projectDrag;
+            if(drag==null)return;
+            bool dragged=DragProjects(e.GetPosition(surface));
+            EndProjectDrag(false);
+            if(!dragged&&drag.Background&&!drag.Add)SelectCards(null);
+            if(dragged||drag.Background)e.Handled=true;
+        };
+        surface.LostMouseCapture+=(s,e)=>{
+            if(e.OriginalSource==surface&&projectDrag!=null)EndProjectDrag(true);
+        };
+        Win.Deactivated+=delegate{EndProjectDrag(true);};
+        Win.PreviewKeyDown+=(s,e)=>{
+            if(!OnProjects||e.Key!=System.Windows.Input.Key.Escape||e.Handled)return;
+            if(projectDrag!=null)EndProjectDrag(true);
+            else if(Btn("ClearSelection").IsVisible)SelectCards(null);
+            else return;
+            e.Handled=true;
+        };
+        scroll.ScrollChanged+=(s,e)=>{
+            if(e.VerticalChange!=0&&projectDrag!=null&&projectDrag.Active)DragProjects(System.Windows.Input.Mouse.GetPosition(surface));
+        };
+        projectScrollTimer.Tick+=delegate{
+            if(projectDrag==null||!surface.IsMouseCaptured||
+                System.Windows.Input.Mouse.LeftButton!=System.Windows.Input.MouseButtonState.Pressed){
+                EndProjectDrag(true);return;
+            }
+            double y=System.Windows.Input.Mouse.GetPosition(scroll).Y;
+            double dy=y<24?y-24:Math.Max(0,y-scroll.ViewportHeight+24);
+            if(dy!=0)scroll.ScrollToVerticalOffset(scroll.VerticalOffset+Math.Max(-32,Math.Min(32,dy)));
+        };
+    }
+    bool DragProjects(Point point){
+        var drag=projectDrag;
+        if(drag==null)return false;
+        var surface=Get<Grid>("ProjectSurface");
+        if(!drag.Active){
+            if(Math.Abs(point.X-drag.Origin.X)<SystemParameters.MinimumHorizontalDragDistance&&
+               Math.Abs(point.Y-drag.Origin.Y)<SystemParameters.MinimumVerticalDragDistance)return false;
+            if(!surface.IsMouseCaptured){
+                // WPF sends a synchronous mouse move when capture moves off a button.
+                drag.Capturing=true;
+                try{if(!surface.CaptureMouse()||projectDrag!=drag)return false;}
+                finally{drag.Capturing=false;}
+            }
+            drag.Active=true;
+            projectScrollTimer.Start();
+        }
+        point.X=Math.Max(0,Math.Min(point.X,surface.ActualWidth));
+        point.Y=Math.Max(0,Math.Min(point.Y,surface.ActualHeight));
+        var area=new Rect(drag.Origin,point);
+        var band=Get<Border>("ProjectSelection");
+        Canvas.SetLeft(band,area.Left);Canvas.SetTop(band,area.Top);
+        band.Width=Math.Max(1,area.Width);band.Height=Math.Max(1,area.Height);
+        band.Visibility=Visibility.Visible;
+        SelectCards(drag.Add?drag.Before:null,area);
+        return true;
+    }
+    void SelectCards(HashSet<CheckBox> keep,Rect? region=null){
+        bool changed=false;
+        updatingCards=true;
+        try{
+            foreach(Border card in Get<WrapPanel>("ProjectCards").Children){
+                var box=(CheckBox)card.Tag;
+                bool selected=keep!=null&&keep.Contains(box);
+                if(!selected&&region.HasValue){
+                    var offset=VisualTreeHelper.GetOffset(card);
+                    selected=region.Value.IntersectsWith(new Rect(offset.X,offset.Y,card.ActualWidth,card.ActualHeight));
+                }
+                if(box.IsChecked==selected)continue;
+                box.IsChecked=selected;changed=true;
+            }
+        }finally{updatingCards=false;}
+        if(changed)SelectionCount();
+    }
+    void EndProjectDrag(bool cancel){
+        var drag=projectDrag;
+        if(drag==null)return;
+        projectDrag=null;
+        projectScrollTimer.Stop();
+        Get<Border>("ProjectSelection").Visibility=Visibility.Collapsed;
+        var surface=Get<Grid>("ProjectSurface");
+        if(surface.IsMouseCaptured)surface.ReleaseMouseCapture();
+        if(cancel&&drag.Active)SelectCards(drag.Before);
+    }
+
+
+    void InitProjects(){
+        InitProjectDrag();
+        var size=Slide("CardSize");
+        size.Value=Preferences.Data.ProjectCardSize;
+        var grid=Get<WrapPanel>("ProjectCards");
+        grid.ItemWidth=size.Value;
+        size.ValueChanged+=delegate{grid.ItemWidth=size.Value;Preferences.Data.ProjectCardSize=(int)size.Value;};
+        Btn("ClearSelection").Click+=delegate{SelectCards(null);};
+        Btn("DeleteSelected").Click+=delegate{DeleteCards(cards.Where(p=>p.Value.IsChecked==true).Select(p=>p.Key).ToArray());};
+        Win.Closed+=delegate{EndProjectDrag(false);StopCard();libraryVersion++;};
+    }
+    void LeaveProjects(){
+        EndProjectDrag(false);libraryVersion++;StopCard();cards.Clear();Get<WrapPanel>("ProjectCards").Children.Clear();
+        Preferences.Save();
+    }
+    void SelectionCount(){
+        if(updatingCards)return;
+        int n=cards.Values.Count(b=>b.IsChecked==true);
+        Label("ProjectCount").Text=n>0?n+" selected":cards.Count+" saved"+(cards.Count>0?"   ·   Drag to select":"");
+        Btn("DeleteSelected").Content="Delete ("+n+")…";
+        Btn("DeleteSelected").Visibility=Btn("ClearSelection").Visibility=n>0?Visibility.Visible:Visibility.Collapsed;
+    }
+    async void RefreshProjects(){
+        EndProjectDrag(false);StopCard();
+        int version=++libraryVersion;
+        var root=Preferences.Data.Destination;
+        var files=Preferences.Data.RecentVideos;
+        var grid=Get<WrapPanel>("ProjectCards");
+        cards.Clear();grid.Children.Clear();SelectionCount();
+        Label("ProjectEmpty").Text="Finding projects…";
+        try{
+            var entries=await Task.Run(()=>Existing(files,true,root,true));
+            if(!OnProjects||version!=libraryVersion)return;
+            if(entries.Any(item=>item.Hebrew))NoteHebrewSong(Win);
+            Label("ProjectEmpty").Text=entries.Count==0?"No saved projects yet. Create a karaoke track or open a saved project.":"";
+            foreach(var item in entries){
+                if(!OnProjects||version!=libraryVersion)return;
+                grid.Children.Add(ProjectCard(item));
+                if(cards.Count%16==0)await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+            }
+            SelectionCount();
+        }catch(Exception ex){if(version==libraryVersion)Label("ProjectEmpty").Text=ex.Message;}
+    }
+    static void ReadCard(ListedProject item,Project song){
+        item.Live=PlayAsLyrics(song);item.Draft=song.Pending&&!item.Live;
+        item.Duration=Time(song.Duration);
+        item.Audio=song.ForListening("Instrumental.mp3");
+        if(!File.Exists(item.Audio))item.Audio=song.PathFor("Karaoke.mp4");
+        try{
+            string path=Singlight.YouTube.ProjectCover(song);
+            if(File.Exists(path)){
+                var image=new System.Windows.Media.Imaging.BitmapImage();
+                using(var stream=File.OpenRead(path)){
+                    image.BeginInit();image.CacheOption=System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                    image.DecodePixelWidth=360;image.StreamSource=stream;image.EndInit();
+                }
+                image.Freeze();item.Cover=image;
+            }
+        }catch(Exception ex){if(ex is OutOfMemoryException)throw;}
+        try{
+            int skipped;
+            var takes=ProjectTakes.Find(Path.Combine(song.Folder,"Takes"),(item.Live?"live:":"project:")+item.FileName,out skipped);
+            item.Takes=takes.Count;
+            var last=takes.OrderBy(t=>File.GetLastWriteTimeUtc(t.Stored+".wav")).LastOrDefault();
+            if(last!=null){item.Key=last.Key;item.Latest=last.Stored;}
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+    }
+    void StopCard(){
+        if(libraryPlayer!=null){var player=libraryPlayer;libraryPlayer=null;player.Close();}
+        if(previewButton!=null){previewButton.Content="Preview";previewButton=null;}
+    }
+    void PreviewCard(ListedProject item,Button button){
+        bool stop=button==previewButton;StopCard();
+        if(stop||Locked||!OnProjects)return;
+        try{
+            var player=libraryPlayer=new MediaPlayer{Volume=Slide("PreviewVolume").Value/100};
+            previewButton=button;button.Content="Stop";
+            player.MediaEnded+=delegate{if(player==libraryPlayer)StopCard();};
+            player.MediaFailed+=(s,e)=>{if(player==libraryPlayer){StopCard();Alert(e.ErrorException);}};
+            player.Open(new Uri(item.Audio,UriKind.Absolute));player.Play();
+        }catch(Exception ex){StopCard();Alert(ex);}
+    }
+    enum LibraryAction {Open,Mix,Video,Export}
+    bool CurrentMix(ListedProject item){
+        return IsCurrentProject(item)&&Have&&(activeTake!=null||composite!=null||result!=null);
+    }
+    async Task CardAction(ListedProject item,LibraryAction action){
+        if(!OnProjects||Locked||ToolsOpen)return;
+        StopCard();
+        try{
+            bool same=IsCurrentProject(item);
+            bool mix=CurrentMix(item)||item.Takes>0;
+            if(!mix&&(action==LibraryAction.Mix||action==LibraryAction.Export)){
+                Label("ProjectCount").Text="Record a take first.";return;
+            }
+            if(item.Draft){if(maker.Busy)Label("ProjectCount").Text="Finish the current conversion first.";else Make(item.FileName);return;}
+            if(!same&&Have&&NeedsSave&&!TakeSaved&&MessageBox.Show(Win,"Switch projects and leave your unsaved take?","Open project",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            var song=Project.Open(item.FileName,true);
+            bool video=action==LibraryAction.Video;
+            pages.SelectedIndex=1;
+            if(!same||(!CurrentMix(item)&&mix&&sessionKey!=item.Key)){
+                int key=mix?item.Key:0;
+                if(item.Live){
+                    Working("Preparing live mix");
+                    try{
+                        var request=await Task.Run(()=>PartRequest.FromFile(song,item.FileName));
+                        await LoadTrack(song.PathFor("Instrumental.mp3"),song,true,key,false,request);
+                    }finally{busy=false;Refresh();}
+                }else await LoadTrack(song.PathFor("Karaoke.mp4"),song,true,mix?(int?)key:null);
+                if(songProject!=song||!OnRecord)return;
+            }
+            if(action==LibraryAction.Open)return;
+            if(mix){
+                if(!CurrentMix(item)){
+                    var take=AvailableTakes().FirstOrDefault(t=>t.Stored==item.Latest);
+                    if(take==null){Say("The saved take is unavailable. Reopen Projects to refresh.");return;}
+                    if(!await RestoreLane(take))return;
+                }
+                if(dirty)await UpdateBackingMix();
+                if(!OnRecord||!CurrentMix(item)||dirty||result==null||result.Mix==null||result.Mix.Length==0){
+                    Say("Could not prepare this mix.");return;
+                }
+                Choose(2);
+                if(selected!=2)return;
+            }
+            if(video)CreateVideo(recordParts==null);
+            else if(action==LibraryAction.Export)Export();
+            else Listen();
+        }catch(Exception ex){Alert(ex);}
+    }
+    Border ProjectCard(ListedProject item){
+        var content=new StackPanel();
+        var card=new Border{Child=content,CornerRadius=new CornerRadius(14),Margin=new Thickness(6),
+            Background=BrushFor("Panel"),BorderBrush=BrushFor("Edge"),BorderThickness=new Thickness(1),Padding=new Thickness(10)};
+        var art=new Grid{ClipToBounds=true};
+        var open=new Button{Padding=new Thickness(0),Content=art,Background=Brushes.Transparent,ToolTip="Open "+item.Caption+"\n"+item.FileName};
+        var cover=new Border{CornerRadius=new CornerRadius(9),Background=item.Cover==null?BrushFor("AccentWash"):new ImageBrush(item.Cover){Stretch=Stretch.UniformToFill}};
+        if(item.Cover==null)cover.Child=new TextBlock{Text="♫",Foreground=BrushFor("AccentText"),FontSize=40,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+        art.Children.Add(cover);
+        var badge=new Border{Background=BrushFor("Inset"),CornerRadius=new CornerRadius(5),Margin=new Thickness(7),Padding=new Thickness(6,2,6,2),
+            VerticalAlignment=VerticalAlignment.Bottom,HorizontalAlignment=HorizontalAlignment.Right,Child=new TextBlock{Text=item.Duration,Foreground=BrushFor("Text"),FontSize=12}};
+        art.Children.Add(badge);
+        var top=new Grid();top.Children.Add(open);
+        top.SizeChanged+=delegate{art.Width=Math.Max(1,top.ActualWidth);open.Height=art.Height=Math.Round(art.Width*.56);};
+        var tick=new CheckBox{ToolTip="Select "+item.Caption,IsThreeState=false};
+        System.Windows.Automation.AutomationProperties.SetName(tick,"Select "+item.Caption);
+        var selector=new Border{Child=tick,Background=BrushFor("Panel"),CornerRadius=new CornerRadius(7),Padding=new Thickness(4,3,0,3),
+            VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(7)};
+        selector.SetBinding(UIElement.VisibilityProperty,new System.Windows.Data.Binding("Visibility"){Source=Btn("ClearSelection")});
+        top.Children.Add(selector);card.Tag=tick;
+        cards.Add(item,tick);
+        tick.Checked+=delegate{card.BorderBrush=BrushFor("Accent");card.Background=BrushFor("AccentWash");SelectionCount();};
+        tick.Unchecked+=delegate{card.BorderBrush=BrushFor("Edge");card.Background=BrushFor("Panel");SelectionCount();};
+        open.Click+=async delegate{
+            if((System.Windows.Input.Keyboard.Modifiers&System.Windows.Input.ModifierKeys.Control)!=0)tick.IsChecked=tick.IsChecked!=true;
+            else await CardAction(item,LibraryAction.Open);
+        };
+        content.Children.Add(top);
+        var name=new TextBlock{Text=item.Caption,FontSize=16,FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(1,9,0,3),ToolTip=item.Caption};
+        content.Children.Add(name);
+        string details=item.Draft?"Draft":SongKey.VersionName(item.FileName,item.Modified);
+        content.Children.Add(new TextBlock{Text=String.IsNullOrWhiteSpace(item.Artist)?"Unknown artist":item.Artist,ToolTip=details+"\n"+item.FileName,
+            TextTrimming=TextTrimming.CharacterEllipsis,Foreground=BrushFor("Subtle"),FontSize=13,Margin=new Thickness(1,0,0,3)});
+        bool mix=item.Takes>0||CurrentMix(item);
+        content.Children.Add(new TextBlock{Text=details,FontSize=11,Foreground=BrushFor("Subtle"),Margin=new Thickness(1,0,0,10),TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=item.FileName});
+        var actions=new System.Windows.Controls.Primitives.UniformGrid{Columns=2};
+        var preview=new Button{Content="Preview",FontSize=13,Height=32,Padding=new Thickness(1),Margin=new Thickness(0,0,3,0),ToolTip="Listen to the backing track"};
+        var playMix=new Button{Content=mix?"Play mix":"No take",FontSize=13,Height=32,Padding=new Thickness(1),Margin=new Thickness(3,0,0,0),IsEnabled=mix,
+            Background=BrushFor(mix?"Accent":"Tray"),Foreground=BrushFor(mix?"OnAccent":"Subtle"),ToolTip="Play your mix in Record"};
+        preview.Click+=delegate{PreviewCard(item,preview);};
+        playMix.Click+=async delegate{await CardAction(item,LibraryAction.Mix);};
+        actions.Children.Add(preview);actions.Children.Add(playMix);content.Children.Add(actions);
+        var menu=new ContextMenu{FontFamily=Win.FontFamily,FontSize=14,Template=(ControlTemplate)Win.Resources["ProjectMenu"]};
+        Action<string,LibraryAction> option=(title,command)=>{
+            var entry=new MenuItem{Header=title,Foreground=BrushFor("Text"),Template=(ControlTemplate)Win.Resources["CardOption"]};
+            if(command==LibraryAction.Export&&!mix){
+                entry.IsEnabled=false;
+                entry.ToolTip="Record a take in this project to export a mix.";
+                ToolTipService.SetShowOnDisabled(entry,true);
+            }
+            entry.Click+=async delegate{await CardAction(item,command);};menu.Items.Add(entry);
+        };
+        option("Open project",LibraryAction.Open);
+        if(mix)option("Play mixed version",LibraryAction.Mix);
+        option("Create video…",LibraryAction.Video);
+        option("Export recorded mix…",LibraryAction.Export);
+        var remove=new MenuItem{Header="Delete project…",Foreground=BrushFor("Danger"),Template=(ControlTemplate)Win.Resources["ProjectDelete"]};
+        remove.Click+=delegate{DeleteCards(new[]{item});};menu.Items.Add(remove);
+        card.ContextMenu=menu;
+        return card;
+    }
+    void DeleteCards(ListedProject[] items){
+        if(items.Length==0||!OnProjects||Locked)return;
+        StopCard();
+        if(items.Length==1){DeleteProject(items[0]);if(!File.Exists(items[0].FileName))RefreshProjects();return;}
+        int done=0;
+        try{
+            var sets=items.Select(InspectProject).ToArray();
+            string detail=String.Join("\n",items.Take(10).Select(i=>"• "+i.Caption+" — "+i.Artist));
+            if(items.Length>10)detail+="\n… and "+(items.Length-10)+" more";
+            string question="Permanently delete "+items.Length+" projects?\n\n"+detail+
+                "\n\nThis removes "+sets.Sum(s=>s.Files.Length)+" files, including all recordings and added files in dedicated project folders. This skips the Recycle Bin and cannot be undone.";
+            if(MessageBox.Show(Win,question,"Delete selected projects?",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            for(;done<items.Length;done++)DeleteConfirmed(items[done],sets[done],false);
+        }catch(Exception ex){MessageBox.Show(Win,done+" of "+items.Length+" projects deleted.\n\n"+ex.Message,"Delete projects",MessageBoxButton.OK,MessageBoxImage.Warning);}
+        finally{if(done>0){RefreshRecents(false);RefreshProjects();}}
+    }
+
+
+    sealed class ListedProject {
+        internal string FileName,Caption,Artist,Duration,Audio,Latest;
+        internal DateTime Modified;
+        internal bool Live,Draft,Hebrew;
+        internal int Takes,Key;
+        internal ImageSource Cover;
+    }
     // Older projects can still be performed after their MP4s are removed.
     // Inspect the local stems without changing the original export settings.
     static bool PlayAsLyrics(Project song){
@@ -462,7 +803,7 @@ namespace VoiceRoom {
             (File.Exists(song.PathFor(song.KeepVocals?"Instrumental.mp3":"Original.singlight.mp3"))||
              File.Exists(song.PathFor("ACappella.mp3")));
     }
-    static List<ListedProject> Existing(string[] list,bool find,string folder){
+    static List<ListedProject> Existing(string[] list,bool find,string folder,bool library=false){
         var candidates=new List<string>(list??new string[0]);
         if(find){
             var roots=new[]{folder,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"Singlight")};
@@ -486,7 +827,10 @@ namespace VoiceRoom {
                 if(String.IsNullOrEmpty(path)||!File.Exists(path)||new FileInfo(path).Length>32000000)continue;
                 var song=Project.Open(path,true);
                 if(!File.Exists(song.PathFor("Karaoke.mp4"))&&!song.Pending&&!PlayAsLyrics(song))continue;
-                output.Add(new ListedProject{FileName=path,Modified=File.GetLastWriteTimeUtc(path),Caption=song.Title??"Untitled",Artist=song.Artist??""});
+                var entry=new ListedProject{FileName=path,Modified=File.GetLastWriteTimeUtc(path),Caption=song.Title??"Untitled",Artist=song.Artist??""};
+                entry.Hebrew=!Preferences.Data.HasImportedHebrewSong&&HasHebrewVocals(song);
+                if(library)ReadCard(entry,song);
+                output.Add(entry);
 
             }catch(Exception){continue;}
         }
@@ -553,6 +897,7 @@ namespace VoiceRoom {
         ShowRecents(entries);
     }
     void ShowRecents(List<ListedProject> entries){
+        if(entries.Any(item=>item.Hebrew))NoteHebrewSong(Win);
         var list=Get<StackPanel>("RecentItems");list.Children.Clear();
         if(entries.Count==0)list.Children.Add(new TextBlock{Text="Your karaoke projects will appear here.",TextWrapping=TextWrapping.Wrap,FontSize=12,Foreground=lilac});
         // Group only the presentation. Every file remains in recents and

@@ -411,6 +411,28 @@ namespace VoiceRoom {
         }finally{Directory.Delete(root,true);}
     }
     static void ThemeChecks(){
+        var legacy=new Preferences{Appearance="Black"};
+        legacy.ThemeBases.Add("My old preset","Black");
+        ThemePalette.PreserveCustomNames(legacy);
+        Must(!StudioColors.All.Any(x=>x.Item.Name=="Black")&&StudioColors.All.Any(x=>x.Item.Name=="Mono Black")&&
+            legacy.Appearance=="Dark Red"&&legacy.ThemeBases["My old preset"]=="Dark Red"&&
+            ThemePalette.Decode(legacy.ThemeColors["My old preset"]).SequenceEqual(ThemePalette.Read(StudioColors.LegacyBlack)),
+            "remove Black without losing named custom colors");
+        var red=StudioColors.All.Single(x=>x.Item.Name=="Dark Red");
+        var prefs=new Preferences{Appearance="Dark Red"};
+        prefs.ThemeBases.Add("Dark Red","Black");
+        prefs.ThemeColors.Add("Dark Red",ThemePalette.Map(ThemePalette.Read(red)));
+        ThemePalette.PreserveCustomNames(prefs);
+        ThemePalette.PreserveCustomNames(prefs);
+        Must(prefs.Appearance=="Dark Red"&&prefs.ThemeBases.Single().Key=="Dark Red (custom)"&&
+            prefs.ThemeColors.Single().Key=="Dark Red (custom)"&&
+            ThemePalette.Decode(prefs.ThemeColors.Single().Value).SequenceEqual(ThemePalette.Read(red)),"preserve matching custom palette");
+        prefs.Appearance="dark red";
+        prefs.ThemeBases.Add("dark red","Studio");
+        prefs.ThemeColors.Add("dark red",ThemePalette.Map(ThemePalette.Read(StudioColors.All[0])));
+        ThemePalette.PreserveCustomNames(prefs);
+        Must(prefs.Appearance=="dark red (custom 2)"&&prefs.ThemeBases[prefs.Appearance]=="Studio"&&
+            prefs.ThemeColors.Count==2&&prefs.ThemeColors[prefs.Appearance]["Text"]!=prefs.ThemeColors["Dark Red (custom)"]["Text"],"keep distinct active colors and existing copy");
         foreach(var preset in StudioColors.All){
             var original=ThemePalette.Read(preset);
             var decoded=ThemePalette.Import(ThemePalette.Export(preset.Item.Name,original));
@@ -1247,6 +1269,8 @@ namespace VoiceRoom {
         };
         PartChecks.Must(MusicBackdrop.Parse("Off")==0&&MusicBackdrop.Parse(null)==0&&
             MusicBackdrop.Parse("Silk Waves|Starfield|Silk Waves|unknown")==3,"load mixed and legacy backgrounds");
+        PartChecks.Must(MusicBackdrop.Parse("Pulse Bars")==32&&ConcertScene.Index("Neon Road")==1&&
+            ConcertScene.Index("unknown")==0,"existing background flags stay stable");
         foreach(string style in MusicBackdrop.Styles.Concat(new[]{"Silk Waves|Starfield","Northern Lights|Fireflies|Echo Rings",
                 string.Join("|",MusicBackdrop.Styles.Skip(1)),"Off"})){
             sky.GradientStops.Clear();
@@ -1264,6 +1288,13 @@ namespace VoiceRoom {
             PartChecks.Must(hit.SequenceEqual(draw(1.05)),"freeze "+style+" on pause");
             music.Clear();draw(5);
             PartChecks.Must(quiet.SequenceEqual(draw(1)),"seek resets "+style);
+        }
+        for(int index=1;index<ConcertScene.Names.Length;index++){
+            layer.Configure("Off",Colors.Aquamarine,Colors.Orange,false,sky,false,index);
+            music.Clear();
+            int[] first=draw(1);
+            PartChecks.Must(!first.SequenceEqual(draw(1.6)),"moving "+ConcertScene.Names[index]);
+            PartChecks.Must(first.SequenceEqual(draw(1))&&first.SequenceEqual(draw(1)),"scene seek and pause");
         }
         Console.WriteLine("PASS background response, pause, seek and Off");
     }
@@ -1452,7 +1483,7 @@ namespace VoiceRoom {
         Select(1,2);ClickEditor("Backing");History(undo,redo);History(redo,undo);
         if(A.Words[1].Role!=PartRole.Backing)throw new Exception("history");
         if(!Save()||PartBook.Read(project,files[index]).Active.Words[1].Role!=PartRole.Backing)throw new Exception("saving");
-        Slide("Volume").Value=0;Play(now);await Task.Delay(240);
+        Slide("Volume").SetCurrentValue(Slider.ValueProperty,0.0);Play(now);await Task.Delay(240);
         if(speaker==null||speaker.Seconds<=from)Console.WriteLine("AUDIO DEVICE "+UI<TextBlock>("Status").Text);else Console.WriteLine("PASS advancing silent waveOut clock");
         BeginWords(8,rects[8].TopLeft,rects,null,false);FinishWords();
         await Task.Delay(140);
@@ -1556,7 +1587,7 @@ namespace VoiceRoom {
         lrc=generator.W("test.lrc");
         File.WriteAllText(lrc,"[00:00.25]Morning light\n[00:03.00]Here we go\n[00:06.00]Another day");
         Start();
-        for(int i=0;i<900&&Busy;i++)await Task.Delay(100);
+        for(int i=0;i<900&&(Busy||Revealing);i++)await Task.Delay(100);
         if(!File.Exists(saved))throw new Exception("WAV conversion failed or timed out");
         var p=Singlight.Project.Open(saved);
         if(p.Hash!=signature||Singlight.Studio.Hash(source)!=signature||Math.Abs(p.Duration-10)>.001||
@@ -1587,7 +1618,7 @@ namespace VoiceRoom {
         Open(Path.GetFullPath("test-parts.mp3"));lrc=Path.Combine(scratch,"input.lrc");
         File.WriteAllText(lrc,"[Verse 1: Ana]\n[00:00.20]We are up early\n[00:02.45]Sun in the sky\n[Verse 2: Ben]\n[00:05.25]Time to go now\n[00:08.50]See you tomorrow");
         Start();
-        for(int i=0;i<600&&Busy;i++)await Task.Delay(100);
+        for(int i=0;i<600&&(Busy||Revealing);i++)await Task.Delay(100);
         if(file==null||!File.Exists(file))throw new Exception("conversion failed or timed out");
         var p=Singlight.Project.Open(file);
         if(!p.LiveAudio||p.HasVideos||Directory.GetFiles(p.Folder,"*.mp4").Any()||Directory.GetFiles(p.Folder,"*.mp3").Length!=3)throw new Exception("wrong output files");
@@ -1618,7 +1649,7 @@ namespace VoiceRoom {
     internal async Task TestLiveImport(){await maker.LiveImportTest();}
     internal async Task TestParts(string[] files){
         maker.Offline();LyricStage.CheckScroll();LyricStage.CheckRecordPosition();
-        if(pages.Items.Count!=3)throw new Exception("tab count");
+        if(pages.Items.Count!=4||Win.FindName("ProjectsTab")==null)throw new Exception("tab count");
         OpenParts(files.First(f=>f.Contains("DArkSide")));
         if(!OnLive||livePane==null||Application.Current.Windows.Count!=1)throw new Exception("tab integration");
         var d=livePane;
@@ -1641,6 +1672,16 @@ namespace VoiceRoom {
         if(recordingStart<=0||Math.Abs(recordingStart/(double)Audio.Rate+4-recordParts.Score.Words[0].Start)>.001||
             play==null||play.Seconds<recordingStart/(double)Audio.Rate)throw new Exception("editor intro cue");
         if(!takingInEditor||!OnLive||!Recording||play==null||play.Seconds<=0||play.Volume!=0||Get<TabItem>("RecordTab").IsEnabled||recordParts==null||recordParts.Score.Words[1].Role!=PartRole.Me)throw new Exception("record directly");
+        var liveMonitor=(Slider)d.View.FindName("LiveMonitor");
+        var livePreview=(Slider)d.View.FindName("Volume");
+        PointerBars.SetFraction(livePreview,.25);
+        if(play.Volume!=0||Slide("PreviewVolume").Value!=25||Slide("ProjectVolume").Value!=25)
+            throw new Exception("Preview changed the recording monitor");
+        PointerBars.SetFraction(liveMonitor,.12);
+        if(play.Volume!=.12f||Slide("Monitor").Value!=12||livePreview.Value!=25)
+            throw new Exception("Recording monitor not linked");
+        PointerBars.SetFraction(liveMonitor,0);PointerBars.SetFraction(livePreview,0);
+        Console.WriteLine("PASS independent monitor and preview levels across Record, Live lyrics and Projects");
         d.Shot("qa-capture.png");
         d.ClickEditor("Expand");await Task.Delay(80);
         d.TestRecordingDisplayFault();
@@ -1689,6 +1730,11 @@ namespace VoiceRoom {
 #endif
         SeekTrack(15,true);await Task.Delay(270);
         if(trackPreview==null||trackPreview.Seconds<=15||Recording||rec!=null||Have)throw new Exception("isolated preview");
+        var preview=Slide("PreviewVolume");
+        var previousPreview=preview.Value;
+        PointerBars.SetFraction(preview,.15);
+        if(trackPreview.Volume!=.15f||Slide("Monitor").Value!=0)throw new Exception("Independent backing preview");
+        preview.Value=previousPreview;
         var baseline=back;var firstAudio=recordParts.Audio;
         foreach(int mode in new[]{1,2,3,0}){
             double before=trackPreview.Seconds;

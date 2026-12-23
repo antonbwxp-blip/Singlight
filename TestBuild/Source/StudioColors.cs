@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Collections.Generic;
 using System.Windows;
@@ -44,12 +44,14 @@ namespace VoiceRoom {
             Item=new PaletteItem(name,Colors["Canvas"],Colors["Accent"],Colors["Second"],Colors["Coral"]);
         }
     }
+    // Used only to restore custom copies saved before Black was retired.
+    internal static readonly Look LegacyBlack=new Look("Black","000000 060101 020000 0C0202 100302 3C120F 240A08 210907 75241F  B60C1C B20C1B  6A211C DC383C 100303  B10C1C 000000 050101 A83C32  461512 D3363A D03539 220A08",pending:"C60A1C",accentText:"B60C1C",leadIn:"6A0A0B");
     internal static readonly Look[] All={
         new Look("Studio",  "101118 1B1D29 12141E 242633 30313F 404154 343747 404155 626681  F6F3F0 B9BDD2  80DEB6 122D26 253B37  D3C8FF 241E34 3D3955 BAAAF8  FF896F 291A20 FFAE9F 382633"),
-        new Look("Black",   "000000 060101 020000 0C0202 100302 3C120F 240A08 210907 75241F  B60C1C B20C1B  6A211C DC383C 100303  B10C1C 000000 050101 A83C32  461512 D3363A D03539 220A08",pending:"C60A1C",accentText:"B60C1C",leadIn:"6A0A0B"),
-        new Look("Mono Black","000000 0E0E0E 050505 171717 242424 444444 303030 404040 888888  F5F5F5 B5B5B5  FFFFFF 101010 242424  C9C9C9 080808 191919 EEEEEE  999999 000000 FFFFFF 353535","969696"),
+        new Look("Dark Red","1A0000 180404 0A0A0A 1C0505 210604 3C120F 240A08 45130F 75241F  FA7B70 B20C1B  811B14 2E0809 100303  B10C1C 000000 050101 A83C32  461512 D3363A D03539 220A08",pending:"C60A1C",accentText:"B60C1C",leadIn:"6A0A0B"),
+        new Look("Mono Black","000000 0E0E0E 050505 171717 242424 444444 303030 404040 888888  A5A5A5 8E8E8E  2E2E2E 101010 242424  C9C9C9 080808 191919 EEEEEE  999999 000000 FFFFFF 353535",pending:"969696",accentText:"FFFFFF",leadIn:"D0D0D0"),
         new Look("Cool Gray","242629 2E3135 202225 383C41 44484E 656A71 50555B 64696F A0A6AD F3F5F7 C9CED4 FAFCFF 202327 41484F C2C7CC 16191D 383C41 E1E5E9 ADB5BD 111417 F5F7FA 4D5055","9FA5AC"),
-        new Look("Mono White","FFFFFF FFFFFF FFFFFF FDFDFD F9F9F9 E1E1E1 EFEFEF F2F2F2 B9B9B9  515151 6A6A6A  5E5E5E FFFFFF FCFCFC  737373 FFFFFF FBFBFB 898989  E8E8E8 535353 606060 F6F6F6","8C8C8C"),
+        new Look("Mono White","E3E3E3 E3E3E3 E3E3E3 E1E1E1 DDDDDD C8C8C8 D5D5D5 A0A0A0 A4A4A4 484848 5E5E5E A1A1A1 E3E3E3 E0E0E0 666666 E3E3E3 DFDFDF 7A7A7A CECECE 4A4A4A 555555 DBDBDB",pending:"7C7C7C",accentText:"545454",leadIn:"393939"),
         new Look("Daylight","D4E0ED E4EDF7 DCE7F2 CEDBEA CAD8E7 ACBFD6 C4D3E4 BECEE1 5E7289  15273E 435974  006765 FFFFFF D5EBEC  5142A6 FFFFFF E2E4F8 6755BA  C63F37 FFFFFF A32A38 EFE1E8"),
         new Look("Lagoon",  "0B132B 16243D 0D1931 1C304D 243E5E 426184 314765 425F7C 688AAA  F3F9FF B2C8E2  5FDED5 09292D 163D46  94C8FF 092344 253F64 75B6FB  FFB989 362410 FFA494 482938"),
         new Look("Mulberry","1B1023 2B1933 211328 382039 472D4C 6C486F 543455 674167 98759F  FFF3FA D6BCCD  F4A7C3 391529 51273D  F8D6A3 301B26 4D3440 F1BD8A  FF917B 3A1422 FFB499 512535"),
@@ -134,28 +136,66 @@ namespace VoiceRoom {
         if(recordDisplay!=null)recordDisplay.ThemeChanged();
     }
     void InitAppearance(){
+        ThemePalette.PreserveCustomNames(Preferences.Data);
         var picker=Pick("AppColors");
         var saved=Preferences.Data.Appearance;
         if(saved=="White")saved="Mono White";
         var schemes=ThemePalette.Schemes();
         int index=Math.Max(0,Array.FindIndex(schemes,x=>x.Item.Name==saved));
+        var remove=Btn("DeleteTheme");
+        var confirm=Get<System.Windows.Controls.Border>("DeleteThemePanel");
+        string pending=null;
+        Action resetDelete=()=>{
+            pending=null;confirm.Visibility=Visibility.Collapsed;
+            bool custom=picker.SelectedIndex>=0&&ThemePalette.CustomBase(schemes[picker.SelectedIndex].Item.Name)!=null;
+            remove.Visibility=custom?Visibility.Visible:Visibility.Collapsed;
+        };
         bool loading=false;
         Action<int> populate=i=>{
             loading=true;
             picker.ItemsSource=schemes.Select(x=>ThemePalette.Saved(x).Item).ToArray();
             picker.SelectedIndex=i;
-            loading=false;
+            loading=false;resetDelete();
         };
         StudioColors.Apply(ThemePalette.Saved(schemes[index]));
         populate(index);
         picker.SelectionChanged+=delegate{
-            if(loading||picker.SelectedIndex<0)return;
+            if(loading)return;
+            resetDelete();
+            if(picker.SelectedIndex<0)return;
             var selected=ThemePalette.Saved(schemes[picker.SelectedIndex]);
             PreviewAppearance(selected);
             Preferences.Data.Appearance=selected.Item.Name;
             if(!Preferences.Save())Say("The color scheme changed for this session only.");
         };
+        Get<System.Windows.Controls.Primitives.Popup>("SettingsPopup").Closed+=delegate{resetDelete();};
+        remove.Click+=delegate{
+            int i=picker.SelectedIndex;if(i<0)return;
+            var name=schemes[i].Item.Name;
+            var basis=ThemePalette.CustomBase(name);
+            if(basis==null)return;
+            pending=name;
+            Label("DeleteThemePrompt").Text="Delete “"+name+"”? Singlight will switch to “"+basis.Item.Name+"”. This can’t be undone.";
+            remove.Visibility=Visibility.Collapsed;
+            confirm.Visibility=Visibility.Visible;
+            Btn("CancelDeleteTheme").Focus();
+        };
+        Btn("CancelDeleteTheme").Click+=delegate{resetDelete();remove.Focus();};
+        Btn("ConfirmDeleteTheme").Click+=delegate{
+            int i=picker.SelectedIndex;
+            if(pending==null||i<0||pending!=schemes[i].Item.Name){resetDelete();return;}
+            if(!ThemePalette.DeleteCustom(pending)){
+                Label("DeleteThemePrompt").Text="Couldn’t save your settings. The theme is still in your list.";
+                return;
+            }
+            schemes=ThemePalette.Schemes();
+            int next=Array.FindIndex(schemes,x=>x.Item.Name==Preferences.Data.Appearance);
+            populate(next);
+            PreviewAppearance(ThemePalette.Saved(schemes[next]));
+            picker.Focus();
+        };
         Btn("CustomizeTheme").Click+=delegate{
+            resetDelete();
             int i=picker.SelectedIndex;if(i<0)return;
             Get<System.Windows.Controls.Primitives.Popup>("SettingsPopup").IsOpen=false;
             var preset=schemes[i];

@@ -16,7 +16,7 @@ namespace VoiceRoom {
  internal sealed partial class LyricStage {
     // Only the lyrics surface receives these gestures. The buttons over it
     // and the separate word editor retain their normal mouse handling.
-    internal void BindPlayback(Slider volume,Action toggle){
+    internal void BindPlayback(Func<Slider> currentVolume,Action toggle){
         Cursor=Cursors.Hand;
         MouseLeftButtonDown+=(sender,e)=>{
             if(Keyboard.Modifiers!=ModifierKeys.None)return;
@@ -24,13 +24,14 @@ namespace VoiceRoom {
         };
         int remainder=0;
         PreviewMouseWheel+=(sender,e)=>{
+            var volume=currentVolume();
             if(Keyboard.Modifiers!=ModifierKeys.None||!volume.IsEnabled)return;
             e.Handled=true;
             // Accumulate high-resolution wheel deltas into 1% increments.
             remainder+=e.Delta*5;
             int change=remainder/Mouse.MouseWheelDeltaForOneLine;
             remainder%=Mouse.MouseWheelDeltaForOneLine;
-            if(change!=0)volume.Value=Math.Max(volume.Minimum,Math.Min(volume.Maximum,Math.Round(volume.Value)+change));
+            if(change!=0)volume.SetCurrentValue(Slider.ValueProperty,Math.Max(volume.Minimum,Math.Min(volume.Maximum,Math.Round(volume.Value)+change)));
         };
     }
  }
@@ -160,11 +161,9 @@ namespace VoiceRoom {
         if(livePane==null){
             livePane=new LiveLyricsPane(Win,SendParts,ExpandParts,RecordFromEditor);
             livePane.EditCover=EditCover;
-            var volume=(Slider)livePane.View.FindName("Volume");
-            RememberVolume(volume,Preferences.Data.LiveVolume,v=>Preferences.Data.LiveVolume=v);
-            volume.ValueChanged+=delegate{
-                if(takingInEditor&&Recording&&play!=null)play.Volume=livePane.TakeVolume;
-            };
+            ((Button)livePane.View.FindName("StageGraphics")).Click+=ToggleGraphics;
+            LinkVolume((Slider)livePane.View.FindName("LiveMonitor"),Slide("Monitor"));
+            LinkVolume((Slider)livePane.View.FindName("Volume"),Slide("PreviewVolume"));
             livePane.TakeForSong=()=>Have&&result!=null&&result.Mix!=null&&recordParts!=null&&
                 SongKey.SameFile(recordParts.File,livePane.CurrentFile)?result:null;
             livePane.TakeCue=()=>takeStart/(double)Audio.Rate;
@@ -248,7 +247,7 @@ namespace VoiceRoom {
         var normal=Get<Grid>("StudioArea");var wide=Get<Grid>("RecordFullView");
         var from=full?normal:wide;var to=full?wide:normal;
         // Move the same display and transport without changing the playback clock.
-        foreach(var child in new UIElement[]{Get<ContentControl>("VideoDock"),Get<DockPanel>("RecordTransport")}){
+        foreach(var child in new UIElement[]{Get<ContentControl>("VideoDock"),Get<Grid>("RecordTransport")}){
             from.Children.Remove(child);to.Children.Add(child);
         }
         Get<Grid>("TakeView").Visibility=Get<Border>("TopBar").Visibility=Get<DockPanel>("TitleBar").Visibility=
@@ -260,6 +259,18 @@ namespace VoiceRoom {
         System.Windows.Automation.AutomationProperties.SetName(toggle,full?"Exit full screen":"Full screen lyrics");
         CoverScreen(full);
         LayoutWorkspace();toggle.Focus();
+    }
+    void RecordAppearance(){
+        var request=recordParts;var viewer=recordDisplay;
+        if(request==null||viewer==null||Locked)return;
+        try{
+            var style=LiveLyricsPane.EditStyle(Win,request.Score,viewer.PreviewAppearance);
+            if(style==null||recordParts!=request||viewer!=recordDisplay)return;
+            if(livePane!=null&&SongKey.SameFile(livePane.CurrentFile,request.File))
+                livePane.StoreStyle(request,style);
+            else LiveLyricsPane.SaveStyle(PartBook.Read(request.Song,request.File),request,style);
+            LiveLyricsPane.CopyStyle(request.Score,style);
+        }finally{if(recordDisplay==viewer)viewer.PreviewAppearance(request.Score);}
     }
     void InitRecordSize(){
         Btn("RecordFull").Click+=delegate{SetRecordFull(!recordFull);};
@@ -284,7 +295,7 @@ namespace VoiceRoom {
     }
     void UseParts(PartRequest r,int key){
         recordParts=r;recordDisplay=new LyricStage();
-        recordDisplay.BindPlayback(Slide("Monitor"),delegate{
+        recordDisplay.BindPlayback(()=>Slide(Recording?"Monitor":"PreviewVolume"),delegate{
             if(!OnRecord||Locked||ToolsOpen||scrubbingTrack||!HasTrack)return;
             if(!ToggleEditedTake())ToggleTrackPreview();
         });

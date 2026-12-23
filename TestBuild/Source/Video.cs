@@ -131,18 +131,14 @@ namespace VoiceRoom {
     Device audition;
     readonly Slider monitor,volume;
     readonly Button mute;
-    readonly TextBlock volumeText;
-    double audible=85;
-    void MonitorChanged(object sender,RoutedPropertyChangedEventArgs<double> e){
-        volume.Value=monitor.Value;
-    }
+    double lastMonitor=85,lastPreview=68;
+    Slider ActiveVolume{get{return recording?monitor:volume;}}
     void LevelChanged(){
-        double level=volume.Value;
-        if(level>0)audible=level;
-        monitor.Value=level;
-        if(audition!=null)audition.Volume=(float)(level/100);
-        volumeText.Text=level.ToString("0")+"%";
-        mute.Content=level>0?"Mute":"Unmute";
+        if(monitor.Value>0)lastMonitor=monitor.Value;
+        if(volume.Value>0)lastPreview=volume.Value;
+        if(audition!=null)audition.Volume=(float)(volume.Value/100);
+        mute.Content=ActiveVolume.Value>0?"Mute":"Unmute";
+        mute.ToolTip=(ActiveVolume.Value>0?"Mute ":"Unmute ")+(recording?"monitor":"preview");
     }
     Frames frames;
     bool fullscreen,disposed,locked,recording;
@@ -186,16 +182,18 @@ namespace VoiceRoom {
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Video.xaml"))view=(UserControl)XamlReader.Load(stream);
         dock=(ContentControl)owner.FindName("VideoDock");
         dock.Content=view;
-        monitor=(Slider)owner.FindName("Monitor");
+        monitor=(Slider)view.FindName("VideoMonitor");
         volume=(Slider)view.FindName("VideoVolume");
-        volume.Style=(Style)owner.FindResource(typeof(Slider));
-        volumeText=(TextBlock)view.FindName("VolumeText");
+        monitor.Style=volume.Style=(Style)owner.FindResource(typeof(Slider));
+        Studio.LinkVolume(monitor,(Slider)owner.FindName("Monitor"));
+        Studio.LinkVolume(volume,(Slider)owner.FindName("PreviewVolume"));
         mute=(Button)view.FindName("Mute");
-        volume.Value=monitor.Value;
-        LevelChanged();
-        monitor.ValueChanged+=MonitorChanged;
+        monitor.ValueChanged+=delegate{LevelChanged();};
         volume.ValueChanged+=delegate{LevelChanged();};
-        mute.Click+=delegate{volume.Value=volume.Value==0?audible:0;};
+        mute.Click+=delegate{
+            var slider=ActiveVolume;
+            slider.SetCurrentValue(Slider.ValueProperty,slider.Value>0?0.0:recording?lastMonitor:lastPreview);
+        };
         ((Button)view.FindName("HideVideo")).Click+=delegate{Detach();};
         ((TextBlock)view.FindName("TitleText")).Text=Path.GetFileNameWithoutExtension(movie);
         surface=(Image)view.FindName("Picture");
@@ -246,7 +244,7 @@ namespace VoiceRoom {
         ArrangeDock(false);CloseFrames();
     }
     public void Controls(bool busy,bool live){
-        locked=busy;recording=live;
+        locked=busy;recording=live;LevelChanged();
         record.Visibility=floating==null?Visibility.Collapsed:Visibility.Visible;
         record.Content=live?"■   Stop":"●   Record";
         record.IsEnabled=!busy;preview.IsEnabled=!busy&&!live&&!active();
@@ -319,13 +317,13 @@ namespace VoiceRoom {
     }
     public void Dispose(){
         if(disposed)return;
-        disposed=true;monitor.ValueChanged-=MonitorChanged;owner.PreviewKeyDown-=Keys;ReturnToStudio();dock.Content=null;
+        disposed=true;owner.PreviewKeyDown-=Keys;ReturnToStudio();dock.Content=null;
     }
 #if PREVIEW
     public double PlayTime{get{return audition==null?position:audition.Seconds;}}
     public string DebugTime{get{return String.Format("last tick {0:0.000}s, {1} queued",lastTime,frames.Buffered);}}
     public int Index{get{return frames==null?-1:frames.Current;}}
-    public double TestLevel{get{return volume.Value;}set{volume.Value=value;}}
+    public double TestLevel{get{return ActiveVolume.Value;}set{ActiveVolume.SetCurrentValue(Slider.ValueProperty,value);}}
     public float TestOutput{get{return audition==null?-1:audition.Volume;}}
     public void TestMute(){mute.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
     public void TestPreview(){Preview();}

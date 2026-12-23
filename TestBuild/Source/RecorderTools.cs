@@ -140,7 +140,7 @@ namespace VoiceRoom {
         if(!Have||a<0||b<=a||b>source.Length)return;
         try{
             var samples=new float[b-a];Array.Copy(source,a,samples,0,samples.Length);
-            playingFrom=a;toolPlayer=Device.Playback(samples,1,0,(float)(Slide("Monitor").Value/100));toolPlayer.Start();
+            playingFrom=a;toolPlayer=Device.Playback(samples,1,0,PreviewGain);toolPlayer.Start();
             Btn(Cutting?"HearCut":"PlayHum").Content="Stop";
         }catch(Exception e){StopToolPlayer();Alert(e);}
     }

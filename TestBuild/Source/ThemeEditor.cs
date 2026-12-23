@@ -57,6 +57,39 @@ namespace VoiceRoom {
         var colors=Decode(data);
         return colors==null?preset:Make(preset,colors);
     }
+    // A newly shipped preset can share a name with an older personal copy.
+    // Keep both, and retain the active colors even if the two palettes differ.
+    internal static void PreserveCustomNames(Preferences prefs){
+        var names=prefs.ThemeBases;
+        if(prefs.Appearance=="Black"&&(names==null||!names.ContainsKey("Black")))prefs.Appearance="Dark Red";
+        if(names==null||names.Count==0)return;
+        foreach(var name in names.Where(e=>e.Value=="Black").Select(e=>e.Key).ToArray()){
+            // A saved copy with no overrides used to inherit the entire palette.
+            if(prefs.ThemeColors==null)prefs.ThemeColors=new Dictionary<string,Dictionary<string,string>>();
+            if(!prefs.ThemeColors.ContainsKey(name))prefs.ThemeColors[name]=Map(Read(StudioColors.LegacyBlack));
+            names[name]="Dark Red";
+        }
+        var used=new HashSet<string>(names.Keys,StringComparer.OrdinalIgnoreCase);
+        used.UnionWith(StudioColors.All.Select(x=>x.Item.Name));
+        if(prefs.ThemeColors!=null)used.UnionWith(prefs.ThemeColors.Keys);
+        foreach(var entry in names.ToArray()){
+            var preset=StudioColors.All.FirstOrDefault(x=>String.Equals(x.Item.Name,entry.Key,StringComparison.OrdinalIgnoreCase));
+            if(preset==null)continue;
+            string copy=entry.Key+" (custom)";
+            for(int n=2;!used.Add(copy);n++)copy=entry.Key+" (custom "+n+")";
+            names.Remove(entry.Key);
+            names.Add(copy,entry.Value);
+            Dictionary<string,string> data=null;
+            if(prefs.ThemeColors!=null&&prefs.ThemeColors.TryGetValue(entry.Key,out data)){
+                prefs.ThemeColors.Remove(entry.Key);
+                prefs.ThemeColors.Add(copy,data);
+            }
+            if(prefs.Appearance==entry.Key){
+                var colors=Decode(data);
+                prefs.Appearance=colors!=null&&Read(preset).SequenceEqual(colors)?preset.Item.Name:copy;
+            }
+        }
+    }
     internal static StudioColors.Look[] Schemes(){
         var list=StudioColors.All.ToList();
         var names=Preferences.Data.ThemeBases;
@@ -71,25 +104,48 @@ namespace VoiceRoom {
         return String.Equals(name,"White",StringComparison.OrdinalIgnoreCase)||
             Schemes().Any(x=>String.Equals(x.Item.Name,name,StringComparison.OrdinalIgnoreCase));
     }
+    internal static StudioColors.Look CustomBase(string name){
+        string basis;
+        var names=Preferences.Data.ThemeBases;
+        if(String.IsNullOrWhiteSpace(name)||names==null||!names.TryGetValue(name,out basis)||
+            StudioColors.All.Any(x=>String.Equals(name,x.Item.Name,StringComparison.OrdinalIgnoreCase)))return null;
+        return StudioColors.All.FirstOrDefault(x=>x.Item.Name==basis);
+    }
+    internal static bool DeleteCustom(string name){
+        var basis=CustomBase(name);
+        var prefs=Preferences.Data;
+        if(basis==null||prefs.Appearance!=name)return false;
+        var names=new Dictionary<string,string>(prefs.ThemeBases);
+        names.Remove(name);
+        // A named copy can have no color overrides if it matches its base.
+        var colors=prefs.ThemeColors==null?null:new Dictionary<string,Dictionary<string,string>>(prefs.ThemeColors);
+        if(colors!=null)colors.Remove(name);
+        return Commit(basis.Item.Name,names,colors);
+    }
+    static bool Commit(string name,Dictionary<string,string> names,Dictionary<string,Dictionary<string,string>> colors){
+        var prefs=Preferences.Data;
+        var previous=prefs.Appearance;
+        var priorNames=prefs.ThemeBases;
+        var prior=prefs.ThemeColors;
+        prefs.ThemeBases=names;prefs.ThemeColors=colors;prefs.Appearance=name;
+        if(Preferences.Save())return true;
+        prefs.ThemeColors=prior;prefs.ThemeBases=priorNames;prefs.Appearance=previous;return false;
+    }
     internal static bool Save(StudioColors.Look preset,Color[] colors,string newName=null){
         var prefs=Preferences.Data;
         var prior=prefs.ThemeColors;
-        var priorNames=prefs.ThemeBases;
-        string previous=prefs.Appearance,name=newName??preset.Item.Name;
+        var names=prefs.ThemeBases;
+        string name=newName??preset.Item.Name;
         if(newName!=null){
             if(String.IsNullOrWhiteSpace(name)||name.Length>32||name.Any(Char.IsControl)||Taken(name))return false;
-            var names=priorNames==null?new Dictionary<string,string>():new Dictionary<string,string>(priorNames);
+            names=names==null?new Dictionary<string,string>():new Dictionary<string,string>(names);
             string basis;
             names.Add(name,names.TryGetValue(preset.Item.Name,out basis)?basis:preset.Item.Name);
-            prefs.ThemeBases=names;
         }
         var copy=prior==null?new Dictionary<string,Dictionary<string,string>>():new Dictionary<string,Dictionary<string,string>>(prior);
         if(Read(preset).SequenceEqual(colors))copy.Remove(name);
         else copy[name]=Map(colors);
-        prefs.ThemeColors=copy;
-        prefs.Appearance=name;
-        if(Preferences.Save())return true;
-        prefs.ThemeColors=prior;prefs.ThemeBases=priorNames;prefs.Appearance=previous;return false;
+        return Commit(name,names,copy);
     }
     internal static Color[] Import(string json){
         if(String.IsNullOrWhiteSpace(json)||json.Length>16384)return null;
@@ -179,27 +235,55 @@ namespace VoiceRoom {
  }
  internal sealed class ThemeEditor {
     readonly Window win;
-    readonly StudioColors.Look preset,original;
+    readonly StudioColors.Look preset;
     readonly Action<StudioColors.Look> preview;
     readonly DispatcherTimer refresh=new DispatcherTimer(DispatcherPriority.Render){Interval=TimeSpan.FromMilliseconds(16)};
-    readonly Stack<Color[]> undo=new Stack<Color[]>();
+    // Each local edit establishes a fresh reference for just the edited colors.
+    // Always recalculate from that reference, never from the last rounded frame.
+    struct Tone {
+        readonly Color source;
+        readonly double brightness,contrast;
+        internal Tone(Color c,double b,double k){source=c;brightness=b;contrast=k;}
+        internal Color At(double b,double k){
+            if(b==brightness&&k==contrast)return source;
+            var hsl=ThemePalette.Hsl(source);
+            double l=hsl[2]/100,delta=(b-brightness)*.0035;
+            l+=delta*(delta>0?1-l:l);
+            double strength=(k-contrast)/100;
+            if(strength<0)l=.5+(l-.5)*Math.Pow(.40,-strength);
+            else if(strength>0){
+                double edge=.5*Math.Pow(2*Math.Min(l,1-l),1+strength);
+                l=l<.5?edge:1-edge;
+            }
+            return ThemePalette.Rgb(hsl[0],hsl[1],100*l);
+        }
+    }
+    sealed class Edit {
+        internal Tone[] Tones;
+        internal double Brightness,Contrast;
+    }
+    readonly Stack<Edit> undo=new Stack<Edit>();
+    readonly Slider brightness,contrast;
+    Tone[] tones;
+    bool globalDrag;
+    double lightOffset,contrastOffset;
     readonly Border[] swatches=new Border[ThemePalette.Keys.Length];
     readonly Slider[] sliders;
     readonly TextBox hex;
     readonly ComboBox roles;
     readonly CheckBox linked;
     Color[] colors,anchor;
-    bool syncing,compare,queued,hexValid=true;
+    bool syncing,queued,hexValid=true;
     int role=9,paintedRole=-1;
     bool confirmed;
     T Find<T>(string id)where T:class{return (T)win.FindName(id);}
     Button Btn(string id){return Find<Button>(id);}
     TextBlock Text(string id){return Find<TextBlock>(id);}
     internal ThemeEditor(Window owner,StudioColors.Look basis,StudioColors.Look selected,Action<StudioColors.Look> show){
-        preset=basis;original=selected;colors=ThemePalette.Read(original);
+        preset=basis;colors=ThemePalette.Read(selected);tones=colors.Select(c=>new Tone(c,0,0)).ToArray();
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("ThemeEditor.xaml"))
             win=(Window)XamlReader.Load(stream);
-        win.Owner=owner;win.Icon=owner.Icon;
+        win.Owner=owner;
         win.Resources.MergedDictionaries.Add(owner.Resources);
         UpdateEditorInk(selected);
         preview=look=>{UpdateEditorInk(look);show(look);};
@@ -233,6 +317,8 @@ namespace VoiceRoom {
         roles.SelectionChanged+=delegate{if(roles.SelectedIndex<0)return;role=roles.SelectedIndex;Sync();};
         linked.Click+=delegate{Sync();};
         foreach(var slider in sliders)Connect(slider);
+        brightness=Find<Slider>("Brightness");contrast=Find<Slider>("Contrast");
+        Connect(brightness,true);Connect(contrast,true);
         hex.TextChanged+=delegate{
             if(syncing)return;
             Color c;hexValid=ThemePalette.Parse(hex.Text,out c);
@@ -242,38 +328,35 @@ namespace VoiceRoom {
         };
         hex.LostKeyboardFocus+=delegate{anchor=null;};
         hex.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Enter){e.Handled=true;if(hexValid){Sync();hex.SelectAll();}}};
-        Btn("Undo").Click+=delegate{if(undo.Count>0){colors=undo.Pop();Changed();Sync();}};
-        Btn("Reset").Click+=delegate{Replace(ThemePalette.Read(preset));};
-        Btn("Compare").Click+=delegate{
-            compare=!compare;refresh.Stop();queued=false;
-            Btn("Save").IsEnabled=hexValid&&!compare;
-            preview(compare?original:ThemePalette.Make(preset,colors));
-            Btn("Compare").Content=compare?"Show edits":"Compare";
-            Notice(compare?"Showing the saved theme. Editing resumes the preview.":"");
+        Btn("Undo").Click+=delegate{
+            if(undo.Count==0)return;
+            var edit=undo.Pop();
+            tones=edit.Tones;lightOffset=edit.Brightness;contrastOffset=edit.Contrast;
+            ApplyTones();
         };
-        Btn("Copy").Click+=delegate{
-            try{Clipboard.SetText(ThemePalette.Export(preset.Item.Name,colors));Notice("Palette copied.");}
-            catch(System.Runtime.InteropServices.ExternalException){Notice("Clipboard busy. Try again.");}
+        Btn("Reset").Click+=delegate{
+            Remember();
+            tones=ThemePalette.Read(preset).Select(c=>new Tone(c,0,0)).ToArray();
+            lightOffset=contrastOffset=0;
+            ApplyTones();
         };
-        Btn("Paste").Click+=delegate{
-            Color[] data=null;
-            try{data=ThemePalette.Import(Clipboard.GetText());}
-            catch(Exception ex){if(ex is OutOfMemoryException)throw;}
-            if(data==null){Notice("Copy a Singlight palette with all 25 colors first.");return;}
-            Replace(data);Notice("Palette loaded for preview.");
-        };
+        bool custom=ThemePalette.CustomBase(preset.Item.Name)!=null;
+        string saveLabel=custom?"Save changes":"Confirm";
+        Btn("Save").Content=saveLabel;
+        Btn("Save").ToolTip=custom?"Update "+preset.Item.Name+" in the color scheme list.":"Save edits to this color scheme.";
         var nameBox=Find<TextBox>("ThemeName");
         var namePanel=Find<FrameworkElement>("NamePanel");
         Btn("SaveAs").Click+=delegate{
             bool open=namePanel.Visibility!=Visibility.Visible;
             namePanel.Visibility=open?Visibility.Visible:Visibility.Collapsed;
             Btn("SaveAs").Content=open?"Back":"Save as…";
-            Btn("Save").Content=open?"Save copy":"Confirm";
+            Btn("Save").Content=open?"Save copy":saveLabel;
+            Btn("Save").ToolTip=open?"Add a separate theme to the list.":"Update "+preset.Item.Name+" in the color scheme list.";
             if(open){nameBox.Focus();nameBox.SelectAll();}
-            if(hexValid&&!compare)Notice("");
+            if(hexValid)Notice("");
         };
         Action save=delegate{
-            if(!hexValid||compare)return;
+            if(!hexValid)return;
             string name=null;
             if(namePanel.Visibility==Visibility.Visible){
                 name=nameBox.Text.Trim();
@@ -357,32 +440,43 @@ namespace VoiceRoom {
         Text("Message").Text=s;Text("Message").Visibility=s.Length==0?Visibility.Collapsed:Visibility.Visible;
     }
     void Changed(){
-        compare=false;Btn("Compare").Content="Compare";Btn("Undo").IsEnabled=undo.Count>0;
+        Btn("Undo").IsEnabled=undo.Count>0;
         Notice("");
         if(refresh.IsEnabled){queued=true;return;}
         preview(ThemePalette.Make(preset,colors));
         refresh.Start();
     }
-    void Replace(Color[] next){
-        if(!next.SequenceEqual(colors))undo.Push(colors);
-        colors=next;Changed();Sync();
+    void Remember(){
+        undo.Push(new Edit{Tones=(Tone[])tones.Clone(),Brightness=lightOffset,Contrast=contrastOffset});
     }
-    void Connect(Slider slider){
+    void ApplyTones(){
+        colors=tones.Select(t=>t.At(lightOffset,contrastOffset)).ToArray();
+        Changed();Sync();
+    }
+    void Connect(Slider slider,bool global=false){
         Action<MouseEventArgs> move=e=>{
             double x=(e.GetPosition(slider).X-8)/Math.Max(1,slider.ActualWidth-16);
             slider.Value=slider.Minimum+Math.Max(0,Math.Min(1,x))*(slider.Maximum-slider.Minimum);
         };
         slider.PreviewMouseLeftButtonDown+=(s,e)=>{
-            slider.Focus();slider.CaptureMouse();move(e);e.Handled=true;
+            slider.Focus();
+            if(global&&e.ClickCount==2){slider.Value=0;e.Handled=true;return;}
+            slider.CaptureMouse();move(e);e.Handled=true;
         };
         slider.PreviewMouseMove+=(s,e)=>{if(slider.IsMouseCaptured&&e.LeftButton==MouseButtonState.Pressed)move(e);};
         slider.PreviewMouseLeftButtonUp+=(s,e)=>{
             if(!slider.IsMouseCaptured)return;
             move(e);slider.ReleaseMouseCapture();e.Handled=true;
         };
-        slider.LostMouseCapture+=delegate{anchor=null;};
+        slider.LostMouseCapture+=delegate{anchor=null;globalDrag=false;};
         slider.ValueChanged+=delegate{
             if(syncing)return;
+            if(global){
+                if(!globalDrag)Remember();
+                globalDrag=slider.IsMouseCaptured;
+                lightOffset=brightness.Value;contrastOffset=contrast.Value;
+                ApplyTones();return;
+            }
             double[] v=sliders.Select(t=>t.Value).ToArray();
             Change(ThemePalette.Rgb(v[0],v[1],v[2]),v);
             if(!slider.IsMouseCaptured)anchor=null;
@@ -390,27 +484,34 @@ namespace VoiceRoom {
         };
     }
     void Change(Color color,double[] hsl){
-        if(anchor==null){anchor=colors;undo.Push(anchor);}
+        if(anchor==null){anchor=colors;Remember();}
         colors=(Color[])anchor.Clone();colors[role]=color;
+        tones[role]=new Tone(color,lightOffset,contrastOffset);
         if(linked.IsChecked==true){
             var origin=ThemePalette.Hsl(anchor[role]);
             foreach(int i in ThemePalette.Related(role)){
                 if(i==role)continue;
                 var t=ThemePalette.Hsl(anchor[i]);
                 colors[i]=ThemePalette.Rgb(t[0]+hsl[0]-origin[0],t[1]+hsl[1]-origin[1],t[2]+hsl[2]-origin[2]);
+                tones[i]=new Tone(colors[i],lightOffset,contrastOffset);
             }
         }
         Changed();
     }
     void Sync(bool typing=false){
         var v=ThemePalette.Hsl(colors[role]);
-        if(!typing){anchor=null;if(!compare)Notice("");}
-        syncing=true;for(int i=0;i<3;i++)sliders[i].Value=v[i];syncing=false;
+        if(!typing){anchor=null;Notice("");}
+        syncing=true;
+        brightness.Value=lightOffset;contrast.Value=contrastOffset;
+        Text("BrightnessValue").Text=lightOffset.ToString("+0;-0;0")+"%";
+        Text("ContrastValue").Text=contrastOffset.ToString("+0;-0;0")+"%";
+        for(int i=0;i<3;i++)sliders[i].Value=v[i];
+        syncing=false;
         Paint(v,typing);
     }
     void Paint(double[] v,bool typing){
         syncing=true;
-        if(!typing){hex.Text="#"+ThemePalette.Hex(colors[role]);hexValid=true;Btn("Save").IsEnabled=!compare;}
+        if(!typing){hex.Text="#"+ThemePalette.Hex(colors[role]);hexValid=true;Btn("Save").IsEnabled=true;}
         Btn("Undo").IsEnabled=undo.Count>0;
         for(int i=0;i<colors.Length;i++){
             var swatch=swatches[i];
@@ -427,13 +528,9 @@ namespace VoiceRoom {
         paintedRole=role;
         Find<Border>("Swatch").Background=PaletteItem.Solid(colors[role]);
         int against=ThemePalette.Against[role];
-        double a=ThemePalette.Luminance(colors[role]),b=ThemePalette.Luminance(colors[against]);
-        double ratio=Math.Max(a,b)/Math.Min(a,b);
         bool bg=role<9||role==11||role==13||role==16||role==18||role==21;
         Find<Border>("Sample").Background=PaletteItem.Solid(colors[bg?role:against]);
         Text("SampleText").Foreground=PaletteItem.Solid(colors[bg?against:role]);
-        Text("Ratio").Text=ratio.ToString("0.00")+" : 1 against "+ThemePalette.Labels[against].ToLowerInvariant()+
-            (ratio<4.5?" · Low contrast":"");
         var group=ThemePalette.Related(role);
         linked.IsEnabled=group.Length>1;
         if(changedRole)linked.ToolTip=linked.IsEnabled?"Linked colors: "+String.Join(", ",group.Select(i=>ThemePalette.Labels[i])):"This color is independent.";

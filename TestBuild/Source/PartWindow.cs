@@ -15,6 +15,85 @@ using Microsoft.Win32;
 using Project=Singlight.Project;
 
 namespace VoiceRoom {
+ // Static, offline artwork. The QR matrix encodes the public Singlight site
+ // (version 4, error correction Q, rows MSB first, quiet zone drawn below).
+ internal static class VideoBrand {
+    internal const int HoldSeconds=7,FadeFrames=24;
+    internal static double Fade(int frame){
+        double t=frame/(double)(FadeFrames+1);
+        return t*t*(3-2*t);
+    }
+    internal const string Site="antonbwxp-blip.github.io/Singlight/";
+    const string Matrix="/t8dP8ET1VBunGHLt0/2dduqmNLsFx2FB/qqqv4AcXoAfy9zmKwJfZvFjLGK3h3NqeA0+T3OjAcpPvvXqew5w73c/5sz2IQlzZtk4tk+zT/+z/g88inWADyJhkiRkG1qShuvjjai/IBb/8V/suLq0FhB8duu0a/d1S3iduoeFNkFZ0vc/gzx8QA=";
+    static SolidColorBrush Ink(string hex){
+        return new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+    }
+    static void Text(DrawingContext dc,string label,double x,double y,double size,FontWeight weight,Brush color){
+        var type=new Typeface(new FontFamily("Segoe UI"),FontStyles.Normal,weight,FontStretches.Normal);
+        dc.DrawText(new FormattedText(label,System.Globalization.CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight,type,size,color),new Point(x,y));
+    }
+    static void Logo(DrawingContext dc,double x,double y,double size){
+        dc.PushTransform(new TranslateTransform(x,y));
+        dc.PushTransform(new ScaleTransform(size/40,size/40));
+        dc.DrawRoundedRectangle(Ink("#FF896F"),null,new Rect(0,0,40,40),12,12);
+        var pen=new Pen(Ink("#251B23"),3){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
+        int k=0;
+        foreach(double h in new[]{2.5,7.5,11.5,5.5,2.5}){
+            dc.DrawLine(pen,new Point(10+k*5,20-h),new Point(10+k*5,20+h));k++;
+        }
+        dc.Pop();dc.Pop();
+    }
+    internal static FrameworkElement Badge(){
+        var drawing=new DrawingGroup();
+        using(var dc=drawing.Open()){
+            dc.DrawRoundedRectangle(Ink("#B218101B"),null,new Rect(0,0,181,52),16,16);
+            Logo(dc,8,8,36);
+            Text(dc,"Singlight",54,5,29,FontWeights.SemiBold,Brushes.White);
+        }
+        drawing.Freeze();
+        return new Image{Source=new DrawingImage(drawing),Width=181,Height=52,Stretch=Stretch.Uniform,
+            HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,
+            Margin=new Thickness(0,30,36,0),Opacity=.86,IsHitTestVisible=false};
+    }
+    internal static DrawingVisual Card(int width,int height,int density){
+        var visual=new DrawingVisual();
+        using(var dc=visual.RenderOpen()){
+            double scale=height/(1080.0*density);
+            dc.PushTransform(new ScaleTransform(scale,scale));
+            var bg=new LinearGradientBrush(Ink("#27162E").Color,Ink("#100C1A").Color,32);
+            dc.DrawRectangle(bg,null,new Rect(0,0,1920,1080));
+            var glow=new RadialGradientBrush(Ink("#5BA43D55").Color,Colors.Transparent);
+            dc.DrawEllipse(glow,null,new Point(1530,480),800,800);
+            // A low ribbon of sound leaves the text and QR quiet zone clear.
+            for(int j=0;j<14;j++){
+                var curve=new StreamGeometry();
+                using(var path=curve.Open()){
+                    path.BeginFigure(new Point(0,862+j*11),false,false);
+                    path.BezierTo(new Point(470,640+j*13),new Point(665,1190-j*6),new Point(1150,942+j*7),true,false);
+                    path.BezierTo(new Point(1450,767+j*9),new Point(1720,1110+j*8),new Point(1920,780+j*14),true,false);
+                }
+                dc.DrawGeometry(null,new Pen(new LinearGradientBrush(Ink("#66FF896F").Color,Ink("#457E74ED").Color,0),2),curve);
+            }
+            Logo(dc,164,306,119);
+            Text(dc,"Singlight Studio",319,292,101,FontWeights.Bold,Brushes.White);
+            Text(dc,"Make karaoke. Record your voice.",166,483,53,FontWeights.SemiBold,Ink("#FFE7DE"));
+            Text(dc,"Scan to get the free Windows app",168,604,40,FontWeights.SemiBold,Ink("#FFAB96"));
+            Text(dc,Site,169,675,32,FontWeights.Normal,Ink("#DDCEDF"));
+            dc.Pop();
+            // Integer module sizes at 720p, 1080p and 4K survive 4:2:0 encoding.
+            const int modules=33;
+            double unit=Math.Round(height/90.0)/density;
+            double x=Math.Round(width*.785)/density-modules*unit/2;
+            double y=Math.Round(height*.48)/density-modules*unit/2;
+            dc.DrawRoundedRectangle(Brushes.White,null,new Rect(x-5*unit,y-5*unit,43*unit,43*unit),3*unit,3*unit);
+            byte[] bits=Convert.FromBase64String(Matrix);
+            for(int i=0;i<modules*modules;i++)if((bits[i/8]&(128>>(i%8)))!=0)
+                dc.DrawRectangle(Brushes.Black,null,new Rect(x+(i%modules)*unit,y+(i/modules)*unit,unit,unit));
+        }
+        return visual;
+    }
+ }
  internal sealed partial class LiveLyricsPane {
     internal readonly Window Win;
     internal readonly Grid View;
@@ -111,7 +190,7 @@ namespace VoiceRoom {
         ActionOn("Start",()=>Seek(0,speaker!=null));ActionOn("Expand",Expand);
         InitPreviewSize();ActionOn("RecordMix",Transfer);
         ActionOn("StageArt",()=>{if(book!=null&&!loading&&!inTake&&EditCover!=null)EditCover(project);});
-        stage.BindPlayback(Slide("Volume"),delegate{
+        stage.BindPlayback(()=>Slide(tracking?"LiveMonitor":"Volume"),delegate{
             if(shown&&!ended&&!inTake&&!loading&&!scrub&&audio!=null&&book!=null&&View.IsEnabled)Toggle();
         });
         Slide("Volume").ValueChanged+=delegate{if(speaker!=null)speaker.Volume=Gain;};
@@ -298,10 +377,18 @@ namespace VoiceRoom {
         body.Children.Add(hint);
         return picker;
     }
-    int ChooseVideoAudio(out VideoResolution resolution,out VideoStyle style){
-        bool available=CanUseVideoRecording();
-        int choice=available?RecordedMode:recordParts.FinalMode;
+    internal static CheckBox VideoBrandingPicker(StackPanel body){
+        var option=new CheckBox{Content="Singlight logo and "+VideoBrand.HoldSeconds+"-second QR outro",Margin=new Thickness(0,14,0,0),
+            IsChecked=!Preferences.Data.HideVideoBranding,VerticalContentAlignment=VerticalAlignment.Center,
+            ToolTip="Show a small corner logo during the song. After the music ends, fade into a QR code for Singlight Studio and hold it for seven seconds. Clear this to export without either."};
+        body.Children.Add(option);
+        return option;
+    }
+    int ChooseVideoAudio(out VideoResolution resolution,out VideoStyle style,out bool branded,bool movie=false){
+        bool available=movie?Have&&!dirty&&result!=null&&result.Mix!=null:CanUseVideoRecording();
+        int choice=available?RecordedMode:movie?3:recordParts.FinalMode;
         ComboBox picker=null,size=null;
+        CheckBox branding=null;
         bool ok=LiveLyricsPane.Dialog(Win,"Create video","Next",body=>{
             picker=VideoStylePicker(body);
             body.Children.Add(new TextBlock{Text="Soundtrack",FontWeight=FontWeights.SemiBold});
@@ -312,10 +399,11 @@ namespace VoiceRoom {
                 "Music with vocals removed.",
                 available?"Use your current mix, including its length and trim.":"Record a take for this song to use your mix."
             };
-            foreach(int option in new[]{1,RecordedMode,3,2,0}){
+            if(movie)descriptions[3]="Use the soundtrack from this karaoke project.";
+            foreach(int option in movie?new[]{RecordedMode,3}:new[]{1,RecordedMode,3,2,0}){
                 int id=option;
                 bool enabled=id!=RecordedMode||available;
-                var name=AudioLabel(id);
+                var name=movie&&id==3?"Karaoke audio":AudioLabel(id);
                 var caption=new StackPanel{Margin=new Thickness(9,0,0,0)};
                 caption.Children.Add(new TextBlock{Text=name,FontWeight=FontWeights.SemiBold,
                     Foreground=StudioColors.Get("Text"),FontSize=15});
@@ -329,55 +417,97 @@ namespace VoiceRoom {
                 body.Children.Add(radio);
             }
             size=VideoResolutionPicker(body);
-        },()=>choice==RecordedMode&&!CanUseVideoRecording()?"This recording is no longer available. Choose another track.":null);
+            branding=VideoBrandingPicker(body);
+        },()=>choice==RecordedMode&&!(movie?available:CanUseVideoRecording())?"This recording is no longer available. Choose another track.":null);
         style=(VideoStyle)Math.Max(0,picker.SelectedIndex);
         resolution=(VideoResolution)size.SelectedItem;
+        branded=branding.IsChecked==true;
         return ok?choice:-1;
     }
-    void CreateVideo(){
-        if(!OnRecord||Locked||ToolsOpen||recordParts==null||recordDisplay==null)return;
+    internal sealed class ExportProgress:Window {
+        readonly TextBlock status,percent;
+        readonly ProgressBar bar;
+        internal readonly Button CancelButton;
+        internal ExportProgress(Window owner,string details){
+            Owner=owner;Title="Create video";Width=440;ShowInTaskbar=false;
+            WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
+            SizeToContent=SizeToContent.Height;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+            FontFamily=owner.FontFamily;FontSize=owner.FontSize;UseLayoutRounding=true;
+            Resources.MergedDictionaries.Add(owner.Resources);
+            Background=StudioColors.Get("Panel");Foreground=StudioColors.Get("Text");
+            var body=new StackPanel();
+            Content=new Border{BorderBrush=StudioColors.Get("Edge"),BorderThickness=new Thickness(1),
+                Background=Background,Padding=new Thickness(24,21,24,19),Child=body};
+            var heading=new DockPanel{Background=Brushes.Transparent};
+            heading.MouseLeftButtonDown+=(s,e)=>{if(e.LeftButton==System.Windows.Input.MouseButtonState.Pressed)DragMove();};
+            percent=new TextBlock{FontSize=18,FontWeight=FontWeights.SemiBold,Foreground=StudioColors.Get("AccentText")};
+            DockPanel.SetDock(percent,Dock.Right);heading.Children.Add(percent);
+            status=new TextBlock{Text="Preparing audio…",FontSize=19,FontWeight=FontWeights.SemiBold,Foreground=Foreground};
+            heading.Children.Add(status);body.Children.Add(heading);
+            LiveLyricsPane.Caption(body,details);
+            bar=new ProgressBar{Height=8,Maximum=1,Margin=new Thickness(0,12,0,20),
+                Template=(ControlTemplate)owner.FindResource("VideoExportBar")};
+            System.Windows.Automation.AutomationProperties.SetName(bar,"Video export progress");
+            body.Children.Add(bar);
+            CancelButton=new Button{Content="Cancel",HorizontalAlignment=HorizontalAlignment.Right,MinWidth=90};
+            body.Children.Add(CancelButton);
+            PreviewKeyDown+=(s,e)=>{if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;Close();}};
+        }
+        internal void Cancelling(){
+            CancelButton.IsEnabled=false;status.Text="Cancelling…";percent.Text="";
+        }
+        internal string Encoder="";
+        internal void Report(double value){
+            if(!CancelButton.IsEnabled)return;
+            bar.Value=value;percent.Text=(int)(bar.Value*100)+"%";
+            status.Text=value>=1?"Finishing video…":"Creating video"+(Encoder==""?"":" · "+Encoder);
+        }
+    }
+    void CreateVideo(bool movie=false){
+        if(!OnRecord||Locked||ToolsOpen)return;
+        if(movie?(songProject==null||back==null):(recordParts==null||recordDisplay==null))return;
         StopPlaying();Refresh();
         var request=recordParts;
-        var project=request.Song;
-        int zoom=recordDisplay.DisplayPercent;
-        VideoResolution resolution;VideoStyle style;
-        int mode=ChooseVideoAudio(out resolution,out style);
-        if(mode<0||request!=recordParts)return;
+        var project=movie?songProject:request.Song;
+        int zoom=movie?Preferences.Data.RecordLyricPercent:recordDisplay.DisplayPercent;
+        if(movie){
+            // Singlight karaoke MP4s include three seconds of preroll before song time zero.
+            var score=Arrangement.Create(project);
+            foreach(var word in score.Words){word.Start+=3;word.End+=3;}
+            request=new PartRequest{Song=project,Score=score,Audio=new PartAudio{Music=back},FinalMode=3};
+        }
+        VideoResolution resolution;VideoStyle style;bool branded;
+        int mode=ChooseVideoAudio(out resolution,out style,out branded,movie);
+        if(mode<0||project!=songProject||(!movie&&request!=recordParts))return;
+        string soundtrack=movie&&mode==3?"Karaoke audio":AudioLabel(mode);
         string visual=VideoStyles[(int)style];
         string quality=resolution.Name;
         string name=project.Title+(string.IsNullOrWhiteSpace(project.Artist)?"":" - "+project.Artist);
         foreach(char c in Path.GetInvalidFileNameChars())name=name.Replace(c,'_');
-        var picker=new SaveFileDialog{Title=visual+" · "+AudioLabel(mode)+" · "+quality,
+        var picker=new SaveFileDialog{Title=visual+" · "+soundtrack+" · "+quality,
             Filter="MP4 video (*.mp4)|*.mp4",DefaultExt=".mp4",OverwritePrompt=true,
-            FileName=name+" ("+visual+" - "+AudioLabel(mode)+").mp4",InitialDirectory=project.Folder};
+            FileName=name+" ("+visual+" - "+soundtrack+").mp4",InitialDirectory=project.Folder};
         if(picker.ShowDialog(Win)!=true)return;
         string path=picker.FileName;
         if(!String.Equals(Path.GetExtension(path),".mp4",StringComparison.OrdinalIgnoreCase)){
             Say("Choose an MP4 filename.");return;
         }
         bool replace=File.Exists(path);
-        var dialog=new Window{Owner=Win,Icon=Win.Icon,Title="Create video",Width=440,
-            SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            Background=StudioColors.Get("Panel"),Foreground=StudioColors.Get("Text"),FontFamily=Win.FontFamily};
-        dialog.Resources.MergedDictionaries.Add(Win.Resources);
-        var body=new StackPanel{Margin=new Thickness(24)};dialog.Content=body;
-        var label=new TextBlock{Text="Preparing audio…",FontSize=18,FontWeight=FontWeights.SemiBold};
-        body.Children.Add(label);
-        LiveLyricsPane.Caption(body,visual+" · "+AudioLabel(mode)+" · "+quality+" · 30 fps");
-        var bar=new ProgressBar{Height=6,Maximum=1,Margin=new Thickness(0,14,0,20),Foreground=StudioColors.Get("Accent")};
-        body.Children.Add(bar);
-        var cancel=new Button{Content="Cancel",HorizontalAlignment=HorizontalAlignment.Right,MinWidth=90};
-        body.Children.Add(cancel);
+        if(Preferences.Data.HideVideoBranding==branded){
+            Preferences.Data.HideVideoBranding=!branded;
+            Preferences.Save();
+        }
+        var dialog=new ExportProgress(Win,visual+" · "+soundtrack+" · "+quality+" · 30 fps");
         using(var stop=new CancellationTokenSource()){
             bool done=false;
-            cancel.Click+=delegate{cancel.IsEnabled=false;label.Text="Cancelling…";stop.Cancel();};
-            dialog.Closing+=(s,e)=>{if(!done){e.Cancel=true;stop.Cancel();}};
+            dialog.CancelButton.Click+=delegate{dialog.Close();};
+            dialog.Closing+=(s,e)=>{if(!done){e.Cancel=true;dialog.Cancelling();stop.Cancel();}};
             dialog.ContentRendered+=async delegate{
                 try{
-                    var take=mode==RecordedMode?await VideoRecording():null;
+                    var take=mode==RecordedMode?(movie?result:await VideoRecording()):null;
                     stop.Token.ThrowIfCancellationRequested();
                     await LiveLyricsPane.ExportLive(project,request.Score.Copy(),request.Audio,mode,zoom,path,replace,stop.Token,
-                        progress=>{bar.Value=progress;label.Text="Creating video   "+(int)(progress*100)+"%";},take,mode==RecordedMode?request.FinalMode:mode,resolution,style);
+                        dialog.Report,take,mode==RecordedMode?request.FinalMode:mode,resolution,style,branded,x=>dialog.Encoder=x);
                     Say("Video saved to "+path);
                 }catch(OperationCanceledException){Say("Video cancelled.");}
                 catch(Exception ex){Say("Video could not be saved.");MessageBox.Show(dialog,ex.Message,"Create video");}
@@ -389,10 +519,50 @@ namespace VoiceRoom {
 
  }
  internal sealed partial class LiveLyricsPane {
+    // A listed codec can still have no device, no free session or no UHD
+    // support. Ask the bundled FFmpeg to encode at the actual output size.
+    internal static string[] HardwareChoices(int height){
+        string rate=height>=2160?"45M":height>=1080?"16M":"8M";
+        string buffer=height>=2160?"90M":height>=1080?"32M":"16M";
+        return new[]{
+            "h264_nvenc -preset p5 -tune hq -rc vbr -cq 17 -b:v 0 -maxrate "+rate+" -bufsize "+buffer,
+            "h264_qsv -preset medium -global_quality 17",
+            "h264_amf -quality quality -rc cqp -qp_i 17 -qp_p 18"
+        };
+    }
+    internal static string ProbeVideo(int width,int height,CancellationToken token){
+        foreach(var codec in HardwareChoices(height)){
+            token.ThrowIfCancellationRequested();
+            var args="-hide_banner -nostdin -v error -f lavfi -i color=black:s="+width+"x"+height+
+                ":r=30,format=bgra -frames:v 2 -c:v "+codec+" -pix_fmt yuv420p -f null -";
+            var info=new System.Diagnostics.ProcessStartInfo(Audio.Ffmpeg,args){
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};
+            try{
+                using(var p=System.Diagnostics.Process.Start(info)){
+                    p.BeginErrorReadLine();
+                    try{
+                        for(int ticks=0;ticks<45;ticks++){
+                            if(p.WaitForExit(100)){if(p.ExitCode==0)return codec;break;}
+                            token.ThrowIfCancellationRequested();
+                        }
+                    }finally{
+                        if(!p.HasExited)try{p.Kill();}catch(InvalidOperationException){}
+                        p.WaitForExit();
+                    }
+                }
+            }catch(System.ComponentModel.Win32Exception){break;}
+        }
+        return null;
+    }
+    internal static string CodecName(string codec){
+        if(codec==null)return "CPU";
+        return codec.StartsWith("h264_nvenc")?"NVIDIA GPU":codec.StartsWith("h264_qsv")?"Intel GPU":"AMD GPU";
+    }
     // Render a separate stage on the WPF dispatcher. Frame time comes from the
     // audio sample index, so a slow encoder cannot drop frames or shift lyrics.
     internal static async Task ExportLive(Project song,Arrangement score,PartAudio source,int mode,int zoom,
-        string path,bool replace,CancellationToken token,Action<double> progress,Result take=null,int? visualMode=null,Studio.VideoResolution resolution=null,VideoStyle style=VideoStyle.Karaoke){
+        string path,bool replace,CancellationToken token,Action<double> progress,Result take=null,int? visualMode=null,Studio.VideoResolution resolution=null,VideoStyle style=VideoStyle.Karaoke,bool branded=false,Action<string> encoderChanged=null,
+        Func<int,int,CancellationToken,string> probe=null){
         const int RecordedMode=Studio.RecordedMode;
         const int fps=30,step=Audio.Rate/fps;
         resolution=resolution??Studio.VideoResolution.FullHD;
@@ -406,6 +576,8 @@ namespace VoiceRoom {
         if(mode==RecordedMode&&(recorded==null||recorded.Length<2||recorded.Length%2!=0||take.MixFrom<0))
             throw new InvalidOperationException("No recorded mix is ready for this song. Record a take and try again.");
         int origin=recorded==null?0:take.MixFrom;
+        // An existing movie already has a complete stereo bed, with no isolated vocal stems.
+        if(mode==3&&source.Lead==null)recorded=source.Music;
         int frames=recorded==null?source.Frames:recorded.Length/2;
         string raw=Path.GetTempFileName();
         string video=Path.Combine(Path.GetDirectoryName(path),Guid.NewGuid().ToString("N")+".mp4");
@@ -424,55 +596,126 @@ namespace VoiceRoom {
                 }
             },token);
             token.ThrowIfCancellationRequested();
-            var screen=new LyricStage{LiveControls=true,CornerRadius=new CornerRadius(0)};
-            screen.PrepareExport(style);screen.Artwork(song,640*density);screen.SetScale(zoom);screen.Reset(score,visualMode??(recorded==null?mode:0));
-            var rect=new Rect(0,0,width/density,height/density);
-            screen.Measure(rect.Size);screen.Arrange(rect);screen.UpdateLayout();
-            var frame=new System.Windows.Media.Imaging.RenderTargetBitmap(width,height,96*density,96*density,PixelFormats.Pbgra32);
-            var pixels=new byte[width*height*4];
-            var samples=new byte[step*4];
-            var spectrum=new OutputWindow(2,origin*2);
-            string args="-nostdin -hide_banner -loglevel error -f rawvideo -pix_fmt bgra -s "+width+"x"+height+" -framerate 30 -i pipe:0 "+
-                "-f s16le -ar 48000 -ac 2 -i "+Singlight.Studio.Q(raw)+
-                " -c:v libx264 -preset veryfast -crf 17"+(density==2?" -threads:v "+Math.Min(8,Environment.ProcessorCount):"")+
-                " -pix_fmt yuv420p -c:a aac -b:a 256k -movflags +faststart -n "+Singlight.Studio.Q(video);
-            var start=new System.Diagnostics.ProcessStartInfo(Audio.Ffmpeg,args){
-                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true};
-            using(var pcm=File.OpenRead(raw))
-            using(var enc=System.Diagnostics.Process.Start(start)){
-                var errors=enc.StandardError.ReadToEndAsync();
-                using(token.Register(()=>{try{if(!enc.HasExited)enc.Kill();}catch(InvalidOperationException){}})){
-                    try{
-                        var output=enc.StandardInput.BaseStream;
-                        for(int pos=0;pos<frames;pos+=step){
-                            token.ThrowIfCancellationRequested();
-                            int count=pcm.Read(samples,0,samples.Length);
-                            spectrum.Write(samples,count);
-                            screen.Paint((origin+pos)/(double)Audio.Rate,null,spectrum);
-                            screen.UpdateLayout();
-                            frame.Clear();frame.Render(screen);frame.CopyPixels(pixels,width*4,0);
-                            await output.WriteAsync(pixels,0,pixels.Length,token);
-                            if(pos%(step*6)==0){
-                                progress(pos/(double)frames);
-                                await Dispatcher.Yield(DispatcherPriority.Background);
+            string hardware=await Task.Run(()=>(probe??ProbeVideo)(width,height,token),token);
+            var cpu="libx264 -preset veryfast -crf 17"+(density==2?" -threads:v "+Math.Min(8,Environment.ProcessorCount):"");
+            double highest=0;
+            Action<double> report=value=>progress(highest=Math.Max(highest,value));
+            for(;;){
+              token.ThrowIfCancellationRequested();
+              if(encoderChanged!=null)encoderChanged(CodecName(hardware));
+              report(0);
+              bool encoderFailed=false;
+              try{
+                var screen=new LyricStage{LiveControls=true,CornerRadius=new CornerRadius(0)};
+                screen.PrepareExport(style,density);screen.Artwork(song,640*density);screen.SetScale(zoom);screen.Reset(score,visualMode??(recorded==null?mode:0));
+                var rect=new Rect(0,0,width/density,height/density);
+                FrameworkElement composition=screen;
+                if(branded){
+                    var layers=new Grid();
+                    layers.Children.Add(screen);layers.Children.Add(VideoBrand.Badge());
+                    composition=layers;
+                }
+                composition.Measure(rect.Size);composition.Arrange(rect);composition.UpdateLayout();
+                var frame=new System.Windows.Media.Imaging.RenderTargetBitmap(width,height,96*density,96*density,PixelFormats.Pbgra32);
+                var pixels=new byte[width*height*4];
+                var samples=new byte[step*4];
+                var spectrum=new OutputWindow(2,origin*2);
+                string args="-nostdin -hide_banner -loglevel error -f rawvideo -pix_fmt bgra -s "+width+"x"+height+" -framerate 30 -i pipe:0 "+
+                    "-f s16le -ar 48000 -ac 2 -i "+Singlight.Studio.Q(raw)+
+                    (branded?" -vf tpad=stop_mode=clone:stop="+(fps*VideoBrand.HoldSeconds-1)+
+                        " -af apad=pad_len="+(Audio.Rate*VideoBrand.HoldSeconds+step*VideoBrand.FadeFrames):"")+
+                    " -c:v "+(hardware??cpu)+
+                    " -pix_fmt yuv420p -c:a aac -b:a 256k -movflags +faststart -n "+Singlight.Studio.Q(video);
+                var start=new System.Diagnostics.ProcessStartInfo(Audio.Ffmpeg,args){
+                    UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true};
+                using(var pcm=File.OpenRead(raw))
+                using(var enc=System.Diagnostics.Process.Start(start)){
+                    var errors=enc.StandardError.ReadToEndAsync();
+                    using(token.Register(()=>{try{if(!enc.HasExited)enc.Kill();}catch(InvalidOperationException){}})){
+                        try{
+                            var output=enc.StandardInput.BaseStream;
+                            double totalFrames=Math.Ceiling(frames/(double)step)+(branded?VideoBrand.FadeFrames+1:0);
+                            for(int pos=0;pos<frames;pos+=step){
+                                token.ThrowIfCancellationRequested();
+                                int count=pcm.Read(samples,0,samples.Length);
+                                spectrum.Write(samples,count);
+                                screen.Paint((origin+pos)/(double)Audio.Rate,null,spectrum);
+                                screen.UpdateLayout();
+                                frame.Clear();frame.Render(composition);frame.CopyPixels(pixels,width*4,0);
+                                await output.WriteAsync(pixels,0,pixels.Length,token);
+                                if(pos%(step*6)==0){
+                                    report((pos/step)/totalFrames);
+                                    await Dispatcher.Yield(DispatcherPriority.Background);
+                                }
                             }
+                            // Only the silent tail dissolves. Retain the last song frame
+                            // and let FFmpeg repeat the final crisp QR frame for the hold.
+                            if(branded){
+                                token.ThrowIfCancellationRequested();
+                                var last=System.Windows.Media.Imaging.BitmapSource.Create(width,height,96*density,96*density,PixelFormats.Pbgra32,null,pixels,width*4);
+                                var card=VideoBrand.Card(width,height,density);
+                                var art=card.Drawing;
+                                var blend=new DrawingVisual();
+                                var midnight=new SolidColorBrush(Color.FromRgb(29,17,37));
+                                for(int i=1;i<=VideoBrand.FadeFrames;i++){
+                                    token.ThrowIfCancellationRequested();
+                                    using(var dc=blend.RenderOpen()){
+                                        // Dip through the card's background color so the two
+                                        // sets of text never compete with one another.
+                                        dc.DrawRectangle(midnight,null,rect);
+                                        if(i<=VideoBrand.FadeFrames/2){
+                                            dc.PushOpacity(1-VideoBrand.Fade(i*2));dc.DrawImage(last,rect);dc.Pop();
+                                        }else{
+                                            dc.PushOpacity(VideoBrand.Fade(i*2-VideoBrand.FadeFrames));dc.DrawDrawing(art);dc.Pop();
+                                        }
+                                    }
+                                    frame.Clear();frame.Render(blend);frame.CopyPixels(pixels,width*4,0);
+                                    await output.WriteAsync(pixels,0,pixels.Length,token);
+                                    report((totalFrames-VideoBrand.FadeFrames-1+i)/totalFrames);
+                                    await Dispatcher.Yield(DispatcherPriority.Background);
+                                }
+                                token.ThrowIfCancellationRequested();
+                                frame.Clear();frame.Render(card);
+                                frame.CopyPixels(pixels,width*4,0);
+                                await output.WriteAsync(pixels,0,pixels.Length,token);
+                            }
+                            enc.StandardInput.Close();
+                            await Task.Run(()=>enc.WaitForExit());
+                            token.ThrowIfCancellationRequested();
+                            string error=await errors;
+                            if(enc.ExitCode!=0||!File.Exists(video)||new FileInfo(video).Length==0){
+                                encoderFailed=true;
+                                throw new IOException(String.IsNullOrWhiteSpace(error)?"Video encoding failed.":error);
+                            }
+                        }catch(IOException){
+                            // Broken pipe if the graphics driver drops the session.
+                            encoderFailed=encoderFailed||enc.WaitForExit(500);
+                            throw;
+                        }finally{
+                            // Cancellation can already have requested Kill. Wait for the
+                            // file handles to be closed even if HasExited just changed.
+                            if(!enc.HasExited)try{enc.Kill();}catch(InvalidOperationException){}
+                            enc.WaitForExit();
                         }
-                        enc.StandardInput.Close();
-                        await Task.Run(()=>enc.WaitForExit());
-                        token.ThrowIfCancellationRequested();
-                        string error=await errors;
-                        if(enc.ExitCode!=0||new FileInfo(video).Length==0)
-                            throw new IOException(String.IsNullOrWhiteSpace(error)?"Video encoding failed.":error);
-                    }finally{
-                        if(!enc.HasExited){enc.Kill();enc.WaitForExit();}
                     }
                 }
+                break;
+              }catch(IOException){
+                token.ThrowIfCancellationRequested();
+                if(!encoderFailed||hardware==null)throw;
+                // Keep the original PCM, restart the visual clock from frame
+                // zero, and never touch the destination until encoding succeeds.
+                File.Delete(video);
+                hardware=null;
+              }
             }
             token.ThrowIfCancellationRequested();
             if(replace)File.Replace(video,path,null);else File.Move(video,path);
+            progress(1);
         }catch(Exception){token.ThrowIfCancellationRequested();throw;}
         finally{
-            try{File.Delete(raw);}finally{File.Delete(video);}
+            try{Singlight.SafeFiles.Retry("Removing temporary audio",raw,()=>{File.Delete(raw);return true;});}
+            finally{Singlight.SafeFiles.Retry("Removing temporary video",video,()=>{File.Delete(video);return true;});}
         }
     }
     void AddSong(string path,bool explicitOpen=false){
@@ -511,6 +754,7 @@ namespace VoiceRoom {
         UI<StackPanel>("Rows").Children.Clear();UI<ContentControl>("Display").Content=null;
         try{
             creditMessage=false;var p=Project.Open(files[id]);project=p;
+            if(!Preferences.Data.HasImportedHebrewSong&&Studio.HasHebrewVocals(p))Studio.NoteHebrewSong(Win);
             book=PartBook.Read(project,files[id]);
             stage.Artwork(p);
             UI<ContentControl>("Display").Content=stage;

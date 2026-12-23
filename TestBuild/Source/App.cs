@@ -17,7 +17,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("3.1.108.0")]
+[assembly:AssemblyVersion("3.1.120.0")]
 namespace VoiceRoom {
  internal partial class Studio {
     public Window Win;
@@ -115,14 +115,23 @@ namespace VoiceRoom {
         pages=Get<TabControl>("Pages");
         maker=new KaraokePane(Win,SendToRecorder);
         maker.LiveOpen=file=>OpenParts(file);
+        maker.RevealCreated=file=>SongReveal.Play(Win,Get<Grid>("StudioSurface"),()=>{
+            if(!Win.IsLoaded||pages.SelectedIndex!=0)return null;
+            maker.LiveOpen(file);
+            return OnLive&&livePane!=null&&SongKey.SameFile(file,livePane.CurrentFile)?livePane.Ready:null;
+        });
+        InitProjects();
         InitTrackPreview();
         maker.CompletedSound=delegate{
             if(!Locked&&play==null&&trackPreview==null&&(stage==null||!stage.Previewing)&&(livePane==null||!livePane.IsPlaying))FinishTone.Play();
         };
         pages.SelectionChanged+=(o,e)=>{if(e.Source==pages)SwitchPage();};
         Win.PreviewKeyDown+=(o,e)=>{
+            // While the editor is covered, a skip key must not also start
+            // playback, open a second song or switch tabs behind the veil.
+            if(maker.Revealing&&e.Key!=Key.System){e.Handled=true;return;}
             if(Keyboard.Modifiers!=ModifierKeys.Control||e.IsRepeat)return;
-            int index=e.Key==Key.Tab?(pages.SelectedIndex+1)%3:e.Key==Key.D1?0:e.Key==Key.D2?1:e.Key==Key.D3?2:-1;
+            int index=e.Key==Key.Tab?(pages.SelectedIndex+1)%pages.Items.Count:e.Key==Key.D1?0:e.Key==Key.D2?1:e.Key==Key.D3?2:e.Key==Key.D4?3:-1;
             if(index<0||Locked||ToolsOpen)return;
             pages.SelectedIndex=index;e.Handled=true;
         };
@@ -131,12 +140,7 @@ namespace VoiceRoom {
         mute.IsChecked=Preferences.Data.MuteBetweenLyrics;
         mute.Click+=delegate{Preferences.Data.MuteBetweenLyrics=mute.IsChecked==true;Change();};
         Get<CheckBox>("Filters").Click+=delegate{Change();};
-        Slide("Monitor").ValueChanged+=delegate{
-            Label("MonitorText").Text=Slide("Monitor").Value+"%";
-            if(play!=null)play.Volume=ListeningVolume();
-            if(trackPreview!=null)trackPreview.Volume=(float)(Slide("Monitor").Value/100);
-        };
-        RememberVolume(Slide("Monitor"),Preferences.Data.RecordVolume,v=>Preferences.Data.RecordVolume=v);
+        InitListeningVolumes();
         Btn("Record").Click+=delegate{Toggle();};
         Btn("Play").Click+=delegate{Listen();};
         Btn("Rewind").Click+=delegate{Seek(0);};
@@ -235,6 +239,7 @@ namespace VoiceRoom {
     void Refresh(){
         bool idle=!Locked;
         UpdateInsights();RefreshTools(idle);if(ready){ShowCoach();RefreshSessions(idle);}
+        Get<TabItem>("ProjectsTab").IsEnabled=idle&&!takingInEditor&&!remixingLive;
         Get<TabItem>("LiveTab").IsEnabled=idle||takingInEditor||remixingLive;
         Get<TabItem>("RecordTab").IsEnabled=!takingInEditor&&!remixingLive;
         RefreshTrackPreview(idle);RefreshComp(idle);
@@ -397,7 +402,6 @@ namespace VoiceRoom {
             if(rec.Auto!=null)Label("InputInfo").Text=rec.Auto.Message;
             if(rec.Clipped&&!clipped){clipped=true;Say("The microphone peaked. Lower the input level or move back a little.");}
             if(takingInEditor){
-                if(play!=null)play.Volume=livePane.TakeVolume;
                 livePane.FollowTake(play!=null?play.Seconds:rec.Seconds,peak,play);
             }
             bool punchEnd=false;
@@ -550,6 +554,8 @@ namespace VoiceRoom {
         int was=lastPage;lastPage=pages.SelectedIndex;
         if(recordFull&&!OnRecord)SetRecordFull(false);
         if(was==2&&livePane!=null)livePane.Leave();
+        if(was==3)LeaveProjects();
+        Get<Grid>("ProjectsPane").Visibility=OnProjects?Visibility.Visible:Visibility.Collapsed;
         CrashReports.Mark(OnLive?Activity.LiveLyrics:OnRecord?Activity.RecordTab:Activity.CreateKaraoke);
         if(!OnRecord){CloseTools();StopPlaying();if(stage!=null)stage.ReturnToStudio();}
         if(pages.SelectedIndex!=0)maker.Stop();
@@ -562,7 +568,8 @@ namespace VoiceRoom {
         else if(OnRecord){
             if(stage!=null)stage.Show();
             if(was==2)BringPartsToRecord();
-        }else maker.Activate();
+        }else if(OnProjects)RefreshProjects();
+        else maker.Activate();
     }
     internal void Make(string input){
         if(Locked)return;
@@ -574,7 +581,7 @@ namespace VoiceRoom {
         NoteProject(chosen);
         // A render can finish while the singer is using the other tab.
         // Do not replace an unsaved mix, interrupt playback or start the mic.
-        if(automatic&&(OnLive||Locked||NeedsSave||ToolsOpen||play!=null||trackPreview!=null||(stage!=null&&stage.Previewing)||!Win.IsEnabled)){
+        if(automatic&&(OnLive||OnProjects||Locked||NeedsSave||ToolsOpen||play!=null||trackPreview!=null||(stage!=null&&stage.Previewing)||!Win.IsEnabled)){
             maker.RecordLater();
             return;
         }
@@ -702,7 +709,7 @@ namespace VoiceRoom {
                     Working("Preparing track");Say("Preparing headphone playback…");
                     double from=recordingStart/(double)Audio.Rate;
                     if(stage!=null)await stage.Cue(from);
-                    play=Device.Playback(back,2,from,editorStart?livePane.TakeVolume:(float)(Slide("Monitor").Value/100),visualize:recordParts!=null);
+                    play=Device.Playback(back,2,from,MonitorGain,visualize:recordParts!=null);
                 }
                 if(play!=null)recordingStart=(int)(play.Samples/2);
                 recordingDelay=0;
@@ -1048,15 +1055,15 @@ namespace VoiceRoom {
         await LoadTrack(path);
         if(stage==null||!stage.Visible||stage.Index!=0)throw new Exception("No video");
         double music=Slide("Music").Value;
-        Slide("Monitor").Value=68;
+        Slide("Monitor").Value=29;Slide("PreviewVolume").Value=68;
         if(stage.TestLevel!=68)throw new Exception("Video volume not linked");
         stage.PlayFrom(0.6);
         if(!stage.Previewing||stage.PlayTime<.55)throw new Exception("Video click to play");
         if(stage.TestOutput!=.68f)throw new Exception("Initial preview volume");
         stage.TestLevel=37;
-        if(stage.TestOutput!=.37f||Slide("Monitor").Value!=37)throw new Exception("Preview volume");
+        if(stage.TestOutput!=.37f||Slide("PreviewVolume").Value!=37||Slide("Monitor").Value!=29)throw new Exception("Preview volume");
         stage.TestMute();
-        if(stage.TestOutput!=0||Slide("Monitor").Value!=0)throw new Exception("Mute");
+        if(stage.TestOutput!=0||Slide("PreviewVolume").Value!=0||Slide("Monitor").Value!=29)throw new Exception("Mute");
         stage.TestMute();
         if(stage.TestOutput!=.37f)throw new Exception("Unmute");
         await Task.Delay(1350);
@@ -1076,11 +1083,11 @@ namespace VoiceRoom {
         Toggle();
         for(int k=0;k<100&&busy;k++)await Task.Delay(80);
         if(!Recording||play==null)throw new Exception("Recording did not start");
-        if(play.Volume!=.37f)throw new Exception("Initial backing volume");
+        if(play.Volume!=.29f)throw new Exception("Initial backing volume");
         stage.TestFull(true);stage.TestLevel=53;
-        if(play.Volume!=.53f||Slide("Monitor").Value!=53)throw new Exception("Recording volume");
+        if(play.Volume!=.53f||Slide("Monitor").Value!=53||Slide("PreviewVolume").Value!=37)throw new Exception("Recording volume");
         stage.TestMute();
-        if(play.Volume!=0||Slide("Music").Value!=music||!Recording)throw new Exception("Recording mute");
+        if(play.Volume!=0||Slide("Music").Value!=music||Slide("PreviewVolume").Value!=37||!Recording)throw new Exception("Recording mute");
         stage.TestMute();stage.TestFull(false);
         if(play.Volume!=.53f||Slide("Music").Value!=music)throw new Exception("Recording restore");
         Console.WriteLine("Video volume, mute, unmute and full screen during recording passed");
@@ -1137,7 +1144,7 @@ namespace VoiceRoom {
         if(Math.Abs(VideoPosition(position)-3.0)>.001)throw new Exception("A/B offset");
         Get<CheckBox>("MatchLevel").IsChecked=true;
         Listen();await Task.Delay(100);CompareVersion(0);
-        if(play==null||Math.Abs(play.Volume-Slide("Monitor").Value/100*result.MatchDry)>.001||Math.Abs(position-3.1)>.50)
+        if(play==null||Math.Abs(play.Volume-PreviewGain*result.MatchDry)>.001||Math.Abs(position-3.1)>.50)
             throw new Exception("Matched preview or resume");
         Listen();Get<CheckBox>("MatchLevel").IsChecked=false;
         Choose(1);

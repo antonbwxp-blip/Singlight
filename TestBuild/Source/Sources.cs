@@ -326,7 +326,7 @@ namespace Singlight {
     static string Neighbours(Word[] w,int i){
         return w[i-2].Key+" "+w[i-1].Key+" | "+w[i+1].Key+" "+w[i+2].Key;
     }
-    static bool NearbyWord(string a,string b){
+    internal static bool NearbyWord(string a,string b){
         if(a.Length<3||b.Length<3||a.Length>35||b.Length>35||Math.Abs(a.Length-b.Length)>2)return false;
         int[] cost=Enumerable.Range(0,b.Length+1).ToArray();
         for(int i=1;i<=a.Length;i++){
@@ -338,6 +338,70 @@ namespace Singlight {
             }
         }
         return cost[b.Length]<=(Math.Min(a.Length,b.Length)>=6?2:1);
+    }
+    // The phrase decoder can fuse a short run of words into a single cue.
+    // Require two matching neighbours on each side and another occurrence
+    // of the longer reading. Only subdivide the original word's time slot.
+    internal static int SplitJoinedWords(Project song,string continuous,CancellationToken cancel){
+        if(song.LyricSource!="Automatic transcription"||String.IsNullOrWhiteSpace(continuous)||continuous.Length>100000)return 0;
+        var lines=song.Lines.Select(l=>Words(l.Text,l.A).ToArray()).ToArray();
+        var heard=lines.SelectMany(row=>row).ToList();
+        var full=Words(continuous,0).ToArray();
+        if(heard.Count<12||full.Length<12||heard.Count>6000||full.Length>6000||(long)heard.Count*full.Length>8000000)return 0;
+        cancel.ThrowIfCancellationRequested();
+        var map=AnchorMap(heard,full);
+        var split=new Dictionary<int,Word[]>();
+        for(int left=1;left+4<map.Length;left++){
+            int at=map[left];
+            if(at<1||map[left-1]!=at-1||map[left+1]>=0||map[left+2]>=0)continue;
+            int right=left+3;
+            if(map[right]<0)right++;
+            if(right+1>=map.Length||map[right]!=at+2||map[right+1]!=at+3)continue;
+            var phrase=full.Skip(left+1).Take(right-left-1).ToArray();
+            if(phrase.Any(w=>!Regex.IsMatch(w.Raw,@"^[\p{L}\p{M}'’\-]{1,24}$")))continue;
+            int size=phrase.Sum(w=>w.Key.Length);
+            if(size>heard[at+1].Key.Length*2||size*2<heard[at+1].Key.Length)continue;
+            // Count the whole phrase with its immediate left and right word,
+            // not a common two-word expression elsewhere in the recording.
+            int votes=0;
+            for(int j=0;j+phrase.Length+1<full.Length;j++){
+                if(full[j].Key!=full[left].Key||full[j+phrase.Length+1].Key!=full[right].Key)continue;
+                if(phrase.Where((w,k)=>w.Key!=full[j+k+1].Key).Any())continue;
+                votes++;j+=phrase.Length;
+            }
+            if(votes<2)continue;
+            int contrary=0;
+            for(int j=1;j+1<heard.Count;j++)
+                if(heard[j].Key==heard[at+1].Key&&heard[j-1].Key==full[left].Key&&heard[j+1].Key==full[right].Key)contrary++;
+            if(votes>contrary)split[at+1]=phrase;
+        }
+        int offset=0,count=0;
+        for(int row=0;row<lines.Length;row++){
+            cancel.ThrowIfCancellationRequested();
+            var l=song.Lines[row];var words=lines[row];
+            int index=offset;offset+=words.Length;
+            if(l.Check!="Review"||l.EstimatedMarks||l.Releases!=null||!Timing.Valid(l,words.Length)||
+               Regex.Split(l.Text.Trim(),@"\s+").Length!=words.Length)continue;
+            var text=new List<string>();var marks=new List<double>();
+            for(int j=0;j<words.Length;j++){
+                Word[] parts;
+                double from=l.Marks[j],to=j+1==words.Length?1:l.Marks[j+1];
+                double span=(to-from)*(l.B-l.A);
+                if(!split.TryGetValue(index+j,out parts)||span<.13*parts.Length||span>1.6){
+                    text.Add(words[j].Raw);marks.Add(from);continue;
+                }
+                double weight=parts.Sum(w=>Weight(w.Raw)),used=0;
+                foreach(var part in parts){
+                    marks.Add(from+(to-from)*used/weight);used+=Weight(part.Raw);text.Add(part.Raw);
+                }
+            }
+            if(text.Count==words.Length)continue;
+            string replacement=String.Join(" ",text);
+            if(replacement.Length>180||Filler(replacement))continue;
+            if(String.IsNullOrEmpty(l.Detected))l.Detected=l.Text;
+            l.Text=replacement;l.Marks=marks.ToArray();count+=text.Count-words.Length;
+        }
+        return count;
     }
     internal static int RefineDraft(Project p,CancellationToken ct,params string[] sheets){
         var lines=p.TimingPreview;

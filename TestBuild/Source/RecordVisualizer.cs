@@ -96,7 +96,10 @@ namespace VoiceRoom {
  // or independent microphone feed is needed, including while recording.
  internal sealed class MusicBackdrop : FrameworkElement {
     internal static readonly string[] Styles={"Off","Silk Waves","Starfield","Echo Rings","Northern Lights","Fireflies","Pulse Bars"};
-    const int Waves=1,Field=2,Rings=4,Northern=8,Flies=16,Bars=32;
+    const int Waves=1,Field=2,Rings=4,Northern=8,Flies=16,Bars=32,Landscape=64;
+    int sceneId,density;
+    double bass;
+    ConcertScene scene;
     const double RingStrength=.40;
     internal static int Parse(string names){
         int mask=0;
@@ -196,12 +199,17 @@ namespace VoiceRoom {
         return ramp[k];
     }
     bool previewVeil;
-    internal void Configure(string name,Color left,Color right,bool light,LinearGradientBrush sky,bool preview=false){
+    internal void Configure(string name,Color left,Color right,bool light,LinearGradientBrush sky,bool preview=false,int sceneIndex=0,int resolution=0){
         baseLeft=sky.GradientStops[0].Color;baseRight=sky.GradientStops[2].Color;
-        int next=Parse(name);
+        int next=Parse(name)|(sceneIndex>0?Landscape:0);
+        bool sceneChange=sceneId!=sceneIndex||density!=resolution;
+        if(sceneChange){
+            sceneId=sceneIndex;density=resolution;
+            scene=sceneIndex==0?null:new ConcertScene(sceneIndex);
+        }
         bool palette=a!=left||b!=right||paper!=light||(previewVeil&&!preview);
-        if(style==next&&!palette)return;
-        if(style!=next)Restart();
+        if(style==next&&!palette&&!sceneChange)return;
+        if(style!=next||sceneChange)Restart();
         if(palette)previewVeil=preview;
         style=next;a=left;b=right;paper=light;
         layers=0;
@@ -214,6 +222,7 @@ namespace VoiceRoom {
             return;
         }
         Color bright=paper?Colors.Black:Colors.White;
+        if(sceneId==1)PrepareRoad();
         for(int side=0;side<2;side++){
             Color c=side==0?a:b;
             if(palette){veils[side]=null;glints[side]=null;}
@@ -253,7 +262,8 @@ namespace VoiceRoom {
         // Integrate velocity rather than scaling absolute time by volume.
         // A drop accelerates the particles without teleporting them.
         travel+=dt*(.37+.94*drive+1.5*beat+.33*treble);
-        if(Has(Bars))Array.Copy(s.Level,levels,levels.Length);
+        bass=s.Bass;
+        if(Has(Bars)||scene!=null)Array.Copy(s.Level,levels,levels.Length);
         if(Has(Rings)&&s.Onset>.28&&seconds-lastRing>.31){
             ripples[head]=lastRing=seconds;head=(head+1)%ripples.Length;
         }
@@ -263,12 +273,79 @@ namespace VoiceRoom {
         double w=ActualWidth,h=ActualHeight;
         if(style==0||w<2||h<2||last<0)return;
         double y=radius>0?center:h*.30;
+        if(scene!=null){
+            scene.Draw(dc,w,h,y,radius,last,bass,drive,levels,density);
+            if(sceneId==1&&!scene.Hardware)NeonRoad(dc,w,h,y);
+        }
         if(Has(Northern))Lights(dc,w,h,y);
         if(Has(Rings))Echo(dc,w,h,y);
         if(Has(Waves))Silk(dc,w,h,y);
         if(Has(Field))Sky(dc,w,h,y);
         if(Has(Flies))Fireflies(dc,w,h);
         if(Has(Bars))Pulse(dc,w,h,y);
+    }
+    Pen[] horizon,roadBars,roadGlow;
+    readonly Pen[][] roadLane=new Pen[21][],skyRay=new Pen[2][];
+    LinearGradientBrush roadHaze;
+    static Color Alpha(Color color,byte value){color.A=value;return color;}
+    void PrepareRoad(){
+        var left=Tint(paper?Color.FromRgb(0,113,122):Color.FromRgb(41,243,230),a,.16);
+        var right=Tint(paper?Color.FromRgb(171,48,37):Color.FromRgb(252,87,72),b,.16);
+        var center=Tint(Tint(left,right,.5),paper?Colors.Black:Colors.White,.48);
+        var neon=new LinearGradientBrush(left,right,0);
+        neon.GradientStops.Add(new GradientStop(center,.5));
+        horizon=Stroke(neon,1.55);roadBars=Stroke(neon,1.05);roadGlow=Stroke(neon,4.25);
+        roadHaze=new LinearGradientBrush(Alpha(left,0),Alpha(right,0),90);
+        roadHaze.GradientStops.Add(new GradientStop(Alpha(center,54),.44));
+        roadHaze.GradientStops.Add(new GradientStop(Alpha(center,22),.57));
+        roadHaze.Freeze();
+        // Vanishing lines fade underneath the lyrics. Cache all gradients
+        // and pens here so that playback only moves the horizontal lines.
+        for(int i=0;i<roadLane.Length;i++){
+            double t=(i-10)/10.0;
+            Color side=Tint(center,t<0?left:right,Math.Min(1,Math.Abs(t)*3));
+            var ink=new LinearGradientBrush(Alpha(center,0),Alpha(side,0),90);
+            ink.GradientStops.Add(new GradientStop(Alpha(side,220),.17));
+            ink.GradientStops.Add(new GradientStop(Alpha(side,105),.45));
+            roadLane[i]=Stroke(ink,1.12);
+        }
+        for(int i=0;i<2;i++){
+            Color c=i==0?right:left;
+            skyRay[i]=Stroke(new LinearGradientBrush(c,Alpha(c,0),i==0?180:0),1.1);
+        }
+    }
+    void NeonRoad(DrawingContext dc,double w,double h,double y){
+        double line=Math.Min(h*.90,Math.Max(h*.24,y+(radius>0?radius*1.11:h*.13)));
+        double depth=Math.Min(h*.34,h-line);
+        double strength=blend*(paper?.74:1)*(.74+.14*drive+.12*beat);
+        double mid=w*.5,near=h*.033;
+        dc.DrawRectangle(roadHaze,null,new Rect(0,line-.044*h,w,.10*h));
+        for(int side=0;side<2;side++){
+            double direction=side==0?-1:1;
+            for(int j=-1;j<=1;j+=2){
+                double x=mid+direction*w*.14,top=y+j*.11*h;
+                dc.DrawLine(Fade(skyRay[side],strength*.56),new Point(x,top),
+                    new Point(x+direction*.30*w,top+j*.164*h));
+            }
+        }
+        for(int i=0;i<roadLane.Length;i++){
+            double slope=(i-10)*.64;
+            dc.DrawLine(Fade(roadLane[i],strength*.55),new Point(mid+slope*near,line),
+                new Point(mid+slope*(near+depth),line+depth));
+        }
+        // Equal distances in world space project as 1/z. The audio clock
+        // fixes the same grid position on seek, pause and offline export.
+        double phase=last*.66;phase-=Math.Floor(phase);
+        for(int i=1;i<=15;i++){
+            double d=.46*h/(i+.5-phase)-near;
+            if(d<=0||d>=depth)continue;
+            double fade=strength*Math.Min(1,d/(h*.027))*Math.Pow(1-d/depth,1.7);
+            Point p=new Point(0,line+d),q=new Point(w,line+d);
+            dc.DrawLine(Fade(roadGlow,fade*.12),p,q);
+            dc.DrawLine(Fade(roadBars,fade*.77),p,q);
+        }
+        dc.DrawLine(Fade(roadGlow,strength*.28),new Point(0,line),new Point(w,line));
+        dc.DrawLine(Fade(horizon,strength),new Point(0,line),new Point(w,line));
     }
     void Lights(DrawingContext dc,double w,double h,double y){
         double strength=.75*drive+.25*treble;
