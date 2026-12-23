@@ -131,9 +131,9 @@ Live lyrics shows playback on the left and Who sings? on the right. Playback but
 The Record tab has its own A− and A+ controls for live lyrics. Click the percentage to reset to 100%. Singlight remembers your settings.
 
 Best takes
-Record another performance in the same Live lyrics project and key. Singlight automatically compares the takes from this session. Singlight compares the timing, coverage, pitch and clipping of whole Me phrases. It uses a different take only when the score is clearly better. Listen in Mastered or Mix. Original still plays your latest raw take. In Record, choose Takes to undo the blend or restore an earlier take.
+Record another performance in the same Live lyrics project and key. With Best take enabled, Singlight compares timing, coverage, pitch and clipping across your takes for each phrase assigned to Me. It uses a different take only when the score is clearly better. Listen in Mastered or Mix. Original still plays your latest raw take. In Record, choose Takes to undo the blend or restore an earlier take.
 
-Only exports are permanent. Singlight forgets session takes when you close it without asking. For long sessions, older takes may use private temporary storage that Windows removes on close. Existing projects, imported files and exports are unchanged.
+Singlight saves takes in the project’s Takes folder. Reopen the song and select the same key to review them. Export a separate copy before deleting a take or project. If you record outside a project or see an auto-save warning, export before closing.
 
 Vocal filters
 Vocal repair combines the two older repair controls. Pitch and noise reduction remain independent. The microphone section offers automatic input adaptation and clip repair. Echo time and reverb decay become available when you turn up their effects.
@@ -148,7 +148,7 @@ Recent projects can open older projects from the remaining audio and timed lyric
 
 Turn on Settings > Skip long intros when recording to begin four seconds before the first lyric when the intro lasts at least ten seconds. This works in Record and Live lyrics. Your saved mix includes the full intro unless you trim the music. The original take starts when your microphone starts. Short intros, audio files without lyric timing and solo recordings start as usual.
 
-In Live lyrics, press Record beside Play or use Ctrl+R to record with your arrangement. The same controls are available in full screen. Stop or Ctrl+R keeps you in Live lyrics for playback. Open Record for effects, earlier takes and saving. You can choose a microphone in Record before starting. Export any takes you want to keep before closing Singlight.
+In Live lyrics, press Record beside Play or use Ctrl+R to record with your arrangement. The same controls are available in full screen. Stop or Ctrl+R keeps you in Live lyrics for playback. Open Record for effects, earlier takes and saving. Choose your microphone under Settings > Input device before starting. Use Save mix to export a file you can share.
 
 In Record, press Preview to listen before recording. Live songs offer My arrangement, Original mix, A cappella, Instrumental, Second singer only and Lead only. Choose the track you want before recording. Use Monitor to adjust headphone volume while recording. An imported audio file is separated locally when you first request an isolated part.
 
