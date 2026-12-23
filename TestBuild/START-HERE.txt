@@ -1,14 +1,32 @@
-Singlight Studio 3.1.66 TEST
+Singlight Studio 3.1.108 TEST
+
+Settings > Lyric font changes Record, Live lyrics, and new lyric and karaoke videos together. Type the first letters in the list to jump to a font. Recommended fonts appear first, followed by the remaining fonts in alphabetical order below the line. Choose Use song font to return to the typeface saved with each arrangement. The list comes from Windows, so installed choices can differ between computers.
+
+To change cover art after conversion, click the picture button beside the lyric size controls in Record or Live lyrics. Choose a picture, drag to adjust the crop, then click Apply. Restore original brings back the prior project artwork. Export again to include your changes in a video.
+
+Record > Create video lets you choose a style and soundtrack independently. Karaoke video follows your karaoke settings. Lyrics video scrolls both singers’ lines without karaoke cues. No lyrics centers the animated record and spectrum. All three use the same audio and resolution options.
 
 Record with controls song preview and what you hear while singing. Final mix instrumental controls the backing for Play mastered mix, Mix and saved mixes. Both menus are in Record and Live lyrics. You can change the final backing after recording. For a duet, try Original mix in Record with and My arrangement in Final mix instrumental.
 
+When the microphone captures the original song, Singlight checks for matching audio before mastering. Detected playback is left out of the mix and Best take skips it. Choose Original to review the untouched recording. Use headphones to prevent bleed.
+
 In Record, drag the upper timeline to move through a playing or paused mix. The waveform follows the same moment. Choose Preview to return to the backing alone.
+
+Click the Record waveform to move the playhead silently. Enable Play on click above it to start playback from that point. Singlight remembers your choice. You can always press Listen to audition a selection. Press Space to pause or resume the take without switching to the backing preview.
+
+Drag any slider from anywhere on its bar. In Record, pull the small grip above the waveform up or down. Double-click to reset its height. Scroll over the waveform to zoom, right-drag to pan, or click Fit to see the entire take.
+
+Colored strips along the bottom show sung lines and match the singer colors. Coral triangles flag possible vocal clicks. Click a triangle to inspect a suggestion. The detector may miss noises or flag normal sounds. Listen before applying a repair.
+
+On Record, open a Live lyrics project and turn on Lyrics. The upper strip shows the original vocal under the words. Click a narrow block to zoom in, or use the wheel. Drag the middle to move a word, or either edge to change its start or end. A shared edge updates both words. Small ticks suggest entries and releases based on vocal energy, not speech recognition. Hold Shift while dragging for free placement. Right-drag to pan. Click the vocal strip to seek. Timing saves in your arrangement and is shared with Live lyrics. Undo timing reverses a move. Auto calibrate skips manually retimed lines.
+
+For a click or tap in your vocal, zoom in and left-drag across the entire sound, including its tail. Listen to check the selection. Repair applies to the selected vocal only. It bridges very short clicks and fades longer areas to silence. Keep sung words out of a longer selection. If a gap contains several taps you can select them together. Find click is optional and zooms to a likely spike without changing the audio. It is intended for sharp clicks, not thumps. Compare Mastered or Mix and use Undo to reverse a repair. The original take and separate backing are preserved. Save Mastered or Mix to keep the repair after closing.
 
 Choose First line in Record or Live lyrics to start a preview 1.5 seconds before the first lyric. Click the lyrics viewer in Record or Live lyrics to preview, pause or resume. Scroll over the viewer to adjust listening volume. These controls also work in full screen. Clicking during recording leaves the take running.
 
 Choose your microphone under Settings > Input device. The level meter stays in Session. Drag the right edge of Session to resize it. In Record, use the full screen button beside Volume or press F11 to expand the lyrics. Press Esc to return. Expand Singing key to change the key.
 
-Extract the entire folder before launching SinglightStudio.exe. Keep the engine, licenses and Source folders beside it. The Windows desktop application uses .NET Framework 4.8. Converting online links and looking up lyrics require internet access. Local word alignment runs on the CPU. The English and Hebrew models and an ONNX Runtime fallback are included.
+Extract the entire folder before launching SinglightStudio.exe. Keep the engine, licenses and Source folders beside it. The Windows desktop application uses .NET Framework 4.8. Converting online links and looking up lyrics require internet access. Local word alignment runs on the CPU. English word timing and an ONNX Runtime fallback are included. On the first eligible Hebrew song, Singlight downloads a 355 MB timing model from Hugging Face, verifies it, and saves it in %LOCALAPPDATA%\Singlight Studio\Models for offline use across updates. No song or lyrics are sent for this download. Turn off Settings > Auto-download Hebrew word timing to prevent downloads. A model already present will still work. If the model is unavailable, acoustic timing continues. Use Auto calibrate timing later to try again.
 
 New Live lyrics projects automatically check timing against isolated vocals. In English and Hebrew, Singlight also matches letters from the vocal track to the lyric text. Other languages use the existing transcription timing and a check for pauses. If the speech model cannot run, the acoustic check still runs. Tagged LRC word times, verified publisher cues and manually edited lines are protected. Timing is estimated and can be less precise with overlapping singers, effects or indistinct consonants.
 
@@ -71,7 +89,7 @@ Choose a song above Who sings? or press Ctrl+O to open a Song.singlight file. Pr
 
 In Create karaoke, use Choose audio or drop an MP3 or WAV file. Singlight separates the audio directly from the selected recording and keeps your source file intact. Projects use MP3 tracks for playback.
 
-In Record, click Create video beside Save mix and choose Original mix, Recorded mix, Instrumental, A cappella or My arrangement. The soundtrack choice leaves your preview and visible lyrics unchanged. A selected solo voice is also available. Recorded mix uses this song’s current session mix, with its own start time and trim. The other choices export the full song. Video defaults to 1080p. Choose Faster export (720p) for a quicker render. Both options save an MP4 at 30 fps with your lyric effects and artwork.
+In Record, click Create video beside Save mix and choose Original mix, Recorded mix, Instrumental, A cappella or My arrangement. The soundtrack choice leaves your preview and visible lyrics unchanged. A selected solo voice is also available. Recorded mix uses this song’s current session mix, with its own start time and trim. The other choices export the full song. Resolution defaults to Full HD (1080p). Choose HD (720p) for a faster export or 4K UHD (3840 x 2160) for more detail. All three options save an MP4 at 30 fps. 4K takes longer and usually creates a larger file.
 
 Online lyric matching and duet detection run automatically. Singlight uses the recorded vocals for lyric timing. It corrects a consistent offset when several vocal entries agree and preserves manual editor timing. In Settings, Project ready sound controls the chime for completed exports.
 
@@ -144,3 +162,7 @@ Vocal separation on Windows x64
 Singlight checks ONNX Runtime at startup. If the Windows version supports API 14 (1.14) or newer, no setup is needed. Otherwise, install Windows updates or use this official Microsoft archive.
 https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip
 Extract the ZIP. Copy only lib\onnxruntime.dll into SinglightStudio\engine and restart Singlight. Do not replace files in Windows. The app checks this optional DLL against the supported 1.32.0 download. Recording remains available without it.
+
+Settings > Lyric effect > Lava adds flowing orange and gold to sung words in Record, Live lyrics and Karaoke video. Lyrics video and No lyrics keep their plain presentation.
+
+Settings > Color scheme > Customize opens a live preview. Click text, a button background, a slider fill or another themed part of the studio to pick its color. All parts sharing that color update together. Turn on Adjust related shades together to also shift nearby shades. Use Save as, enter a name, then choose Save copy to add a separate scheme to the list. Confirm updates the current scheme on this PC. Cancel discards the preview. Reset theme followed by Confirm restores the built-in palette. Use Copy palette and Paste palette to share colors with Theme Studio.

@@ -82,7 +82,10 @@ namespace VoiceRoom {
         Btn("AutoTiming").Click+=delegate{TimingDraft(null);};
         Btn("Cut").Click+=delegate{OpenCut();};
         Btn("CloseCut").Click+=delegate{CloseTools();};
-        Btn("FullCut").Click+=delegate{SetRange(0,source.Length);};
+        Btn("FullCut").Click+=delegate{
+            Get<CheckBox>("CropMusic").IsChecked=false;
+            SetRange(0,source.Length);
+        };
         Btn("DetectCut").Click+=delegate{SetRange(result==null?0:result.DetectedFrom,result==null?source.Length:result.DetectedTo);};
         Btn("CommitCut").Click+=delegate{CommitEdges();Apply();};
         Btn("HearCut").Click+=delegate{if(toolPlayer!=null)StopToolPlayer();else Audition(first,last);};
@@ -100,11 +103,14 @@ namespace VoiceRoom {
             Btn("Later"+name).Click+=delegate{slider.Value+=.05;};
         }
         var board=Get<Canvas>("CutWave");
-        board.MouseLeftButtonDown+=(s,e)=>{
-            int at=(int)(e.GetPosition(board).X/Math.Max(1,board.ActualWidth)*source.Length);
-            at=Math.Max(0,Math.Min(at,source.Length-1));
+        PointerBars.Scrub(board,()=>Cutting&&Have,part=>{
+            StopToolPlayer();
+            playMarker.Visibility=Visibility.Visible;
+            playMarker.X1=playMarker.X2=part*board.ActualWidth;
+        },part=>{
+            int at=Math.Min(source.Length-1,(int)(part*source.Length));
             Audition(at,at<last?last:source.Length);
-        };
+        });
         Win.PreviewKeyDown+=(s,e)=>{
             if(e.Key==System.Windows.Input.Key.Escape&&ToolsOpen){e.Handled=true;CloseTools();}
         };
@@ -197,7 +203,7 @@ namespace VoiceRoom {
     }
     void CommitEdges(){
         cutIn=first;cutOut=last;trimMusic=HasTrack&&Get<CheckBox>("CropMusic").IsChecked==true;
-        takeShift=HasTrack?pendingShift:null;dirty=true;CloseTools();
+        takeShift=HasTrack?pendingShift:null;dirty=true;StoreEdits();CloseTools();
     }
  }
 }

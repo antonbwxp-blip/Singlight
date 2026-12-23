@@ -118,7 +118,7 @@ namespace VoiceRoom {
     int nextImage;
     readonly Action toggle;
     readonly Action<string> report;
-    readonly Func<bool> active;
+    readonly Func<bool> active,toggleTake;
     readonly Func<double?> clock;
     readonly DispatcherTimer timer=new DispatcherTimer(DispatcherPriority.Render){Interval=TimeSpan.FromMilliseconds(16)};
     readonly UserControl view;
@@ -155,7 +155,7 @@ namespace VoiceRoom {
         dock.Visibility=embedded?Visibility.Visible:Visibility.Collapsed;
         var card=(Border)owner.FindName("TimelineCard");
         ((Border)owner.FindName("AudioInsights")).Visibility=embedded?Visibility.Collapsed:Visibility.Visible;
-        card.Height=embedded?124:((Slider)owner.FindName("TimelineSize")).Value;
+        
         card.Margin=new Thickness(0,embedded?6:0,0,0);
     }
     void Detach(){
@@ -180,14 +180,15 @@ namespace VoiceRoom {
         return !new List<string>{".mp3",".wav",".flac",".aac",".wma",".m4a",".opus",".aif",".aiff"}.Contains(Path.GetExtension(file).ToLowerInvariant());
     }
     public VideoStage(Window main,string media,float[] waveFile,double length,Frames initial,Action toggleRecording,
-        Func<bool> inPlayback,Func<double?> getClock,Action<string> note,Action<double> seekTake,Func<bool> mixReady){
+        Func<bool> inPlayback,Func<double?> getClock,Action<string> note,Action<double> seekTake,Func<bool> mixReady,Func<bool> takeShortcut){
         owner=main;movie=media;audio=waveFile;duration=length;frames=initial;toggle=toggleRecording;
-        active=inPlayback;clock=getClock;report=note;
+        active=inPlayback;clock=getClock;report=note;toggleTake=takeShortcut;
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Video.xaml"))view=(UserControl)XamlReader.Load(stream);
         dock=(ContentControl)owner.FindName("VideoDock");
         dock.Content=view;
         monitor=(Slider)owner.FindName("Monitor");
         volume=(Slider)view.FindName("VideoVolume");
+        volume.Style=(Style)owner.FindResource(typeof(Slider));
         volumeText=(TextBlock)view.FindName("VolumeText");
         mute=(Button)view.FindName("Mute");
         volume.Value=monitor.Value;
@@ -204,11 +205,13 @@ namespace VoiceRoom {
         preview.Click+=delegate{Preview();};record.Click+=delegate{if(!locked)toggle();};
         full.Click+=delegate{Full(!fullscreen);};
         surface.MouseLeftButtonDown+=(s,e)=>{if(e.ClickCount==2)Full(!fullscreen);};
-        timeline.MouseLeftButtonDown+=(s,e)=>{
-            if(locked||recording)return;
-            double at=Math.Min(duration-.06,Math.Max(0,e.GetPosition(timeline).X/Math.Max(1,timeline.ActualWidth)*duration));
+        PointerBars.Scrub(timeline,()=>!locked&&!recording&&duration>0,part=>{
+            elapsed.Width=timeline.ActualWidth*part;
+            time.Text=Stamp(part*duration)+"  /  "+Stamp(duration);
+        },part=>{
+            double at=Math.Max(0,Math.Min(duration-.06,part*duration));
             if(active()||(!Previewing&&mixReady()))seekTake(at);else PlayFrom(at);
-        };
+        });
         owner.PreviewKeyDown+=Keys;
         timer.Tick+=delegate{Update();};
         Controls(false,false);
@@ -217,7 +220,10 @@ namespace VoiceRoom {
         if(!Visible||e.Handled||e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase||e.OriginalSource is ComboBox)return;
         if(e.Key==Key.Escape){if(fullscreen)Full(false);else if(floating!=null)Redock();else return;e.Handled=true;}
         else if(e.Key==Key.F11){if(!e.IsRepeat)Full(!fullscreen);e.Handled=true;}
-        else if(e.Key==Key.Space&&!mute.IsKeyboardFocused&&Keyboard.Modifiers==ModifierKeys.None){if(!e.IsRepeat)Preview();e.Handled=true;}
+        else if(e.Key==Key.Space&&!mute.IsKeyboardFocused&&Keyboard.Modifiers==ModifierKeys.None){
+            e.Handled=true;
+            if(!e.IsRepeat&&!locked&&!recording&&(Previewing||!toggleTake()))Preview();
+        }
     }
     public void Show(){
         if(disposed)return;
@@ -295,6 +301,7 @@ namespace VoiceRoom {
                 surface.Source=bitmaps[nextImage];nextImage=(nextImage+1)%bitmaps.Length;
             }
         }
+        if(timeline.IsMouseCaptured)return;
         string stamp=Stamp(position)+"  /  "+Stamp(duration);
         if(time.Text!=stamp)time.Text=stamp;
         double fill=Math.Max(0,timeline.ActualWidth*position/Math.Max(.01,duration));

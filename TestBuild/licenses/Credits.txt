@@ -68,7 +68,7 @@ The model is distributed unchanged as engine/words.onnx.
 Hebrew uses the int8 ONNX export of imvladikon wav2vec2-large-xlsr-53-hebrew.
 https://huggingface.co/imvladikon/wav2vec2-large-xlsr-53-hebrew
 https://huggingface.co/XDcobra/wav2vec2-large-xlsr-53-hebrew-ONNX/blob/main/onnx/model_int8.onnx
-The model is distributed unchanged as engine/words-he.onnx.
+The model is fetched unchanged on demand for Hebrew timing. Older installations can still use engine/words-he.onnx.
 Both models use the Apache License 2.0. See Apache-2.0.txt.
 
 Microsoft ONNX Runtime 1.32.0 for Windows x64

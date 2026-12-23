@@ -5,6 +5,88 @@
   <shell:WindowChrome CaptionHeight="28" CornerRadius="0" GlassFrameThickness="0" ResizeBorderThickness="6" UseAeroCaptionButtons="False"/>
  </shell:WindowChrome.WindowChrome>
  <Window.Resources>
+   <Style TargetType="CheckBox">
+    <Setter Property="Foreground" Value="{DynamicResource SlText}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+     <DockPanel x:Name="Root" Background="Transparent" MinHeight="22">
+      <Grid Width="20" Height="20" Margin="0,0,4,0">
+       <Border x:Name="Halo" BorderThickness="1" CornerRadius="7" BorderBrush="Transparent"/>
+       <Border x:Name="Box" Margin="2" Background="{DynamicResource SlTray}" CornerRadius="5" BorderThickness="1" BorderBrush="{DynamicResource SlSubtle}"/>
+       <Path x:Name="Tick" Visibility="Hidden" Stroke="{DynamicResource SlOnAccent}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M5.6,10 L8.7,13.1 14.4,6.9"/>
+      </Grid>
+      <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" Margin="{TemplateBinding Padding}"/>
+     </DockPanel>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsChecked" Value="True">
+       <Setter TargetName="Box" Property="Background" Value="{DynamicResource SlAccent}"/>
+       <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource SlAccent}"/>
+       <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+      </Trigger>
+      <Trigger Property="IsChecked" Value="{x:Null}">
+       <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+       <Setter TargetName="Tick" Property="Data" Value="M6,10 L14,10"/>
+       <Setter TargetName="Tick" Property="Stroke" Value="{DynamicResource SlAccentText}"/>
+      </Trigger>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Halo" Property="BorderBrush" Value="{DynamicResource SlHandle}"/><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource SlAccent}"/></Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Halo" Property="BorderBrush" Value="{DynamicResource SlAccent}"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Box" Property="Opacity" Value=".75"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Opacity" Value=".55"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+   </Style>
+   <Style TargetType="Expander">
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Expander">
+     <DockPanel>
+      <ToggleButton x:Name="HeaderSite" DockPanel.Dock="Top" Cursor="Hand" HorizontalAlignment="Left" MinHeight="23"
+        Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
+        IsChecked="{Binding IsExpanded,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}">
+       <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+        <DockPanel Background="Transparent">
+         <Border x:Name="Badge" Width="19" Height="19" CornerRadius="6" Margin="1,0,6,0" Background="{DynamicResource SlControl}">
+          <Path x:Name="Chevron" Stroke="{DynamicResource SlSecond}" Data="M5.5,8 L9.5,12 13.5,8" StrokeThickness="1.75" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+         </Border>
+         <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
+        </DockPanel>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsChecked" Value="True">
+          <Setter TargetName="Badge" Property="Background" Value="{DynamicResource SlAccentWash}"/>
+          <Setter TargetName="Chevron" Property="Stroke" Value="{DynamicResource SlAccentText}"/>
+          <Setter TargetName="Chevron" Property="Data" Value="M5.5,11 L9.5,7 13.5,11"/>
+         </Trigger>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Badge" Property="Background" Value="{DynamicResource SlAccent}"/><Setter TargetName="Chevron" Property="Stroke" Value="{DynamicResource SlOnAccent}"/></Trigger>
+         <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Badge" Property="Background" Value="{DynamicResource SlSecond}"/><Setter TargetName="Chevron" Property="Stroke" Value="{DynamicResource SlOnSecond}"/></Trigger>
+         <Trigger Property="IsPressed" Value="True"><Setter TargetName="Badge" Property="Opacity" Value=".75"/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate></ToggleButton.Template>
+      </ToggleButton>
+      <ContentPresenter x:Name="ExpandSite" Visibility="Collapsed" Margin="{TemplateBinding Padding}"/>
+     </DockPanel>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsExpanded" Value="True"><Setter TargetName="ExpandSite" Property="Visibility" Value="Visible"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+   </Style>
+   <ControlTemplate x:Key="ProjectMenu" TargetType="ContextMenu">
+    <Border Background="{DynamicResource SlPanel}" BorderBrush="{DynamicResource SlEdge}" BorderThickness="1" CornerRadius="11" Padding="4">
+     <ItemsPresenter/>
+    </Border>
+   </ControlTemplate>
+   <ControlTemplate x:Key="ProjectDelete" TargetType="MenuItem">
+    <Border x:Name="Action" Background="Transparent" CornerRadius="7" Padding="10,8">
+     <StackPanel Orientation="Horizontal">
+      <Path Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+       Data="M1.5,4 H14.5 M5.5,4 V1.5 H10.5 V4 M3,4 L4,14.5 H12 L13,4 M6.5,7 V11.5 M9.5,7 V11.5"/>
+      <ContentPresenter ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+     </StackPanel>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Action" Property="Background" Value="{DynamicResource SlDangerWash}"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Action" Property="Opacity" Value=".5"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate>
    <Style x:Key="CaptionButton" TargetType="Button">
     <Setter Property="Width" Value="46"/><Setter Property="Height" Value="32"/>
     <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/><Setter Property="FontSize" Value="10"/>
@@ -38,6 +120,13 @@
      </ControlTemplate></Setter.Value></Setter>
    </Style>
    <Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/></Style>
+   <DataTemplate x:Key="LyricFontChoice">
+    <Grid Width="239" Height="28" ToolTip="{Binding Name}">
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="88"/></Grid.ColumnDefinitions>
+     <TextBlock Text="{Binding Name}" FontSize="14" TextTrimming="CharacterEllipsis"/>
+     <TextBlock Grid.Column="1" Text="{Binding Example}" FontFamily="{Binding PreviewFace}" FontSize="19" Foreground="{DynamicResource SlAccentText}" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+    </Grid>
+   </DataTemplate>
    <DataTemplate x:Key="FillChoice">
     <StackPanel Orientation="Horizontal" Width="140" ToolTip="{Binding Hint}">
      <Grid Width="37" Height="16" Margin="0,0,9,0">
@@ -80,25 +169,55 @@
      </ControlTemplate></Setter.Value></Setter>
    </Style>
    <Style TargetType="ComboBoxItem">
+    <Setter Property="BorderThickness" Value="0"/>
     <Setter Property="Foreground" Value="{DynamicResource SlText}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
-      <Border x:Name="Item" Padding="10,7" CornerRadius="5" Background="Transparent"><ContentPresenter HorizontalAlignment="Center"/></Border>
+      <Border BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}">
+       <Border x:Name="Item" Padding="10,7" CornerRadius="5" Background="Transparent"><ContentPresenter HorizontalAlignment="Center"/></Border>
+      </Border>
       <ControlTemplate.Triggers>
        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Item" Property="Background" Value="{DynamicResource SlAccentWash}"/></Trigger>
        <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Item" Property="Background" Value="{DynamicResource SlSecondWash}"/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
    </Style>
+   <Style x:Key="LyricFontRow" TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+    <Style.Triggers>
+     <DataTrigger Binding="{Binding StartsOtherFonts}" Value="True">
+      <Setter Property="BorderThickness" Value="0,1,0,0"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource SlEdge}"/>
+      <Setter Property="Margin" Value="0,4,0,0"/>
+     </DataTrigger>
+    </Style.Triggers>
+   </Style>
    <Style TargetType="Slider"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="IsMoveToPointEnabled" Value="True"/><Setter Property="IsSnapToTickEnabled" Value="True"/><Setter Property="TickFrequency" Value="1"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">
-     <Grid Height="26" Background="Transparent">
-       <Border Background="{DynamicResource SlTrack}" Height="4" CornerRadius="2"/>
-       <Track Name="PART_Track">
-         <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="{DynamicResource SlSlider}" Height="4" CornerRadius="2"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
-         <Track.Thumb><Thumb Width="14" Cursor="Hand"><Thumb.Template><ControlTemplate TargetType="Thumb"><Ellipse Height="14" Width="14" Fill="{DynamicResource SlSecond}"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+     <Grid Height="26" Background="Transparent" Cursor="Hand" ClipToBounds="True">
+       <Border x:Name="Rail" Background="{DynamicResource SlTrack}" Height="4" CornerRadius="4"/>
+       <!-- Offset half the invisible thumb so the fill covers the exact value from edge to edge. -->
+       <Track Name="PART_Track" Margin="-7,0">
+         <Track.DecreaseRepeatButton>
+          <RepeatButton Command="Slider.DecreaseLarge" >
+           <RepeatButton.Template><ControlTemplate TargetType="RepeatButton">
+            <Border x:Name="Fill" Background="{DynamicResource SlSlider}" Height="4" CornerRadius="4" IsHitTestVisible="False">
+             <Border.RenderTransform><TranslateTransform X="7"/></Border.RenderTransform>
+            </Border>
+            <ControlTemplate.Triggers>
+             <DataTrigger Binding="{Binding IsMouseOver,RelativeSource={RelativeSource AncestorType=Slider}}" Value="True"><Setter TargetName="Fill" Property="Height" Value="7"/></DataTrigger>
+             <DataTrigger Binding="{Binding IsMouseCaptureWithin,RelativeSource={RelativeSource AncestorType=Slider}}" Value="True"><Setter TargetName="Fill" Property="Height" Value="7"/></DataTrigger>
+            </ControlTemplate.Triggers>
+           </ControlTemplate></RepeatButton.Template>
+          </RepeatButton>
+         </Track.DecreaseRepeatButton>
+         <Track.Thumb><Thumb Width="14"><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="Transparent"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
          <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
        </Track>
      </Grid>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Rail" Property="Height" Value="7"/></Trigger>
+      <Trigger Property="IsMouseCaptureWithin" Value="True"><Setter TargetName="Rail" Property="Height" Value="7"/></Trigger>
+      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Rail" Property="Opacity" Value="0.85"/></Trigger>
+     </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
    </Style>
    <Style x:Key="dim" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}"><Setter Property="Foreground" Value="{DynamicResource SlSubtle}"/><Setter Property="FontSize" Value="13"/></Style>
@@ -109,7 +228,7 @@
      <Grid Background="Transparent"><Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
       <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0"/></Track.DecreaseRepeatButton>
       <Track.Thumb><Thumb MinHeight="24"><Thumb.Template><ControlTemplate TargetType="Thumb">
-       <Border CornerRadius="4" Background="{DynamicResource SlHandle}" Margin="1,0"/>
+       <Grid Background="Transparent"><Border Width="5" CornerRadius="3" Background="{DynamicResource SlHandle}"/></Grid>
       </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
       <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0"/></Track.IncreaseRepeatButton>
      </Track></Grid>
@@ -121,7 +240,7 @@
        <Track x:Name="PART_Track" Orientation="Horizontal">
         <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageLeftCommand" Opacity="0"/></Track.DecreaseRepeatButton>
         <Track.Thumb><Thumb MinWidth="24"><Thumb.Template><ControlTemplate TargetType="Thumb">
-         <Border Background="{DynamicResource SlHandle}" Margin="0,2" CornerRadius="4"/>
+         <Grid Background="Transparent"><Border Height="5" Background="{DynamicResource SlHandle}" CornerRadius="3"/></Grid>
         </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
         <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageRightCommand" Opacity="0"/></Track.IncreaseRepeatButton>
        </Track>
@@ -150,7 +269,7 @@
        <Path Stroke="#251B23" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M1 9 L1 14 M6 4 L6 19 M11 0 L11 23 M16 6 L16 17 M21 9 L21 14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
       </Border>
       <TextBlock Text="Singlight Studio" Margin="12,0,0,2" FontSize="23" FontWeight="Bold"/>
-      <TextBlock x:Name="CaptionVersion" FontSize="11" FontWeight="Normal" Margin="9,8,0,0" VerticalAlignment="Center" Foreground="#939399" Opacity=".62"/>
+      <TextBlock x:Name="CaptionVersion" FontSize="11" FontWeight="Normal" Margin="9,8,0,0" VerticalAlignment="Center" Foreground="{DynamicResource SlSubtle}"/>
      </StackPanel>
     </Viewbox>
     <TabControl Grid.Column="1" x:Name="Pages" VerticalAlignment="Center" SelectedIndex="0">
@@ -181,12 +300,12 @@
               AutomationProperties.Name="Send feedback" AutomationProperties.HelpText="Opens the Singlight feedback page in your browser.">
        <Grid Width="22" Height="22" IsHitTestVisible="False">
         <Path Data="M5,3 H17 Q20,3 20,6 V13 Q20,16 17,16 H10 L5,20 V16 Q2,16 2,13 V6 Q2,3 5,3 Z"
-              Stroke="{DynamicResource SlAccent}" StrokeLineJoin="Round" StrokeThickness="1.6"/>
-        <Path Data="M7,9 V11 M11,7 V13 M15,9 V11" Stroke="{DynamicResource SlAccent}" StrokeThickness="1.65" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+              Stroke="{DynamicResource SlAccentText}" StrokeLineJoin="Round" StrokeThickness="1.6"/>
+        <Path Data="M7,9 V11 M11,7 V13 M15,9 V11" Stroke="{DynamicResource SlAccentText}" StrokeThickness="1.65" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
        </Grid>
       </Button>
       <Button x:Name="SettingsButton" Grid.Column="3" Width="38" Height="38" Margin="8,0,0,0" Padding="0"
-              Background="{DynamicResource SlTray}" Foreground="{DynamicResource SlAccent}" ToolTip="Settings" AutomationProperties.Name="Settings">
+              Background="{DynamicResource SlTray}" Foreground="{DynamicResource SlAccentText}" ToolTip="Settings" AutomationProperties.Name="Settings">
        <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="19" Text="&#xE713;"/>
       </Button>
       <StackPanel x:Name="RecordTools" Orientation="Horizontal" Visibility="Collapsed">
@@ -245,14 +364,14 @@
        </Button>
        </Grid>
        <Grid Margin="0,0,0,13">
-        <Expander x:Name="TakeGroup" IsExpanded="True" Foreground="{DynamicResource SlSecond}" FontWeight="SemiBold" ToolTip="Session takes for the current song and key. Export before closing.">
+        <Expander x:Name="TakeGroup" IsExpanded="True" Foreground="{DynamicResource SlSecond}" FontWeight="SemiBold" ToolTip="Project takes save automatically. Switch singing key to see takes recorded in another key.">
          <Expander.Header><TextBlock x:Name="TakeHeader" Text="Takes"/></Expander.Header>
          <StackPanel Margin="0,9,0,0">
-          <TextBlock x:Name="NoTakes" FontWeight="Normal" FontSize="12" Foreground="{DynamicResource SlSubtle}" Text="Your takes will appear here."/>
+          <TextBlock x:Name="NoTakes" TextWrapping="Wrap" FontWeight="Normal" FontSize="12" Foreground="{DynamicResource SlSubtle}" Text="Your takes will appear here."/>
           <ScrollViewer MaxHeight="144" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="TakeRows"/></ScrollViewer>
          </StackPanel>
         </Expander>
-        <Button x:Name="ClearTakes" Height="25" Margin="0,0,2,0" VerticalAlignment="Top" HorizontalAlignment="Right" FontSize="12" Padding="9,0" Foreground="{DynamicResource SlSecond}" Background="{DynamicResource SlSecondWash}" ToolTip="Clear session takes for this song and key">Clear</Button>
+        <Button x:Name="ClearTakes" Height="25" Margin="0,0,2,0" VerticalAlignment="Top" HorizontalAlignment="Right" FontSize="12" Padding="9,0" Foreground="{DynamicResource SlSecond}" Background="{DynamicResource SlSecondWash}" ToolTip="Remove takes for this song and key">Clear</Button>
        </Grid>
        <StackPanel x:Name="KeyPanel" Visibility="Collapsed" Margin="0,2,0,14">
         <Expander x:Name="KeyGroup" Header="Singing key" Foreground="{DynamicResource SlSecond}" FontWeight="SemiBold" IsExpanded="True">
@@ -262,11 +381,11 @@
          <Grid.RowDefinitions><RowDefinition Height="40"/><RowDefinition Height="40"/></Grid.RowDefinitions>
          <TextBlock Text="Original" FontSize="12" Foreground="{DynamicResource SlSubtle}" VerticalAlignment="Center"/>
          <TextBlock Grid.Column="1" x:Name="BackingOriginal" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource SlSecond}" AutomationProperties.Name="Original backing key" ToolTip="Original key from the project or audio estimate"/>
-         <TextBlock Grid.Row="1" Text="Sing In" Foreground="{DynamicResource SlAccent}" FontSize="12" VerticalAlignment="Center"/>
+         <TextBlock Grid.Row="1" Text="Sing In" Foreground="{DynamicResource SlAccentText}" FontSize="12" VerticalAlignment="Center"/>
          <ComboBox Grid.Row="1" Grid.Column="1" x:Name="BackingKey" FontSize="13" Height="34" AutomationProperties.Name="Sing In" ToolTip="Transpose the music and melody guide. The number is the change in semitones. Your recorded voice stays as sung."/>
         </Grid>
         <TextBlock x:Name="KeyHint" TextWrapping="Wrap" Foreground="{DynamicResource SlSubtle}" Margin="0,6" FontSize="12"/>
-        <Button x:Name="SuggestKey" Height="32" Padding="9,0" Foreground="{DynamicResource SlAccent}" Background="{DynamicResource SlAccentWash}" ToolTip="Preview the recommended key before you record">Try suggested key</Button>
+        <Button x:Name="SuggestKey" Height="32" Padding="9,0" Foreground="{DynamicResource SlAccentText}" Background="{DynamicResource SlAccentWash}" ToolTip="Preview the recommended key before you record">Try suggested key</Button>
          </StackPanel>
         </Expander>
        </StackPanel>
@@ -295,17 +414,17 @@
         <TextBlock Text="Artist" Foreground="{DynamicResource SlSubtle}" Margin="0,6,0,6"/><TextBox x:Name="Artist" ToolTip="Artist for the export filename"/>
         <TextBlock Text="Title" Foreground="{DynamicResource SlSubtle}" Margin="0,12,0,6"/><TextBox x:Name="Title" ToolTip="Song title for the export filename"/>
         <UniformGrid Columns="2" Margin="0,16,0,2">
-              <Button x:Name="IdentifySong" Grid.Column="4" Margin="0,0,4,0" Padding="7,0" Height="36" FontSize="12" Background="{DynamicResource SlSecondWash}" Foreground="{DynamicResource SlAccent}" ToolTip="Check the melody and words against Singlight projects or search online by lyrics">Identify song</Button>
+              <Button x:Name="IdentifySong" Grid.Column="4" Margin="0,0,4,0" Padding="7,0" Height="36" FontSize="12" Background="{DynamicResource SlSecondWash}" Foreground="{DynamicResource SlAccentText}" ToolTip="Check the melody and words against Singlight projects or search online by lyrics">Identify song</Button>
               <Button x:Name="Melody" Margin="4,0,0,0" Padding="5,0" Height="36"  FontSize="13" Foreground="{DynamicResource SlSecond}" ToolTip="Search AHA Music with a clip from this take. No account or API key.">Find melody</Button>
         </UniformGrid>
                    <CheckBox x:Name="AutoLyrics"  VerticalAlignment="Center" Margin="0,14,0,8" VerticalContentAlignment="Center" FontSize="13" Foreground="{DynamicResource SlSecond}" IsChecked="True" ToolTip="For unnamed takes, send a short text excerpt to Genius and check candidate titles on LRCLIB. Melody search has a separate setting.">Auto-search lyrics online</CheckBox>
        </StackPanel></Expander>
-       <Expander x:Name="DirectorPanel" Header="AI Vocal Director" Foreground="{DynamicResource SlAccent}" FontWeight="SemiBold" Margin="0,18,0,0" FontSize="16">
+       <Expander x:Name="DirectorPanel" Header="AI Vocal Director" Foreground="{DynamicResource SlAccentText}" FontWeight="SemiBold" Margin="0,18,0,0" FontSize="16">
         <StackPanel Margin="0,10,0,0">
          <TextBlock x:Name="DirectorStatus" Text="Record or import solo vocals for a short overview." FontWeight="Normal" Foreground="{DynamicResource SlSubtle}" FontSize="15" TextWrapping="Wrap"/>
          <StackPanel x:Name="PhraseList">
           <TextBlock x:Name="AdviceNote" TextWrapping="Wrap" Foreground="{DynamicResource SlSecond}" FontWeight="Normal" FontSize="15" Margin="0,10,0,0"/>
-          <Button x:Name="UseAdvice" Height="34" Margin="0,9,0,0" Foreground="{DynamicResource SlAccent}" Background="{DynamicResource SlAccentWash}" FontSize="13" Padding="6,0" ToolTip="Use the suggested corrections on this take. Undo is in Vocal studio.">Apply advice</Button>
+          <Button x:Name="UseAdvice" Height="34" Margin="0,9,0,0" Foreground="{DynamicResource SlAccentText}" Background="{DynamicResource SlAccentWash}" FontSize="13" Padding="6,0" ToolTip="Use the suggested corrections on this take. Undo is in Vocal studio.">Apply advice</Button>
          </StackPanel>
         </StackPanel>
        </Expander>
@@ -315,7 +434,7 @@
          <CheckBox x:Name="ProfileOn" Foreground="{DynamicResource SlSecond}" Margin="0,11,0,11" VerticalContentAlignment="Center" FontSize="13" ToolTip="Personalize Auto EQ and Adapt to input with saved averages.">Use my profile</CheckBox>
          <DockPanel>
           <Button DockPanel.Dock="Right" x:Name="ForgetVoice" FontSize="12" Padding="11,0" Height="33" Margin="6,0,0,0">Clear</Button>
-          <Button x:Name="LearnVoice" Foreground="{DynamicResource SlAccent}" FontSize="12" Padding="10,0" Height="33" ToolTip="Use at least three seconds of clear, unclipped singing. Let the sound finish updating first.">Learn this take</Button>
+          <Button x:Name="LearnVoice" Foreground="{DynamicResource SlAccentText}" FontSize="12" Padding="10,0" Height="33" ToolTip="Use at least three seconds of clear, unclipped singing. Let the sound finish updating first.">Learn this take</Button>
          </DockPanel>
         </StackPanel>
        </Expander>
@@ -333,6 +452,9 @@
        <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
          <StackPanel x:Name="RecordLyricSize" VerticalAlignment="Bottom" Visibility="Collapsed" Orientation="Horizontal" Margin="0,0,10,0">
+          <Button x:Name="RecordArt" Width="32" Height="32" Margin="0,0,8,0" Padding="0" Background="{DynamicResource SlControl}" ToolTip="Change cover art for this project" AutomationProperties.Name="Change cover art">
+           <Path Data="M3,1 H15 Q17,1 17,3 V13 Q17,15 15,15 H3 Q1,15 1,13 V3 Q1,1 3,1 Z M1,12 L6,7 L10,11 L13,8 L17,12 M13.5,5 A1.25,1.25 0 1 1 11,5 A1.25,1.25 0 1 1 13.5,5" Stroke="{DynamicResource SlText}" StrokeThickness="1.4" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Button>
           <Button x:Name="RecordSmaller" Content="−" Height="32" Width="32" Padding="0" FontSize="18" Background="{DynamicResource SlControl}" ToolTip="Smaller lyrics" AutomationProperties.Name="Decrease recording lyric size"/>
           <Button x:Name="RecordLarger" Content="+" Height="32" Width="32" Padding="0" FontSize="18" Background="{DynamicResource SlControl}" Margin="5,0,0,0" ToolTip="Larger lyrics" AutomationProperties.Name="Increase recording lyric size"/>
          </StackPanel>
@@ -367,7 +489,7 @@
         <TextBlock x:Name="MonitorText" FontSize="13" Width="40" TextAlignment="Right" Foreground="{DynamicResource SlSecond}" Text="85%"/>
        </StackPanel>
        <DockPanel x:Name="AudioPreviewBar" Visibility="Collapsed">
-        <Button x:Name="TrackPreview" Width="90" Height="32" FontSize="13" Padding="8,0" Background="{DynamicResource SlAccentWash}" Foreground="{DynamicResource SlAccent}" ToolTip="Listen without starting the microphone  ·  Space">Preview</Button>
+        <Button x:Name="TrackPreview" Width="90" Height="32" FontSize="13" Padding="8,0" Background="{DynamicResource SlAccentWash}" Foreground="{DynamicResource SlAccentText}" ToolTip="Listen without starting the microphone  ·  Space">Preview</Button>
         <Button x:Name="TrackStart" FontFamily="Segoe MDL2 Assets" Width="32" Height="32" FontSize="15" Padding="0" Margin="5,0,0,0" ToolTip="Restart the backing track" AutomationProperties.Name="Restart preview">&#xE892;</Button>
         <Button x:Name="TrackFirst" Visibility="Collapsed" Height="32" Margin="5,0,0,0" Padding="9,0" FontSize="13" Background="{DynamicResource SlControl}" ToolTip="Preview from 1.5 seconds before the first lyric">First line</Button>
         <TextBlock x:Name="TrackNow" FontSize="12" FontFamily="Consolas" Margin="10,0,7,0" Foreground="{DynamicResource SlSubtle}">0:00</TextBlock>
@@ -380,7 +502,7 @@
        <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <DockPanel>
-         <TextBlock x:Name="EqState" DockPanel.Dock="Right" FontSize="13" Foreground="{DynamicResource SlAccent}" FontWeight="SemiBold"/>
+         <TextBlock x:Name="EqState" DockPanel.Dock="Right" FontSize="13" Foreground="{DynamicResource SlAccentText}" FontWeight="SemiBold"/>
          <TextBlock Text="Take analysis" FontSize="19" FontWeight="Bold"/>
         </DockPanel>
         <Grid Grid.Row="1" Margin="0,9,0,7" ClipToBounds="True" x:Name="InsightBody">
@@ -392,14 +514,40 @@
         </Grid>
         <DockPanel Grid.Row="2" Height="29" LastChildFill="False">
          <CheckBox x:Name="MatchLevel" VerticalAlignment="Center" VerticalContentAlignment="Center" Foreground="{DynamicResource SlSecond}" FontSize="13" ToolTip="Compare Original and Mastered at similar average levels. Mix and exports stay unchanged.">Match preview levels</CheckBox>
-         <Slider DockPanel.Dock="Right" x:Name="TimelineSize" Minimum="120" Maximum="320" Value="200" Width="112" TickFrequency="8" SmallChange="8" LargeChange="24" ToolTip="Resize the waveform" AutomationProperties.Name="Timeline height"/>
-         <TextBlock DockPanel.Dock="Right" Text="Timeline height" Foreground="{DynamicResource SlSubtle}" FontSize="13" Margin="0,0,8,0"/>
         </DockPanel>
        </Grid>
       </Border>
-      <Border x:Name="TimelineCard" Grid.Row="2" Height="200" Style="{StaticResource panel}" Padding="16,10" MinHeight="96">
+      <Border x:Name="TimelineCard" Grid.Row="2" Height="200" Style="{StaticResource panel}" Padding="12,12,12,7" MinHeight="120">
        <Grid>
-        <Grid.RowDefinitions><RowDefinition Height="36"/><RowDefinition Height="6"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Thumb x:Name="WaveGrip" Margin="0,-13,0,0" Height="14" Width="90" HorizontalAlignment="Center" VerticalAlignment="Top" Panel.ZIndex="4" Cursor="SizeNS" Focusable="True" AutomationProperties.Name="Resize timeline" ToolTip="Drag up to grow the waveform. Double-click to reset.">
+         <Thumb.Template><ControlTemplate TargetType="Thumb">
+          <Grid Background="Transparent"><Border x:Name="Line" Height="4" Width="48" CornerRadius="2" Background="{DynamicResource SlHandle}"/></Grid>
+          <ControlTemplate.Triggers>
+           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Line" Property="Background" Value="{DynamicResource SlAccent}"/></Trigger>
+           <Trigger Property="IsDragging" Value="True"><Setter TargetName="Line" Property="Background" Value="{DynamicResource SlSecond}"/></Trigger>
+          </ControlTemplate.Triggers>
+         </ControlTemplate></Thumb.Template>
+        </Thumb>
+        <WrapPanel x:Name="WaveTools" Grid.Row="1" Margin="0,2,0,4" Visibility="Collapsed">
+         <WrapPanel.Resources><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+          <Setter Property="Height" Value="24"/><Setter Property="Padding" Value="8,0"/><Setter Property="FontSize" Value="12"/><Setter Property="Margin" Value="0,0,4,2"/>
+         </Style></WrapPanel.Resources>
+         <Button x:Name="WaveOut" Content="−" Width="28" AutomationProperties.Name="Zoom out" ToolTip="Zoom out"/>
+         <Button x:Name="WaveIn" Content="+" Width="28" AutomationProperties.Name="Zoom in" ToolTip="Zoom in at the playhead. Scroll on the waveform to zoom at the pointer."/>
+         <Button x:Name="WaveFit" Content="Fit" ToolTip="Show the full length"/>
+         <Button x:Name="HearWave" Content="Listen" ToolTip="Hear the selection with a little before and after"/>
+         <Button x:Name="HealWave" Content="Repair" Foreground="{DynamicResource SlAccentText}" ToolTipService.ShowOnDisabled="True" ToolTip="Drag on the waveform to select a vocal click."/>
+         <Button x:Name="NormalizeWave" Content="Normalize volume" ToolTipService.ShowOnDisabled="True" ToolTip="Select a loud vocal peak. Lower it toward nearby vocal peaks with smooth edges. Original and backing stay unchanged."/>
+         <Button x:Name="FindWaveClick" Content="Find click" Visibility="Collapsed" ToolTip="Optional. Zoom to a likely sharp click in this selection without editing the audio. For a tap, use Repair directly."/>
+         <Button x:Name="UndoWave" Content="Undo" ToolTip="Undo the last repair or volume adjustment on this take"/>
+         <CheckBox x:Name="PunchIn" Content="Punch in" FontSize="12" Margin="5,0,7,2" VerticalAlignment="Center" Foreground="{DynamicResource SlAccentText}" Visibility="Collapsed" ToolTip="Click the timeline for a start point or drag to replace a phrase. Press Record or Ctrl + R. Hear up to two seconds of lead-in, then sing. Stop anytime or let the selection end. Your earlier take stays saved."/>
+         <CheckBox x:Name="PlayOnWaveClick" Content="Play on click" FontSize="12" Margin="5,0,7,2" VerticalAlignment="Center" ToolTip="When paused, click to start playback. Leave unchecked to move silently. While playing, click to jump and keep playing."/>
+         <CheckBox x:Name="ShowWords" Content="Lyrics" FontSize="12" Margin="4,0,6,2" VerticalAlignment="Center" ToolTip="Show word timing and the original vocal, even before recording."/>
+         <Button x:Name="UndoWord" Content="Undo timing" ToolTip="Undo the last word timing adjustment" Visibility="Collapsed"/>
+         <TextBlock x:Name="WaveInfo" FontSize="12" FontFamily="Consolas" Foreground="{DynamicResource SlSubtle}" Margin="3,0,0,2"/>
+         <TextBlock x:Name="WaveHelp" Text="Left-drag to select  ·  Hold the right button and drag to pan when zoomed" FontSize="12" Foreground="{DynamicResource SlSubtle}" Margin="8,0,0,2"/>
+        </WrapPanel>
         <DockPanel>
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" x:Name="Switches" ToolTip="Switch versions to compare the same moment in the song.">
        <Button x:Name="Original" Padding="12,0" Height="32" FontSize="13">Original</Button>
@@ -414,12 +562,14 @@
         </DockPanel>
               <Border Grid.Row="2" CornerRadius="11" Background="{DynamicResource SlInset}" ClipToBounds="True">
        <Grid>
-        <Canvas x:Name="Wave" Background="Transparent" Margin="14,4" ClipToBounds="True"/>
-        <StackPanel x:Name="Hint" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Canvas x:Name="WordLane" Visibility="Collapsed" Background="Transparent" Height="54" Margin="14,4,14,0" ClipToBounds="True" Focusable="True" FocusVisualStyle="{x:Null}" AutomationProperties.Name="Lyric timing and original vocal"/>
+        <Canvas Grid.Row="1" x:Name="Wave" Focusable="True" FocusVisualStyle="{x:Null}" ToolTip="Click to seek · Left-drag to select · Wheel to zoom · Hold the right mouse button and drag to pan" ToolTipService.ShowDuration="2200" Background="Transparent" Margin="14,4" ClipToBounds="True"/>
+        <StackPanel Grid.Row="1" x:Name="Hint" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
          <TextBlock FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" Text="Ready when you are"/>
          <TextBlock x:Name="ReadyHint" Foreground="{DynamicResource SlSubtle}" Margin="0,6,0,0" TextAlignment="Center" TextWrapping="Wrap"/>
         </StackPanel>
-        <TextBlock x:Name="Length" Text="" Margin="0,0,13,8" Foreground="{DynamicResource SlSubtle}" HorizontalAlignment="Right" VerticalAlignment="Bottom" FontFamily="Consolas" FontSize="12" IsHitTestVisible="False"/>
+        <TextBlock Grid.Row="1" x:Name="Length" Text="" Margin="0,0,13,8" Foreground="{DynamicResource SlSubtle}" HorizontalAlignment="Right" VerticalAlignment="Bottom" FontFamily="Consolas" FontSize="12" IsHitTestVisible="False"/>
        </Grid>
       </Border>
        </Grid>
@@ -438,40 +588,40 @@
         <Button x:Name="Record" Height="55" Width="190" FontSize="18" Background="{DynamicResource SlCoral}" Foreground="{DynamicResource SlOnCoral}" HorizontalAlignment="Center" ToolTip="Record or stop  •  Ctrl + R">
         <StackPanel Orientation="Horizontal"><Border x:Name="Dot" Background="{DynamicResource SlOnCoral}" CornerRadius="10" Width="17" Height="17" Margin="0,1,12,0"/><TextBlock x:Name="RecordText" Text="Record"/></StackPanel>
         </Button>
-        <CheckBox x:Name="BestTake" VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="18,0,6,0" Foreground="{DynamicResource SlAccent}" Visibility="Collapsed" ToolTip="Combine the strongest phrases from your takes for this song and key. Uncheck to use the selected take alone and stop automatic combining.">Best take</CheckBox>
+        <CheckBox x:Name="BestTake" VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="18,0,6,0" Foreground="{DynamicResource SlAccentText}" Visibility="Collapsed" ToolTip="Skip detected playback from the original song. Compare entrances, pitch, coverage and clipping. Blend stronger phrases from takes of this song and key during pauses. Uncheck to use the selected take alone and stop automatic combining.">Best take</CheckBox>
        </StackPanel>
       </Viewbox>
       <Viewbox x:Name="TakeExports" Grid.Column="2" StretchDirection="DownOnly" HorizontalAlignment="Right">
        <StackPanel Orientation="Horizontal" Margin="10,0,0,0">
-        <Button x:Name="CreateVideo" Height="44" Width="128" Padding="8,0" Background="{DynamicResource SlAccentWash}" Foreground="{DynamicResource SlAccent}" ToolTip="Choose a soundtrack and export your lyric video as MP4">Create video</Button>
+        <Button x:Name="CreateVideo" Height="44" Width="128" Padding="8,0" Background="{DynamicResource SlAccentWash}" Foreground="{DynamicResource SlAccentText}" ToolTip="Choose a video style and soundtrack to export as MP4">Create video</Button>
         <Button x:Name="Export" Margin="10,0,0,0" Padding="8,0" Height="44" Width="120" Background="{DynamicResource SlSecond}" Foreground="{DynamicResource SlOnSecond}" ToolTip="Save only this version as WAV or MP3  •  Ctrl + S">Save audio</Button>
        </StackPanel>
       </Viewbox>
      </Grid>
            <Grid Grid.Row="3" Height="44">
       <DockPanel>
-       <Button x:Name="Apply" DockPanel.Dock="Right" Height="30" Padding="10,0" Margin="6,0,0,0" FontSize="12" Foreground="{DynamicResource SlAccent}" Visibility="Collapsed" ToolTip="Refresh the full waveform now">Apply now</Button>
-       <TextBlock x:Name="Status" Style="{StaticResource dim}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Margin="4,0" Text="Takes stay in memory until you choose a version and save it."/>
+       <Button x:Name="Apply" DockPanel.Dock="Right" Height="30" Padding="10,0" Margin="6,0,0,0" FontSize="12" Foreground="{DynamicResource SlAccentText}" Visibility="Collapsed" ToolTip="Refresh the full waveform now">Apply now</Button>
+       <TextBlock x:Name="Status" Style="{StaticResource dim}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Margin="4,0" Text="Project takes save automatically. Export a version to share it."/>
       </DockPanel>     <ProgressBar x:Name="Progress" Minimum="0" Maximum="100" Height="3" VerticalAlignment="Bottom" Visibility="Hidden" Foreground="{DynamicResource SlSecond}" Background="{DynamicResource SlTrack}" BorderThickness="0"/></Grid>
     </Grid>
-    <Button x:Name="ToggleVocalStudio" Grid.Column="2" Width="18" Height="34" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="0" Background="{DynamicResource SlControl}" Foreground="{DynamicResource SlAccent}" ToolTip="Hide Vocal studio" AutomationProperties.Name="Hide Vocal studio">
-     <Path x:Name="StudioChevron" Data="M 1,1 L 5,5 L 1,9" Stroke="{DynamicResource SlAccent}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" RenderTransformOrigin=".5,.5"/>
+    <Button x:Name="ToggleVocalStudio" Grid.Column="2" Width="18" Height="34" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="0" Background="{DynamicResource SlControl}" Foreground="{DynamicResource SlAccentText}" ToolTip="Hide Vocal studio" AutomationProperties.Name="Hide Vocal studio">
+     <Path x:Name="StudioChevron" Data="M 1,1 L 5,5 L 1,9" Stroke="{DynamicResource SlAccentText}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" RenderTransformOrigin=".5,.5"/>
     </Button>
     <Border Grid.Column="3" x:Name="VocalStudioPanel" Style="{StaticResource panel}" Padding="17,14">
      <Grid>
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <StackPanel>
        <Grid Height="34"><TextBlock Text="Vocal studio" FontWeight="Bold" FontSize="20"/>
-               <CheckBox HorizontalAlignment="Right" x:Name="Filters" Foreground="{DynamicResource SlAccent}" VerticalAlignment="Center" VerticalContentAlignment="Center" IsChecked="True" ToolTip="Turn off all vocal processing, including pitch correction. Trim is independent.">Vocal filters</CheckBox>
+               <CheckBox HorizontalAlignment="Right" x:Name="Filters" Foreground="{DynamicResource SlAccentText}" VerticalAlignment="Center" VerticalContentAlignment="Center" IsChecked="True" ToolTip="Turn off all vocal processing, including pitch correction. Trim is independent.">Vocal filters</CheckBox>
        </Grid>
-       <CheckBox x:Name="MuteBetweenLyrics" Margin="0,7,0,1" VerticalContentAlignment="Center" Foreground="{DynamicResource SlText}" ToolTipService.ShowOnDisabled="True" ToolTip="With timed lyrics, fade out the mic between displayed phrases. Music and the original take stay intact.">Mute mic between lyrics</CheckBox>
+       <CheckBox x:Name="MuteBetweenLyrics" Margin="0,7,0,1" VerticalContentAlignment="Center" Foreground="{DynamicResource SlText}" ToolTipService.ShowOnDisabled="True" ToolTip="Fade the mic in before each phrase and out after the last note. Keep it open through short pauses. Music and the original take stay intact.">Mute mic between lyrics</CheckBox>
        <DockPanel x:Name="PresetRow" Margin="0,12,0,8">
         <Button x:Name="SavePreset" DockPanel.Dock="Right" Height="35" Margin="8,0,0,0" Padding="13,0" ToolTip="Name a new preset or update a saved one">Save preset</Button>
         <ComboBox x:Name="Tone" ToolTip="Studio and custom presets"/>
        </DockPanel>
        <DockPanel x:Name="PresetEditor" Visibility="Collapsed" Margin="0,0,0,8">
         <Button x:Name="DeletePreset" DockPanel.Dock="Right" Padding="9,0" Foreground="{DynamicResource SlDanger}" Margin="6,0,0,0" Height="32">Delete</Button>
-        <Button x:Name="StorePreset" DockPanel.Dock="Right" Padding="10,0" Foreground="{DynamicResource SlAccent}" Margin="6,0,0,0" Height="32">Save</Button>
+        <Button x:Name="StorePreset" DockPanel.Dock="Right" Padding="10,0" Foreground="{DynamicResource SlAccentText}" Margin="6,0,0,0" Height="32">Save</Button>
         <TextBox x:Name="PresetName" MaxLength="45" VerticalContentAlignment="Center" Background="{DynamicResource SlCanvas}" Foreground="{DynamicResource SlText}" CaretBrush="{DynamicResource SlText}" BorderBrush="{DynamicResource SlEdge}" Padding="8,0" ToolTip="Enter a name. Reuse the selected name to update."/>
        </DockPanel>
       </StackPanel>
@@ -480,8 +630,8 @@
         <Expander x:Name="SmallSession" Visibility="Collapsed" Header="Session &amp; mix" Foreground="{DynamicResource SlSecond}" FontWeight="SemiBold" Margin="0,7,0,4"/>
         <StackPanel x:Name="Rack">
         <Grid Height="36">
-         <TextBlock Text="Essentials" FontWeight="SemiBold" Foreground="{DynamicResource SlAccent}" FontSize="16"/>
-         <CheckBox x:Name="EssentialsOn" HorizontalAlignment="Right" VerticalAlignment="Center" VerticalContentAlignment="Center" Foreground="{DynamicResource SlAccent}" FontSize="13"/>
+         <TextBlock Text="Essentials" FontWeight="SemiBold" Foreground="{DynamicResource SlAccentText}" FontSize="16"/>
+         <CheckBox x:Name="EssentialsOn" HorizontalAlignment="Right" VerticalAlignment="Center" VerticalContentAlignment="Center" Foreground="{DynamicResource SlAccentText}" FontSize="13"/>
         </Grid>
         <StackPanel x:Name="EssentialsRows">
         <Grid>
@@ -530,10 +680,10 @@
         <Canvas x:Name="CutWave" Height="105" Background="Transparent" ClipToBounds="True" Cursor="Hand"/>
        </Border>
        <DockPanel Margin="0,10,0,20">
-        <Button DockPanel.Dock="Right" x:Name="FullCut" Height="33" Margin="8,0,0,0">Keep all</Button>
+        <Button DockPanel.Dock="Right" x:Name="FullCut" ToolTip="Restore the full microphone take and backing track when you apply the trim." Height="33" Margin="8,0,0,0">Keep all</Button>
         <Button DockPanel.Dock="Right" x:Name="DetectCut" Height="33">Reset to detected</Button>
         <Button DockPanel.Dock="Left" x:Name="HearCut" Width="131" Height="33" Margin="0,0,14,0">Play selection</Button>
-        <TextBlock x:Name="CutLength" Foreground="{DynamicResource SlAccent}" FontFamily="Consolas"/>
+        <TextBlock x:Name="CutLength" Foreground="{DynamicResource SlAccentText}" FontFamily="Consolas"/>
        </DockPanel>
        <DockPanel Margin="0,6">
         <TextBlock Width="58" Text="Start" FontWeight="SemiBold"/>
@@ -559,7 +709,7 @@
        </DockPanel>
        <DockPanel Margin="0,24,0,0">
         <Button x:Name="CommitCut" DockPanel.Dock="Right" Background="{DynamicResource SlAccent}" Foreground="{DynamicResource SlOnAccent}" Height="42" Padding="28,0">Apply trim</Button>
-        <CheckBox x:Name="CropMusic" VerticalAlignment="Center" VerticalContentAlignment="Center" Foreground="{DynamicResource SlSecond}">Trim the backing track to the same range</CheckBox>
+        <CheckBox x:Name="CropMusic" ToolTip="Leave unchecked to keep the full song, even if you stopped recording early." VerticalAlignment="Center" VerticalContentAlignment="Center" Foreground="{DynamicResource SlSecond}">Trim the backing track to the same range</CheckBox>
         <TextBlock x:Name="CutHint" Text="Use + or − for 50 ms steps. The Original keeps the entire take." Foreground="{DynamicResource SlSubtle}"/>
        </DockPanel>
       </StackPanel>
@@ -581,13 +731,13 @@
       <Slider x:Name="StartHum" Margin="16,0,4,0" AutomationProperties.Name="Start of melody search clip" IsSnapToTickEnabled="False" SmallChange="0.1" LargeChange="5"/>
      </DockPanel>
      <CheckBox x:Name="AutoHum" VerticalContentAlignment="Center" Margin="0,5" Foreground="{DynamicResource SlSecond}">Automatically send a clip after Stop for unmatched solo takes this session</CheckBox>
-     <TextBlock x:Name="HumStatus" Foreground="{DynamicResource SlAccent}" TextWrapping="Wrap" Margin="0,5"/>
+     <TextBlock x:Name="HumStatus" Foreground="{DynamicResource SlAccentText}" TextWrapping="Wrap" Margin="0,5"/>
     </StackPanel>
     <Border Grid.Row="2" Background="{DynamicResource SlPanel}" CornerRadius="12" ClipToBounds="True">
      <Grid>
       <Viewbox StretchDirection="DownOnly" Margin="18,10" x:Name="HumIntro">
        <StackPanel Width="565" HorizontalAlignment="Center" VerticalAlignment="Center">
-        <TextBlock Text="HUM  /  COVER" HorizontalAlignment="Center" Foreground="{DynamicResource SlAccent}" FontSize="13" FontWeight="Bold"/>
+        <TextBlock Text="HUM  /  COVER" HorizontalAlignment="Center" Foreground="{DynamicResource SlAccentText}" FontSize="13" FontWeight="Bold"/>
         <TextBlock Text="Choose the clearest part of the chorus" HorizontalAlignment="Center" Margin="0,12" FontSize="21" FontWeight="SemiBold"/>
         <TextBlock TextAlignment="Center" TextWrapping="Wrap" FontSize="15" Foreground="{DynamicResource SlSubtle}" Text="Move the slider to pick a different phrase. Preview it here before you search. AHA Music is free for personal use with daily limits. No account or key needed."/>
        </StackPanel>
@@ -597,7 +747,7 @@
     </Border>
     <StackPanel Grid.Row="3" Margin="0,9,0,0">
      <DockPanel>
-      <Button x:Name="UseHum" DockPanel.Dock="Right" Width="130" Margin="12,0,0,0" Foreground="{DynamicResource SlAccent}" Padding="6,0">Use this name</Button>
+      <Button x:Name="UseHum" DockPanel.Dock="Right" Width="130" Margin="12,0,0,0" Foreground="{DynamicResource SlAccentText}" Padding="6,0">Use this name</Button>
       <UniformGrid Columns="2">
        <UniformGrid.Resources>
         <Style TargetType="TextBox"><Setter Property="Margin" Value="10,0,8,0"/><Setter Property="Padding" Value="8,0"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Foreground" Value="{DynamicResource SlText}"/><Setter Property="Background" Value="{DynamicResource SlTray}"/><Setter Property="BorderBrush" Value="{DynamicResource SlEdge}"/><Setter Property="MaxLength" Value="140"/></Style>
@@ -630,9 +780,10 @@
      <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Focusable="False">
      <StackPanel x:Name="GeneralSettings">
      <DockPanel Margin="0,14,0,0">
-      <ComboBox x:Name="AppColors" DockPanel.Dock="Right" Width="186" ItemTemplate="{StaticResource SwatchChoice}" Tag="Swatches" TextSearch.TextPath="Name" AutomationProperties.Name="App color scheme"/>
+      <Button x:Name="CustomizeTheme" DockPanel.Dock="Right" Height="27" FontSize="13" Padding="11,0" HorizontalAlignment="Right" Content="Customize" ToolTip="Preview and save your own colors for this scheme"/>
       <TextBlock Text="Color scheme" FontSize="15" FontWeight="SemiBold"/>
      </DockPanel>
+     <ComboBox x:Name="AppColors" Margin="0,6,0,0" ItemTemplate="{StaticResource SwatchChoice}" Tag="Swatches" TextSearch.TextPath="Name" AutomationProperties.Name="App color scheme"/>
      <StackPanel Margin="0,12,0,0">
       <DockPanel>
        <Button x:Name="BackgroundOff" DockPanel.Dock="Right" Content="Off" FontSize="13" Height="27" Padding="11,0" AutomationProperties.Name="Turn all background effects off" ToolTip="Turn off all music effects and keep the original background."/>
@@ -672,17 +823,24 @@
        </UniformGrid.Resources>
       </UniformGrid>
      </StackPanel>
+     <StackPanel Margin="0,14,0,0">
+      <DockPanel Margin="0,0,0,6">
+       <TextBlock Text="Lyric font" Foreground="{DynamicResource SlText}" FontSize="15" FontWeight="SemiBold"/>
+       <TextBlock Text="Record and Live lyrics" HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource SlSubtle}"/>
+      </DockPanel>
+      <ComboBox x:Name="LyricFont" Height="38" Tag="Swatches" ItemTemplate="{StaticResource LyricFontChoice}" ItemContainerStyle="{StaticResource LyricFontRow}" TextSearch.TextPath="Name" IsTextSearchEnabled="True" AutomationProperties.Name="Lyric font" ToolTip="Recommended fonts appear above the line. Type a font name to jump to it. Applies to both tabs and new video exports."/>
+     </StackPanel>
      <DockPanel Margin="0,12,0,0">
       <ComboBox x:Name="LyricEffect" ItemTemplate="{StaticResource FillChoice}" Tag="Swatches" TextSearch.TextPath="Name" SelectedValuePath="Name" DockPanel.Dock="Right" Width="186" AutomationProperties.Name="Lyric effect" ToolTip="Choose Simple for plain timed color without shading or sparkles."/>
       <TextBlock Text="Lyric effect" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold"/>
      </DockPanel>
-     <CheckBox x:Name="OuterGlow" Margin="0,12,0,0" HorizontalAlignment="Left" VerticalContentAlignment="Center" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlAccent}" ToolTip="Light follows the sung words, pulses with the music and fades behind the fill.">Outer glow</CheckBox>
+     <CheckBox x:Name="OuterGlow" Margin="0,12,0,0" HorizontalAlignment="Left" VerticalContentAlignment="Center" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlAccentText}" ToolTip="Light follows the sung words, pulses with the music and fades behind the fill.">Outer glow</CheckBox>
      <DockPanel x:Name="OutlineOptions" Margin="0,10,0,0" ToolTip="Adjust the black outline around each letter in Live lyrics and Record. Simple keeps the text plain.">
       <TextBlock Text="Letter outline" VerticalAlignment="Center" FontSize="14" Margin="0,0,12,0"/>
-      <Button x:Name="ResetOutline" DockPanel.Dock="Right" Width="48" Height="28" FontSize="13" Padding="0" Margin="8,0,0,0" Foreground="{DynamicResource SlAccent}" Background="{DynamicResource SlTray}" ToolTip="Reset letter outline to 100%" AutomationProperties.Name="Reset letter outline"/>
+      <Button x:Name="ResetOutline" DockPanel.Dock="Right" Width="48" Height="28" FontSize="13" Padding="0" Margin="8,0,0,0" Foreground="{DynamicResource SlAccentText}" Background="{DynamicResource SlTray}" ToolTip="Reset letter outline to 100%" AutomationProperties.Name="Reset letter outline"/>
       <Slider x:Name="LetterOutline" Minimum="0" Maximum="200" Value="100" TickFrequency="1" SmallChange="1" LargeChange="10" ToolTip="Use the arrow keys for 1% steps. 0% turns off the outline." AutomationProperties.Name="Letter outline thickness in percent"/>
      </DockPanel>
-     <CheckBox x:Name="ShowCueBall" Margin="0,12,0,0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlAccent}" ToolTip="Follow the fill with a bouncing ball in Live lyrics and Record.">Show cue ball</CheckBox>
+     <CheckBox x:Name="ShowCueBall" Margin="0,12,0,0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlAccentText}" ToolTip="Follow the fill with a bouncing ball in Live lyrics and Record.">Show cue ball</CheckBox>
      <StackPanel x:Name="BallOptions" Margin="23,6,0,0">
       <DockPanel>
        <TextBlock Text="Ball size" FontSize="14" VerticalAlignment="Center"/>
@@ -699,7 +857,7 @@
          </Ellipse>
         </Border>
        </Grid>
-       <Button x:Name="DefaultBallSize" DockPanel.Dock="Right" Width="48" Height="28" FontSize="13" Padding="0" Margin="8,0,0,0" Foreground="{DynamicResource SlAccent}" Background="{DynamicResource SlTray}" ToolTip="Reset ball size to 100%" AutomationProperties.Name="Reset ball size to 100 percent"/>
+       <Button x:Name="DefaultBallSize" DockPanel.Dock="Right" Width="48" Height="28" FontSize="13" Padding="0" Margin="8,0,0,0" Foreground="{DynamicResource SlAccentText}" Background="{DynamicResource SlTray}" ToolTip="Reset ball size to 100%" AutomationProperties.Name="Reset ball size to 100 percent"/>
        <Slider x:Name="BallSize" Minimum="50" Maximum="150" Value="100" TickFrequency="5" SmallChange="5" LargeChange="10" AutomationProperties.Name="Ball size in percent" ToolTip="Cue ball size in Live lyrics and Record"/>
       </DockPanel>
       <CheckBox x:Name="SlideOnHeldNotes" Margin="0,6,0,0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="14" Foreground="{DynamicResource SlText}" ToolTip="Slide along the letters on sustained notes. Turn this off to bounce on the words, including held notes.">Slide on held notes</CheckBox>
@@ -708,7 +866,7 @@
       <Border DockPanel.Dock="Right" Background="{DynamicResource SlControl}" BorderBrush="{DynamicResource SlEdge}" BorderThickness="1" CornerRadius="9">
        <StackPanel Orientation="Horizontal">
         <Button x:Name="SmallerFont" ToolTip="Decrease font size" AutomationProperties.Name="Decrease font size" Padding="0" Width="36" Height="34" FontSize="18" Background="Transparent" Content="−"/>
-        <Button x:Name="DefaultFont" ToolTip="Reset to 100%" AutomationProperties.Name="Reset font size to 100 percent" Padding="0" Width="60" Height="34" Background="{DynamicResource SlTray}" Foreground="{DynamicResource SlAccent}" Content="100%"/>
+        <Button x:Name="DefaultFont" ToolTip="Reset to 100%" AutomationProperties.Name="Reset font size to 100 percent" Padding="0" Width="60" Height="34" Background="{DynamicResource SlTray}" Foreground="{DynamicResource SlAccentText}" Content="100%"/>
         <Button x:Name="LargerFont" ToolTip="Increase font size" AutomationProperties.Name="Increase font size" Padding="0" Width="36" Height="34" FontSize="18" Background="Transparent" Content="+"/>
        </StackPanel>
       </Border>
@@ -716,19 +874,21 @@
      </DockPanel>
      <TextBlock Text="Click the percentage to reset the app font size." FontSize="13" Foreground="{DynamicResource SlSubtle}" TextWrapping="Wrap" Margin="0,7,0,0"/>
      <Border Height="1" Background="{DynamicResource SlLine}" Margin="0,12"/>
-     <CheckBox x:Name="ReadySound" Margin="0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlAccent}" ToolTip="Play a chime when Singlight finishes creating live lyrics or videos.">Project ready sound</CheckBox>
-     <CheckBox x:Name="SkipLongIntros" Margin="0,14,0,0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlAccent}">Skip long intros when recording</CheckBox>
+     <CheckBox x:Name="ReadySound" Margin="0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlAccentText}" ToolTip="Play a chime when Singlight finishes creating live lyrics or videos.">Project ready sound</CheckBox>
+     <CheckBox x:Name="SkipLongIntros" Margin="0,14,0,0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlAccentText}">Skip long intros when recording</CheckBox>
      <TextBlock FontSize="13" Foreground="{DynamicResource SlSubtle}" TextWrapping="Wrap" Margin="0,6,0,0" LineHeight="19"
                 Text="For intros of 10 seconds or more, start 4 seconds before the first lyric. The saved mix keeps the full intro."/>
+     <CheckBox x:Name="HebrewDownload" Margin="0,14,0,0" HorizontalAlignment="Left" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlAccentText}" ToolTip="Singlight downloads the model from Hugging Face. Your audio and lyrics stay on this PC for timing. Existing models work offline.">Auto-download Hebrew word timing</CheckBox>
+     <TextBlock FontSize="13" Foreground="{DynamicResource SlSubtle}" TextWrapping="Wrap" Margin="0,6,0,0" LineHeight="19" Text="One-time 355 MB download when a Hebrew song needs it. If unavailable, Singlight uses acoustic timing."/>
      <TextBlock Text="Input device" FontSize="15" FontWeight="SemiBold" Margin="0,15,0,6"/>
      <ComboBox x:Name="Mic" Height="34" AutomationProperties.Name="Input device" ToolTip="Microphone used for Record, Live lyrics and calibration"/>
-     <CheckBox Margin="0,14,0,0" x:Name="AutoMic" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlAccent}"
+     <CheckBox Margin="0,14,0,0" x:Name="AutoMic" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlAccentText}"
                ToolTip="Change this before recording. Your own volume adjustments take priority.">Auto mic level</CheckBox>
      <TextBlock FontSize="13" Foreground="{DynamicResource SlSubtle}" TextWrapping="Wrap" Margin="0,7,0,0" LineHeight="19"
                 Text="Lowers the Windows mic level on loud notes and restores it when you stop. This affects other apps using the same mic."/>
      <Border Height="1" Background="{DynamicResource SlLine}" Margin="0,16"/>
      <DockPanel>
-      <Button x:Name="OpenCalibration" DockPanel.Dock="Right" Padding="13,0" Height="34" Foreground="{DynamicResource SlAccent}" Background="{DynamicResource SlAccentWash}" AutomationProperties.Name="Set up microphone calibration">Set up</Button>
+      <Button x:Name="OpenCalibration" DockPanel.Dock="Right" Padding="13,0" Height="34" Foreground="{DynamicResource SlAccentText}" Background="{DynamicResource SlAccentWash}" AutomationProperties.Name="Set up microphone calibration">Set up</Button>
       <TextBlock Text="Microphone calibration" FontWeight="SemiBold" FontSize="15"/>
      </DockPanel>
      <TextBlock x:Name="CalibrationSummary" FontSize="13" Foreground="{DynamicResource SlSubtle}" Margin="0,5,0,0" TextWrapping="Wrap" LineHeight="19"/>
@@ -741,7 +901,7 @@
      </StackPanel>
      </ScrollViewer>
      <StackPanel x:Name="CalibratePanel" Visibility="Collapsed">
-      <TextBlock x:Name="TestInput" Margin="0,13,0,4" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource SlAccent}" TextTrimming="CharacterEllipsis"/>
+      <TextBlock x:Name="TestInput" Margin="0,13,0,4" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource SlAccentText}" TextTrimming="CharacterEllipsis"/>
       <TextBlock Text="Choose the mic on the Record tab. Use your usual speakers or hold one headphone close to the mic." FontSize="13" Foreground="{DynamicResource SlSubtle}" TextWrapping="Wrap" LineHeight="19"/>
       <TextBlock Text="Stay quiet while the mic listens for three short tones. The test audio is discarded." FontSize="13" Foreground="{DynamicResource SlSubtle}" TextWrapping="Wrap" Margin="0,8,0,0" LineHeight="19"/>
       <Border Background="{DynamicResource SlInset}" CornerRadius="9" Padding="12,10" Margin="0,14,0,0">

@@ -149,8 +149,8 @@ namespace VoiceRoom {
     }
     void FinishEditorTake(bool review){
         takingInEditor=false;
-        livePane.TakeState(false,false,review?(result!=null&&result.Mix!=null?
-            composite!=null?"Your mix includes the best phrases. In Record, uncheck Best take to hear this take alone.":"Choose Play mastered mix to hear your take. Save in Record before closing.":"Open Record to review the original take."):
+        livePane.TakeState(false,false,review?(activeTake!=null&&activeTake.SaveFailed?TakeNotice:result!=null&&result.Mix!=null?
+            composite!=null?"Your mix includes the best phrases. In Record, uncheck Best take to hear this take alone.":"Choose Play mastered mix to hear your take. "+TakeNotice:"Open Record to review the original take."):
             "Recording did not start or was too short. Check the input device in Settings.");
         Refresh();
     }

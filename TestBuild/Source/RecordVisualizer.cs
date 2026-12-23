@@ -114,8 +114,8 @@ namespace VoiceRoom {
     readonly double[] levels=new double[RecordSpectrum.Bands];
     // Build the translucent fabric and the soft firefly cores just once per
     // palette. The frame loop only positions these small frozen textures.
-    static BitmapSource Texture(Color c,Color other,bool veil,int variant,double opacity=1){
-        int w=veil?640:40,h=veil?260:40;
+    static BitmapSource Texture(Color c,Color other,bool veil,int variant,double opacity=1,bool preview=false){
+        int w=veil?(preview?128:640):40,h=veil?(preview?52:260):40;
         var pixels=new byte[w*h*4];
         for(int x=0;x<w;x++){
             double u=(x+.5)/w;
@@ -195,12 +195,14 @@ namespace VoiceRoom {
         }
         return ramp[k];
     }
-    internal void Configure(string name,Color left,Color right,bool light,LinearGradientBrush sky){
+    bool previewVeil;
+    internal void Configure(string name,Color left,Color right,bool light,LinearGradientBrush sky,bool preview=false){
         baseLeft=sky.GradientStops[0].Color;baseRight=sky.GradientStops[2].Color;
         int next=Parse(name);
-        if(style==next&&a==left&&b==right&&paper==light)return;
+        bool palette=a!=left||b!=right||paper!=light||(previewVeil&&!preview);
+        if(style==next&&!palette)return;
         if(style!=next)Restart();
-        bool palette=a!=left||b!=right||paper!=light;
+        if(palette)previewVeil=preview;
         style=next;a=left;b=right;paper=light;
         layers=0;
         for(int bits=style;bits>0;bits>>=1)layers+=bits&1;
@@ -215,7 +217,7 @@ namespace VoiceRoom {
         for(int side=0;side<2;side++){
             Color c=side==0?a:b;
             if(palette){veils[side]=null;glints[side]=null;}
-            if(Has(Northern)&&veils[side]==null)veils[side]=Texture(c,side==0?b:a,true,side,paper?.34:.56);
+            if(Has(Northern)&&veils[side]==null)veils[side]=Texture(c,side==0?b:a,true,side,paper?.34:.56,preview);
             if(Has(Flies)&&glints[side]==null)glints[side]=Texture(c,bright,false,side);
             if(!palette&&strands[side*6]!=null)continue;
             for(int j=0;j<5;j++)
@@ -444,10 +446,10 @@ namespace VoiceRoom {
     internal void SetPicture(ImageBrush value){
         picture=value;last=-10;spin.Angle=0;orbit.Angle=0;spectrum.Clear();InvalidateVisual();
     }
-    internal void Palette(Color accent,Color alternate,bool paper){
-        if(halo!=null&&primary==accent&&secondary==alternate&&light==paper)return;
+    internal void Palette(Color accent,Color alternate,bool paper,bool preview=false){
+        if(halo!=null&&primary==accent&&secondary==alternate&&light==paper&&(preview||halo.PixelWidth==576))return;
         primary=accent;secondary=alternate;light=paper;
-        halo=Bloom(accent,alternate);
+        halo=Bloom(accent,alternate,preview?96:576);
         if(Exporting){
             bloomInk=new ImageBrush(halo);
             bloomLayer=new DrawingGroup();
@@ -522,8 +524,7 @@ namespace VoiceRoom {
     }
     // A smooth, fixed subpixel falloff avoids a visible outer circle or
     // moving noise when the bass changes. Build once per theme.
-    static BitmapSource Bloom(Color a,Color b){
-        const int n=576;
+    static BitmapSource Bloom(Color a,Color b,int n){
         var pixels=new int[n*n];var dither=new Random(347);
         for(int y=0;y<n;y++){
             double v=(2*y+1-n)*1.85/n;

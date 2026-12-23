@@ -176,8 +176,9 @@ namespace VoiceRoom {
         Get<CheckBox>("SkipLongIntros").IsEnabled=idle;
         var box=Get<CheckBox>("AutoMic");box.IsEnabled=idle;
         var note=Label("InputInfo");
-        note.Text=micWarning??(Recording&&rec.Auto!=null?rec.Auto.Message:"");
-        note.Foreground=micWarning==null?BrushFor("Subtle"):coral;
+        var warning=PlaybackNotice??micWarning;
+        note.Text=warning??(Recording&&rec.Auto!=null?rec.Auto.Message:"");
+        note.Foreground=warning==null?BrushFor("Subtle"):coral;
         note.Visibility=note.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
     }
  }

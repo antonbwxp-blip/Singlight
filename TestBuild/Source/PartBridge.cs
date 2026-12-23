@@ -159,6 +159,7 @@ namespace VoiceRoom {
     void ActivateParts(bool fromRecord){
         if(livePane==null){
             livePane=new LiveLyricsPane(Win,SendParts,ExpandParts,RecordFromEditor);
+            livePane.EditCover=EditCover;
             var volume=(Slider)livePane.View.FindName("Volume");
             RememberVolume(volume,Preferences.Data.LiveVolume,v=>Preferences.Data.LiveVolume=v);
             volume.ValueChanged+=delegate{
@@ -270,6 +271,7 @@ namespace VoiceRoom {
             e.Handled=true;
             if(!e.IsRepeat)SetRecordFull(!recordFull);
         };
+        Btn("RecordArt").Click+=delegate{if(recordParts!=null)EditCover(recordParts.Song);};
         Btn("RecordSmaller").Click+=delegate{SetRecordSize(Preferences.Data.RecordLyricPercent-10,true);};
         Btn("RecordLarger").Click+=delegate{SetRecordSize(Preferences.Data.RecordLyricPercent+10,true);};
         SetRecordSize(Preferences.Data.RecordLyricPercent,false);
@@ -284,14 +286,13 @@ namespace VoiceRoom {
         recordParts=r;recordDisplay=new LyricStage();
         recordDisplay.BindPlayback(Slide("Monitor"),delegate{
             if(!OnRecord||Locked||ToolsOpen||scrubbingTrack||!HasTrack)return;
-            if(play!=null||pausedTake&&Have&&Samples(selected)!=null)Listen();
-            else ToggleTrackPreview();
+            if(!ToggleEditedTake())ToggleTrackPreview();
         });
         recordDisplay.Artwork(r.Song);
         recordDisplay.SetScale(Preferences.Data.RecordLyricPercent);recordDisplay.Reset(r.Score,r.Mode);recordDisplay.Paint(0);
         var dock=Get<ContentControl>("VideoDock");dock.Content=recordDisplay;dock.Visibility=Visibility.Visible;
         Get<Border>("AudioInsights").Visibility=Visibility.Collapsed;
-        var card=Get<Border>("TimelineCard");card.Height=124;card.Margin=new Thickness(0,6,0,0);
+        var card=Get<Border>("TimelineCard");card.Margin=new Thickness(0,6,0,0);
         backName=r.Song.Title+"   /   "+r.Score.Title;
         originalGuide=r.Song.Guide();
         // Projects made for video include a three-second countdown. Live
@@ -309,7 +310,7 @@ namespace VoiceRoom {
         if(recordDisplay==null)return;
         var dock=Get<ContentControl>("VideoDock");dock.Content=null;dock.Visibility=Visibility.Collapsed;
         Get<Border>("AudioInsights").Visibility=Visibility.Visible;
-        var card=Get<Border>("TimelineCard");card.Height=Slide("TimelineSize").Value;card.Margin=new Thickness(0);
+        var card=Get<Border>("TimelineCard");card.Margin=new Thickness(0);
         recordDisplay=null;recordParts=null;
     }
  }

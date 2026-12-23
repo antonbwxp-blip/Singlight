@@ -1,11 +1,87 @@
 using System;
 using System.IO;
+using System.Net;
 using System.Linq;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace Singlight {
+ // Per-user cache shared across portable builds and automatic updates.
+ // Triggered only after VocalAlignment has identified an eligible Hebrew song.
+ internal static class HebrewTiming {
+    const string Url="https://huggingface.co/XDcobra/wav2vec2-large-xlsr-53-hebrew-ONNX/resolve/9a38de310285ce9e4352178bb56bd0c6fc282c85/onnx/model_int8.onnx";
+    const string Digest="00A7BFC25BD1EA164554CC7DC59FFC688AEF6A3CF5460E0CCC127461CDD180D7";
+    const int Bytes=355005929;
+    static readonly SemaphoreSlim gate=new SemaphoreSlim(1,1);
+    static bool Valid(string path){
+        try{
+            return File.Exists(path)&&new FileInfo(path).Length==Bytes&&Studio.Hash(path)==Digest;
+        }catch(IOException){return false;}
+        catch(UnauthorizedAccessException){return false;}
+    }
+    internal static string Resolve(Studio job){
+        var root=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return Resolve(job,Path.Combine(root,"Singlight Studio","Models"),!VoiceRoom.Preferences.Data.DisableHebrewDownload,Download);
+    }
+    internal static string Resolve(Studio job,string folder,bool allow,Action<Studio,string> fetch){
+        job.Cancel.ThrowIfCancellationRequested();
+        string bundled=Studio.Engine("words-he.onnx");
+        if(Valid(bundled))return bundled;
+        string cached=Path.Combine(folder,"words-he-"+Digest.Substring(0,12)+".onnx");
+        gate.Wait(job.Cancel);
+        try{
+            if(Valid(cached))return cached;
+            if(!allow)return null;
+            Directory.CreateDirectory(folder);
+            var temp=cached+"."+Guid.NewGuid().ToString("N")+".part";
+            try{
+                fetch(job,temp);
+                job.Cancel.ThrowIfCancellationRequested();
+                if(!Valid(temp))throw new InvalidDataException("Hebrew timing model verification failed.");
+                job.Cancel.ThrowIfCancellationRequested();
+                // Commit only a verified file. Another instance may have finished first.
+                try{
+                    if(File.Exists(cached))File.Replace(temp,cached,null);
+                    else File.Move(temp,cached);
+                }catch(IOException){if(!Valid(cached))throw;}
+                return cached;
+            }finally{
+                try{File.Delete(temp);}catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+        }finally{gate.Release();}
+    }
+    static void Download(Studio job,string path){
+        job.Report(78,"Downloading Hebrew word timing once   ·   355 MB");
+        ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
+        var req=(HttpWebRequest)WebRequest.Create(Url);
+        req.UserAgent="Singlight-Studio";
+        req.Timeout=20000;req.ReadWriteTimeout=30000;
+        req.MaximumAutomaticRedirections=5;
+        using(job.Cancel.Register(req.Abort))
+        using(var response=(HttpWebResponse)req.GetResponse()){
+            if(response.StatusCode!=HttpStatusCode.OK||response.ResponseUri.Scheme!="https"||
+                response.ContentLength>=0&&response.ContentLength!=Bytes)throw new InvalidDataException();
+            using(var input=response.GetResponseStream())
+            using(var output=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                var buffer=new byte[131072];
+                int count,total=0,percent=0;
+                while((count=input.Read(buffer,0,buffer.Length))>0){
+                    job.Cancel.ThrowIfCancellationRequested();
+                    if(count>Bytes-total)throw new InvalidDataException();
+                    output.Write(buffer,0,count);total+=count;
+                    int next=(int)(100L*total/Bytes);
+                    if(next!=percent){
+                        percent=next;
+                        job.Report(78,"Downloading Hebrew word timing   ·   "+percent+"%");
+                    }
+                }
+                if(total!=Bytes)throw new EndOfStreamException();
+            }
+        }
+    }
+ }
+
  // Align the supplied spelling to letter peaks on the isolated vocal track.
  // A skipped letter costs nothing: an uncertain transcription must never
  // force a run of guessed timestamps over an existing good line.
@@ -60,19 +136,25 @@ namespace Singlight {
         string code=Language(song,lang);
         if(code==null||song.Duration>1200||song.Lines.All(l=>Protected(song,l)))return null;
         bool he=code=="he";
-        string model=Studio.Engine(he?"words-he.onnx":"words.onnx");
-        if(!File.Exists(model))return null;
         try{
-            string expected=he?"00A7BFC25BD1EA164554CC7DC59FFC688AEF6A3CF5460E0CCC127461CDD180D7":
-                "CD5040C147381580ED73258143DD8E0C28E800A09E74EE42EE2B3E8CB4D760A3";
-            if(Studio.Hash(model)!=expected)return null;
-            job.Run("Separate.exe",he?"--words-he":"--words",s=>{
+            string args="--words";
+            if(he){
+                string model=HebrewTiming.Resolve(job);
+                if(model==null)return null;
+                args="--words-he "+Studio.Q(model);
+            }else{
+                string model=Studio.Engine("words.onnx");
+                if(!File.Exists(model)||Studio.Hash(model)!="CD5040C147381580ED73258143DD8E0C28E800A09E74EE42EE2B3E8CB4D760A3")return null;
+            }
+            job.Report(78,"Matching words to vocals");
+            job.Run("Separate.exe",args,s=>{
                 int frame;if(int.TryParse(s,out frame))job.Report(78,"Matching words to vocals   ·   "+Math.Min(100,(int)(frame*2/song.Duration))+"%");
             });
             return Read(job.W("words.f32"),he,song.Duration);
         }catch(Exception e){
             job.Cancel.ThrowIfCancellationRequested();
             if(e is OutOfMemoryException)throw;
+            if(he)job.Report(78,"Hebrew word timing unavailable. Using acoustic timing.");
             return null; // Older ONNX providers can still use the acoustic pass.
         }
     }
@@ -274,9 +356,10 @@ namespace Singlight {
     }
     // The explicit calibration command uses the same model on the currently
     // loaded stems. Only the caller's detached copy can receive edits.
-    internal static Peak[] ForTrack(Project song,VoiceRoom.PartAudio audio,CancellationToken cancel){
+    internal static Peak[] ForTrack(Project song,VoiceRoom.PartAudio audio,CancellationToken cancel,Action<string> progress=null){
         if(Language(song,"auto")==null||song.Duration>1200||song.Lines.All(l=>Protected(song,l)))return null;
         var job=new Studio{Song=song,Cancel=cancel};
+        if(progress!=null)job.Report=(i,s)=>progress(s);
         try{
             job.Work=Studio.Temp();
             using(var writer=new BinaryWriter(File.Create(job.W("speech.raw")))){

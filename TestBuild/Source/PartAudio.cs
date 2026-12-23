@@ -11,6 +11,18 @@ namespace VoiceRoom {
     internal string Info;
     internal bool Shared;
     internal ReferenceSound Shape;
+    PlaybackCheck.Reference playback;
+    int playbackKey;
+    internal PlaybackCheck.Reference PlaybackReference(int key){
+        if(Lead==null&&Original==null)return null;
+        lock(carryCache){
+            if(playback==null||key!=playbackKey){
+                playback=new PlaybackCheck.Reference(this,key);
+                playbackKey=key;
+            }
+            return playback;
+        }
+    }
     PartAudio Analyzed(CancellationToken token){
         Shape=new ReferenceSound(this,token);return this;
     }

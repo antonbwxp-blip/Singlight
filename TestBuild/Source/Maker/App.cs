@@ -31,6 +31,32 @@ namespace Singlight {
    try{device.Start();}catch{Stop();throw;}
   }
  }
+ // Native trackbars normally page toward a press on the trough. Start a
+ // continuous drag there too, committing a playback seek only on release.
+ sealed class PreviewTrackBar:TrackBar {
+  internal bool Tracking;
+  internal Action BeginDrag,EndDrag;
+  void Follow(IntPtr point){
+   int x=unchecked((short)point.ToInt64());
+   double part=Math.Max(0,Math.Min(1,(x-9.0)/Math.Max(1,ClientSize.Width-18)));
+   Value=Minimum+(int)Math.Round((Maximum-Minimum)*part);
+   OnScroll(EventArgs.Empty);
+  }
+  protected override void WndProc(ref Message m){
+   const int Down=0x201,Move=0x200,Up=0x202,Double=0x203,Lost=0x215;
+   if(m.Msg==Down||m.Msg==Double){
+    Focus();Capture=true;Tracking=true;
+    if(BeginDrag!=null)BeginDrag();Follow(m.LParam);return;
+   }
+   if(Tracking&&(m.Msg==Move||m.Msg==Up)){Follow(m.LParam);if(m.Msg==Move)return;}
+   if(Tracking&&(m.Msg==Up||m.Msg==Lost)){
+    Tracking=false;Capture=false;
+    if(EndDrag!=null&&!Disposing&&!IsDisposed)EndDrag();
+    if(m.Msg==Up)return;
+   }
+   base.WndProc(ref m);
+  }
+ }
  class SongPreview:UI {
   static int previewLevel=100;
   readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=35};
@@ -45,11 +71,11 @@ namespace Singlight {
    var current=Lab("",34,90,774,128,30,mint,true);
    var next=Lab("",40,217,762,87,21,grey);
    current.TextAlign=next.TextAlign=ContentAlignment.MiddleCenter;
-   var bar=new TrackBar{Minimum=0,Maximum=(int)Math.Ceiling(p.Duration*100),TickStyle=TickStyle.None,AutoSize=false};
+   var bar=new PreviewTrackBar{Minimum=0,Maximum=(int)Math.Ceiling(p.Duration*100),TickStyle=TickStyle.None,AutoSize=false};
    bar.SetBounds(26,316,790,36);Controls.Add(bar);
    float[] samples=null;VoiceRoom.Device output=null;
    Lab("Volume",509,52,65,28,15,grey);
-   var volume=new TrackBar{Name="PreviewVolume",AccessibleName="Lyrics preview volume",Minimum=0,Maximum=100,
+   var volume=new PreviewTrackBar{Name="PreviewVolume",AccessibleName="Lyrics preview volume",Minimum=0,Maximum=100,
     TickStyle=TickStyle.None,AutoSize=false,SmallChange=1,LargeChange=5,Value=previewLevel,BackColor=ink};
    volume.SetBounds(574,55,179,28);Controls.Add(volume);
    var percent=Lab(previewLevel+"%",757,52,58,28,15,mint,true);
@@ -74,7 +100,14 @@ namespace Singlight {
     output=VoiceRoom.Device.Playback(samples,2,bar.Value*.01,volume.Value/100f);output.Start();toggle.Text="Pause";
    };
    toggle.Click+=delegate{if(output!=null){stop();toggle.Text="Play";}else try{start();}catch(Exception ex){Warn(ex.Message);}};
-   bar.Scroll+=delegate{bool resume=output!=null;stop();draw(bar.Value*.01);if(resume)try{start();}catch(Exception ex){Warn(ex.Message);}};
+   bool resumeAfterDrag=false;
+   bar.BeginDrag=()=>{resumeAfterDrag=output!=null;stop();};
+   bar.EndDrag=()=>{if(resumeAfterDrag)try{start();}catch(Exception ex){Warn(ex.Message);}};
+   bar.Scroll+=delegate{
+    if(!bar.Tracking)bar.BeginDrag();
+    int at=bar.Value;draw(at*.01);bar.Value=at;
+    if(!bar.Tracking)bar.EndDrag();
+   };
    var checks=lines.Where(l=>l.Check=="Review"||l.Check=="Gap").ToList();
    if(checks.Count>0){
     var jump=Btn("Next check ("+checks.Count+")",281,370,174,42,()=>{

@@ -72,7 +72,7 @@ namespace VoiceRoom {
         Check(SongKey.Guide(new byte[]{0,120},-3).SequenceEqual(new byte[]{0,108}),"transposed guide");
         using(var stream=asm.GetManifestResourceStream("Maker.xaml")){
             var panel=(FrameworkElement)XamlReader.Load(stream);
-            Check(panel.FindName("LrcHelp")!=null&&panel.FindName("ReadySound")==null&&panel.FindName("Sync")==null,"streamlined maker");
+            Check(panel.FindName("LrcHelp")==null&&panel.FindName("Lrc")==null&&panel.FindName("SongOptions")!=null&&panel.FindName("ReadySound")==null&&panel.FindName("Sync")==null,"streamlined maker");
             foreach(string name in new[]{"Theme","PreviewColors","ColorPreview","PreviewStage","ColorList","ColorsDone"})
                 Check(panel.FindName(name)!=null,name);
             Check(panel.FindName("LightColors")!=null&&panel.FindName("DarkColors")!=null,"palette tabs");
@@ -86,7 +86,7 @@ namespace VoiceRoom {
         using(var stream=asm.GetManifestResourceStream("Studio.xaml")){
             var window=(Window)XamlReader.Load(stream);
             Check(window.FindName("AppColors")!=null&&StudioColors.All.Length>=10,"studio colors");
-            foreach(string name in new[]{"ReadySound","SkipLongIntros","LyricEffect","MusicBackground","BackgroundOff","LayerCount","LetterOutline","ResetOutline","OutlineOptions","RecordTransport","ShowCueBall","SlideOnHeldNotes","BallOptions","BallSize","BallSample","DefaultBallSize","SettingsScroll","SettingsButton","SettingsPopup","CloseSettings","SmallerFont","DefaultFont","LargerFont","Workspace","PageScroll","OpenCalibration","CalibratePanel","StartCalibration","TestResult","BackSettings","ClearCalibration"})
+            foreach(string name in new[]{"ReadySound","SkipLongIntros","HebrewDownload","LyricFont","LyricEffect","MusicBackground","BackgroundOff","LayerCount","LetterOutline","ResetOutline","OutlineOptions","RecordTransport","ShowCueBall","SlideOnHeldNotes","BallOptions","BallSize","BallSample","DefaultBallSize","SettingsScroll","SettingsButton","SettingsPopup","CloseSettings","SmallerFont","DefaultFont","LargerFont","Workspace","PageScroll","OpenCalibration","CalibratePanel","StartCalibration","TestResult","BackSettings","ClearCalibration"})
                 Check(window.FindName(name)!=null,name);
             foreach(string name in new[]{"Feedback","Mic","KeyGroup","SessionWidthGrip","TrackFirst","MonitorLabel","RecordFull","RecordFullView","FullActions","BackingMode","FinalMode","RecentItems","RecentGroup","RecoverProjects","BackingOriginal","BackingKey","SuggestKey","ProfileOn","DirectorStatus","LearnVoice","ForgetVoice","PhraseList","RackRows","EssentialsOn","SmartAI","UndoSmart","UseAdvice","AutoMic","CaptionVersion","BrandLogo","CreateVideo","TakeExports"})
                 Check(window.FindName(name)!=null,name);

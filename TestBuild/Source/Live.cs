@@ -48,11 +48,18 @@ namespace VoiceRoom {
         current=complete=original?new Page(drySource??input,1,0):Exact(rendered);
         requested=new Request{Baseline=rendered,Full=complete};
     }
-    public void Set(Settings settings){
+    // Start directly on the edited audio. Otherwise playback starts on
+    // the old full mix and can pass a short repair before page one arrives.
+    internal void StartEdited(Settings settings){
+        current=Process(cursor,settings,requested.Baseline);
+        StartProducer(settings,current.End-14400);
+    }
+    public void Set(Settings settings){StartProducer(settings,0);}
+    void StartProducer(Settings settings,int primedUntil){
         lock(gate){
             if(closed)return;
-            requested=new Request{Baseline=requested.Baseline,Snapshot=settings.Copy()};
-            if(!running){running=true;Task.Factory.StartNew(Produce,CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);}
+            var job=requested=new Request{Baseline=requested.Baseline,Snapshot=settings.Copy()};
+            if(!running){running=true;Task.Factory.StartNew(()=>Produce(job,primedUntil),CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);}
         }
     }
     public void Commit(Result r){
@@ -82,7 +89,7 @@ namespace VoiceRoom {
         float[] song=null;
         if(mix){
             song=new float[2*count];
-            int lo=Math.Max(0,first),hi=Math.Min(Math.Min(music.Length/2,raw.Length+settings.TakeStart),first+count);
+            int lo=Math.Max(0,first),hi=Math.Min(music.Length/2,first+count);
             if(hi>lo)Array.Copy(music,2*lo,song,2*(lo-first),2*(hi-lo));
         }
         Settings cfg=settings.Copy();
@@ -95,8 +102,7 @@ namespace VoiceRoom {
         Array.Copy(mix?r.Mix:r.Vocal,channels*history,slice,0,slice.Length);
         return new Page(slice,channels,start);
     }
-    void Produce(){
-        Request previous=null;int until=0;
+    void Produce(Request previous,int until){
         try{
             while(!closed){
                 Request job=requested;
@@ -168,7 +174,7 @@ namespace VoiceRoom {
     }
     async void FinishEdit(){
         settle.Stop();
-        if(ToolsOpen){settle.Start();return;}
+        if(ToolsOpen||dragWave||panWave){settle.Start();return;}
         if(!Have||!dirty||Locked||result==null)return;
         if(rebuilding){settle.Start();return;}
         var cancel=new CancellationTokenSource();background=cancel;rebuilding=true;
@@ -177,8 +183,28 @@ namespace VoiceRoom {
         try{
             var next=await Task.Run(()=>Master.Render(input,music,config,n=>cancel.Token.ThrowIfCancellationRequested()));
             if(cancel.IsCancellationRequested||RenderInput!=input||result!=prior||MixMusic!=music||Locked||ToolsOpen||!dirty)return;
+            if(dragWave||panWave){settle.Start();return;}
             double oldClock=VideoPosition(play==null?position:play.Seconds);
+            int offset=WaveOffset();
+            bool changedInput=prior.Input!=null&&prior.Input.Target!=input;
             result=next;dirty=false;
+            if(changedInput){
+                if(activeTake!=null&&composite==null&&activeTake.File==TakeSong&&activeTake.Key==(HasTrack?sessionKey:0))
+                    activeTake.Correction=takeShift.HasValue?48*takeShift.Value:next.AutoShift;
+                StoreEdits();
+                // Trimming and timing estimates may move the master origin.
+                // Keep the current selection anchored to the same vocal samples.
+                double shift=(offset-WaveOffset())/48000.0;
+                if(shift!=0&&selected!=0){
+                    double duration=Samples(selected).Length/(48000.0*Channels(selected));
+                    if(Marked){
+                        double a=Math.Max(0,MarkA+shift),b=Math.Min(duration,MarkB+shift);
+                        markStart=a<b?a:-1;markEnd=a<b?b:-1;
+                    }
+                    viewStart+=shift;
+                    if(play==null)oldClock=VideoPosition(position+shift);
+                }
+            }
             if(selected!=0){
                 if(play!=null&&play.Feed!=null){play.Feed.Commit(next);position=play.Seconds;}
                 else position=Math.Max(0,oldClock-VideoPosition(0));
@@ -197,7 +223,10 @@ namespace VoiceRoom {
             var song=MixMusic;
             if(selected!=2||song!=null){
                 feed=new LiveFeed(RenderInput,song,result,selected==2,(int)(position*48000),selected==0,source);
-                if(dirty&&selected!=0)feed.Set(Config());
+                if(dirty&&selected!=0){
+                    if(result.Input!=null&&result.Input.Target!=RenderInput)feed.StartEdited(Config());
+                    else feed.Set(Config());
+                }
             }
         }
         return Device.Playback(Samples(selected),Channels(selected),position,ListeningVolume(),feed,visualize:recordDisplay!=null);

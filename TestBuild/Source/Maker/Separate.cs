@@ -76,10 +76,10 @@ class Separate {
  }
  // Read mono PCM in 10 s blocks. Context on both sides prevents clipped
  // consonants at the seam. Each output frame covers a 320 sample stride.
- static void WordScores(int threads,bool hebrew){
+ static void WordScores(int threads,bool hebrew,string verifiedPath=null){
   int labels=hebrew?31:32;
   const int stride=320,frames=500,pad=50,n=(frames+2*pad)*stride+80;
-  var model=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,hebrew?"words-he.onnx":"words.onnx");
+  var model=verifiedPath??Path.Combine(AppDomain.CurrentDomain.BaseDirectory,hebrew?"words-he.onnx":"words.onnx");
   P mem=OpenModel(model,threads,false);
   float[] pcm=new float[n],scores=new float[(frames+2*pad)*labels];
   Check(Fn<TensorFn>(49)(mem,GCHandle.Alloc(pcm,GCHandleType.Pinned).AddrOfPinnedObject(),(P)(pcm.Length*4),new long[]{1,n},(P)2,1,out inp));
@@ -255,6 +255,7 @@ class Separate {
    if(args.Length==1&&args[0]=="--check-onnx")return Runtime();
    int threads=Math.Min(6,Math.Max(1,Environment.ProcessorCount-2)),wanted;
    if(args.Length>2&&int.TryParse(args[2],out wanted)&&wanted>0)threads=Math.Min(threads,wanted);
+   if(args.Length==2&&args[0]=="--words-he"){WordScores(threads,true,args[1]);return 0;}
    if(args.Length==1&&(args[0]=="--words"||args[0]=="--words-he")){WordScores(threads,args[0]=="--words-he");return 0;}
    bool ultra=args.Length>1&&args[1]=="ultra";
    Process(args[0],ultra||args.Length>1&&args[1]=="hq",threads,ultra,args.Length>3&&args[3]=="gpu");return 0;

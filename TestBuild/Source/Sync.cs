@@ -97,7 +97,7 @@ namespace Singlight {
     }
     // Prefer a clear return of the voice near the proposed boundary. Require
     // quiet on one side and sustained audio on the other to reject clicks.
-    static double Attack(double[] e,double guess,double radius,double gate,bool strict){
+    static double Attack(double[] e,double guess,double radius,double gate,bool strict,bool requireEntry){
         int near=(int)Math.Round(guess*50),range=(int)(radius*50);
         double best=0,at=guess;
         for(int i=Math.Max(5,near-range);i<=Math.Min(e.Length-5,near+range);i++){
@@ -105,17 +105,33 @@ namespace Singlight {
             double after=(e[i]+e[i+1]+e[i+2]+e[i+3])/4;
             if(after<gate*2||before>after*(strict?.17:.48))continue;
             if(strict&&(before>gate||e[i-4]>gate||e[i-5]>gate||e[i+3]<gate))continue;
-            double fit=(1-before/after)*(.6+.4*Math.Min(1,after/(gate*4)))-.49*Math.Abs(near-i)/Math.Max(1,range);
+            bool entry=strict&&Boundary(e,i,false);
+            if(requireEntry&&!entry)continue;
+            double fit=(entry?.08:0)+(1-before/after)*(.6+.4*Math.Min(1,after/(gate*4)))-.49*Math.Abs(near-i)/Math.Max(1,range);
             if(fit>best){best=fit;at=i*.02;}
         }
         return at;
+    }
+    // Use the same sustained-attack test for the visible guides and word
+    // calibration. A release is an attack in the reversed envelope.
+    internal static bool Boundary(double[] e,int i,bool release){
+        if(i<5||i>e.Length-5)return false;
+        int d=release?-1:1,at=release?i-1:i;
+        double before=(e[at-d]+e[at-2*d]+e[at-3*d])/3;
+        double after=(e[at]+e[at+d]+e[at+2*d]+e[at+3*d])/4;
+        return after>=.007&&before<=.17*after&&e[at]>=.22*after&&
+            e[at+3*d]>=.15*after&&e[at-d]<e[at]*.65;
     }
     internal static double[] Estimate(double[] e,double start,double end,string[] words,double[] known=null){
         int n=words.Length,lo=(int)Math.Round(start*50),hi=Math.Min(e.Length,(int)Math.Round(end*50));
         if(n<2||lo<0||hi-lo<Math.Max(20,n*6)||hi-lo>1500)return null;
         var sorted=new double[hi-lo];Array.Copy(e,lo,sorted,0,sorted.Length);Array.Sort(sorted);
         double high=sorted[sorted.Length*9/10],gate=Math.Max(.002,high*.15);
-        if(high<.009||sorted[sorted.Length/10]>high*.68)return null;
+        // A short gap between sustained words can occupy less than 10% of
+        // a line. Keep the broad low-contrast guard for estimated lyrics.
+        // For known times accept only nearby, sustained vocal entries.
+        bool dense=sorted[sorted.Length/10]>high*.68;
+        if(high<.009||dense&&known==null)return null;
         // Require a sustained foreground voice. Reverberation and the start
         // of the following line can otherwise stretch every word in this one.
         double tailGate=high*.28;
@@ -138,25 +154,25 @@ namespace Singlight {
             double guess=known==null?start+(end-start)*sum/total:known[j];
             double next=known==null?start+(end-start)*(sum+weight[j])/total:j==n-1?end:known[j+1];
             double range=Math.Min(known==null?.32:.17,.43*Math.Min(guess-times[j-1],next-guess));
-            double t=range>=.04?Attack(e,guess,range,gate,known!=null):guess;
+            double t=range>=.04?Attack(e,guess,range,gate,known!=null,dense):guess;
             if(t-times[j-1]<.075||end-t<.075)return null;
             times[j]=t;
         }
         return times;
     }
-    internal static int Calibrate(VoiceRoom.Arrangement copy,Project song,VoiceRoom.PartAudio track,System.Threading.CancellationToken cancel){
+    internal static int Calibrate(VoiceRoom.Arrangement copy,Project song,VoiceRoom.PartAudio track,System.Threading.CancellationToken cancel,System.Action<string> progress=null){
         if(song.LyricSource=="Editor")return 0;
         var baseline=VoiceRoom.Arrangement.Create(song);
         var locked=song.Lines.Where(l=>l.Check=="Edited"||l.Check=="Restored"||l.Check=="Publisher").Select(l=>l.A).ToArray();
         var words=copy.Words;
         var original=baseline.Words.ToLookup(w=>w.Row);
         var levels=Energy(track,cancel);
-        var peaks=VocalAlignment.ForTrack(song,track,cancel);
+        var peaks=VocalAlignment.ForTrack(song,track,cancel,progress);
         int count=locked.Length==0&&song.LyricSource!="Imported LRC"?VoiceRoom.ChorusTiming.Repair(copy,baseline,track,cancel):0;
         foreach(var row in words.GroupBy(w=>w.Row)){
             cancel.ThrowIfCancellationRequested();
             var part=row.ToArray();var src=original[row.Key].ToArray();
-            if(src.Length!=part.Length||locked.Any(t=>Math.Abs(t-part[0].Start)<.002)||part.Where((w,j)=>w.TextEdited||w.Text!=src[j].Text||
+            if(src.Length!=part.Length||locked.Any(t=>Math.Abs(t-part[0].Start)<.002)||part.Where((w,j)=>w.TimingEdited||w.TextEdited||w.Text!=src[j].Text||
                 Math.Abs(w.Start-src[j].Start)>.001||Math.Abs(w.End-src[j].End)>.001).Any())continue;
             bool estimated=part.All(w=>w.Estimate);
             if(!estimated&&song.LyricSource=="Imported LRC")continue;

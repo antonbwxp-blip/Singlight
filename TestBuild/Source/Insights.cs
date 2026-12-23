@@ -19,39 +19,31 @@ namespace VoiceRoom {
         if(Locked||index==selected||Samples(index)==null)return;
         bool resume=play!=null;
         double now=VideoPosition(resume?play.Seconds:position);
+        double left=viewStart,span=viewSpan;
+        int oldBase=WaveOffset();
+        double from=markStart,to=markEnd;
         StopPlaying();selected=index;
         double time=now-VideoPosition(0);
         seconds=Samples(index).Length/(48000.0*Channels(index));
         position=time>=seconds?0:Math.Max(0,time);
+        double delta=(oldBase-WaveOffset())/48000.0;
+        waveVersion=index;viewSpan=span;viewStart=left+delta;
+        if(from>=0&&Math.Min(from,to)+delta>=0&&Math.Max(from,to)+delta<=seconds){
+            markStart=from+delta;markEnd=to+delta;
+        }else markStart=markEnd=-1;
         Draw(Samples(index),Channels(index));
         Seek(position,resume);
     }
     void InitInsights(){
         var area=Get<Grid>("StudioArea");
-        var height=Slide("TimelineSize");
-        bool sizing=false;
-        height.Value=Preferences.Data.TimelineHeight;
-        Action resize=()=>{
-            if(area.ActualHeight<1)return;
-            sizing=true;
-            double available=area.ActualHeight-area.RowDefinitions[1].ActualHeight;
-            height.Maximum=Math.Max(136,Math.Min(320,available-181));
-            height.Value=Preferences.Data.TimelineHeight;
-            sizing=false;
-            Label("EqSummary").MaxHeight=available-height.Value<245?21:60;
-            if(Get<Border>("AudioInsights").Visibility==Visibility.Visible)
-                Get<Border>("TimelineCard").Height=height.Value;
-        };
-        height.ValueChanged+=delegate{
-            if(sizing)return;
-            Preferences.Data.TimelineHeight=(int)height.Value;resize();
-            if(ready){persist.Stop();persist.Start();}
-        };
+        Action resize=()=>SizeWavePanel();
+        InitWaveGrip();
         area.SizeChanged+=delegate{resize();};
         Get<DockPanel>("RecordTransport").SizeChanged+=delegate{resize();};
         Get<Canvas>("EqPlot").SizeChanged+=delegate{DrawEq();};
         Get<CheckBox>("MatchLevel").Click+=delegate{if(play!=null&&!Recording)play.Volume=ListeningVolume();};
         Get<Border>("AudioInsights").IsVisibleChanged+=delegate{
+            resize();
             if(Get<Border>("AudioInsights").Visibility!=Visibility.Visible){
                 Get<CheckBox>("MatchLevel").IsChecked=false;
                 if(play!=null&&!Recording)play.Volume=ListeningVolume();

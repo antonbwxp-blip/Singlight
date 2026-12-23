@@ -119,7 +119,183 @@ namespace VoiceRoom {
         Check(!Singlight.VocalAlignment.Grid(new[]{0.0,.3,.9,1.2}),"nonuniform timing protected");
         Console.WriteLine("PASS isolated vocal release, sustained words, editable projects, protected marks and letter matching");
     }
+    static void VocalBalanceChecks(){
+        const int r=Audio.Rate;
+        var voice=new float[2*r];
+        var backing=new float[2*r];
+        for(int i=0;i<r;i++){
+            double tone=Math.Sin(2*Math.PI*200*i/r);
+            double amplitude=i<r/4?.03:i<r/4+1440?.49:.24;
+            voice[2*i]=(float)(tone*amplitude);
+            voice[2*i+1]=-.75f*voice[2*i];
+            backing[2*i]=backing[2*i+1]=(float)(.19*tone);
+        }
+        var before=(float[])voice.Clone();
+        VocalBalance.Soften(voice,2,0);
+        Check(before.SequenceEqual(voice),"attack bypass");
+        VocalBalance.Soften(voice,2,1);
+        int hit=2*(r/4+60);
+        Check(voice[hit]>.23&&voice[hit]<.37,"sudden loud onset reduced");
+        Check(voice.Take(r/3).SequenceEqual(before.Take(r/3))&&voice.Skip(r).SequenceEqual(before.Skip(r)),"quiet and sustained vocal unchanged");
+        for(int i=0;i<voice.Length;i+=2)
+            Check(Math.Abs(voice[i]*.75+voice[i+1])<1e-6&&Math.Abs(voice[i])<=Math.Abs(before[i]),"linked stereo attack");
+        var ride=VocalBalance.Ride(voice,2,backing,0,r,1,1);
+        Check(ride.All(g=>g<=1&&g>.55)&&VocalBalance.Gain(ride,r/4)<.85,"anticipate strong entrances without boosting "+VocalBalance.Gain(ride,r/4)+" min "+ride.Min()+" max "+ride.Max());
+        Check(VocalBalance.Ride(voice,2,backing,0,r,1,0)==null,"blend off");
+        Check(VocalBalance.Ride(voice,2,new float[2*r],0,r,1,1).All(g=>g==1),"silent backing");
+        var quiet=Enumerable.Repeat(.018f,r).ToArray();
+        Check(VocalBalance.Ride(quiet,1,backing,-240,r,1,1).All(g=>g==1),"leave quiet singer alone");
+        var late=VocalBalance.Ride(voice,2,backing,r-241,r,1,1);
+        Check(VocalBalance.Gain(late,r-1)==1&&VocalBalance.Gain(late,-1)==1,"offset beyond accompaniment");
+        Console.WriteLine("PASS abrupt vocal attacks, stereo link, phrase balance, offsets and quiet vocals");
+    }
+    static void LyricGateChecks(){
+        const int r=Audio.Rate,ms=r/1000;
+        var song=new Arrangement{Words=new[]{
+            new PartWord{Start=1,End=2},new PartWord{Start=2.9,End=3},
+            new PartWord{Start=5,End=6}}};
+        var gate=LyricGate.Create(song,3);
+        var source=Enumerable.Repeat(1f,7*r).ToArray();
+        var x=(float[])source.Clone();
+        gate.Apply(x,1,0);
+        Check(x[500*ms]==0&&Math.Abs(x[640*ms]-.5)<1e-5&&x[750*ms]==1,"gentle pickup before the word");
+        Check(x.Skip(750*ms).Take(2550*ms).All(v=>v==1),"no dip during a quick breath");
+        Check(Math.Abs(x[3450*ms]-.5)<1e-5&&x.Skip(3600*ms).Take(950*ms).All(v=>v==0),"release then silence");
+        var page=Enumerable.Repeat(1f,2*r*2).ToArray();
+        gate.Apply(page,2,3100*ms);
+        for(int i=0;i<2*r;i++)Check(page[2*i]==x[3100*ms+i]&&page[2*i+1]==page[2*i],"stereo preview offset");
+        var tail=(float[])x.Clone();
+        gate.Apply(tail,1,0,LyricGate.TailMargin);
+        Check(tail.SequenceEqual(x),"tail cleanup leaves vocal fade intact");
+        var cfg=new Settings{Lyrics=gate,Trim=false,Bypass=true,AutoTiming=true,Reduction=0};
+        var render=Master.Render(source,null,cfg,n=>{});
+        Check(render.Vocal.SequenceEqual(x)&&source.All(v=>v==1),"auto timing applies one fade and keeps original");
+        Check(Master.Render(source,null,cfg,n=>{},render).Vocal.SequenceEqual(x),"same fade in preview");
+        Console.WriteLine("PASS early mic opening, sustained endings, short breaths, quiet gaps and preview");
+    }
+    static void PlaybackChecks(){
+        const int r=Audio.Rate,n=5*r;
+        var rng=new Random(752);
+        var song=new float[2*n];var dry=new float[n];var captured=new float[n];
+        for(int i=0;i<n;i++){
+            double t=i/(double)r;
+            float v=(float)(.08*Math.Sin(2*Math.PI*(190*t+7*t*t))+.14*(rng.NextDouble()-.5));
+            song[2*i]=song[2*i+1]=v;
+            dry[i]=(float)(.09*Math.Sin(2*Math.PI*(190*t+7*t*t)+.65*Math.Sin(24*t)));
+            if(i>=671)captured[i]=-.27f*song[2*(i-671)]+(float)(.002*(rng.NextDouble()-.5));
+        }
+        var audio=new PartAudio{Original=song};
+        var reference=audio.PlaybackReference(0);
+        Check(!PlaybackCheck.Scan(dry,0,reference).Found,"independent singing at the same pitch");
+        Check(!PlaybackCheck.Scan(new float[n],0,reference).Found,"silent take");
+        var leaked=new KeptVocal{Recorded=true,Raw=captured,File="song"};
+        var clean=new KeptVocal{Recorded=true,Raw=dry,File="song"};
+        var silent=new KeptVocal{Recorded=true,Raw=new float[n],File="song"};
+        var arr=new Arrangement{Words=new[]{new PartWord{Start=1,End=4}}};
+        var before=(float[])captured.Clone();
+        var rejected=TakeComp.Combine(silent,new[]{leaked},arr,null,reference);
+        Check(leaked.Blocked(r,4*r)&&rejected.Replaced==0&&rejected.Samples.All(v=>v==0),"reject playback donor");
+        var missing=TakeComp.Combine(leaked,new[]{silent},arr,null,reference);
+        Check(missing.Samples.Skip(r).Take(3*r).All(v=>v==0),"leave a gap without a clean take");
+        var fixedTake=TakeComp.Combine(leaked,new[]{clean},arr,null,reference);
+        Check(fixedTake.Replaced==1&&Math.Abs(fixedTake.Samples[2*r+30])>1e-5&&captured.SequenceEqual(before),"replace playback without changing raw");
+        Console.WriteLine("PASS recorded playback, matching pitch, clean replacement, silent fallback and raw preservation");
+    }
+    static void EntranceChecks(){
+        const int r=Audio.Rate,ms=r/1000;
+        var current=new KeptVocal{File="song",Raw=new float[9*r]};
+        var other=new KeptVocal{File="song",Raw=new float[9*r]};
+        // Identical long note except for a missed pickup on the selected take.
+        for(int i=820*ms;i<8*r;i++){
+            float sample=(float)(.10*Math.Sin(2*Math.PI*220*i/r));
+            other.Raw[i]=sample;
+            if(i>=1250*ms)current.Raw[i]=sample;
+        }
+        var arrangement=new Arrangement{Words=new[]{new PartWord{Start=1,End=8}}};
+        var guide=Enumerable.Repeat((byte)116,450).ToArray();
+        var pick=TakeComp.Combine(current,new[]{other},arrangement,guide);
+        Check(pick.Replaced==1&&pick.Samples[880*ms]==other.Raw[880*ms]&&current.Raw[880*ms]==0,"prefer complete early pickup on a long line");
+        Check(TakeComp.Combine(other,new[]{current},arrangement,guide).Replaced==0,"keep stronger entrance");
+        other.From=1100*ms;other.To=9*r;
+        Check(TakeComp.Combine(current,new[]{other},arrangement,guide).Replaced==0,"respect donor trim");
+        other.From=other.To=-1;
+        other.Repairs.Add(new VocalEdit(2*r,3*r,.5));
+        var repaired=TakeComp.Combine(current,new[]{other},arrangement,guide);
+        Check(repaired.Samples[2*r+452]==other.Raw[2*r+452]*.5f,"carry donor repair once");
+        current.Repairs.Add(new VocalEdit(4*r,4*r+30));
+        Check(TakeComp.Combine(current,new[]{other},arrangement,guide).Replaced==0,"protect edited phrase");
+        var x=(float[])other.Raw.Clone();x[r/3]=.08f;
+        int at=VocalBalance.FindFirstVoice(x,.07);
+        Check(at==820*ms,"ignore isolated tap when finding first note");
+        var page=x.Skip(200*ms).Take(r).ToArray();
+        VocalBalance.EaseLeadIn(x,at,0,.22);
+        VocalBalance.EaseLeadIn(page,at,200*ms,.22);
+        Check(x[r/3]<.01&&x.Skip(at).SequenceEqual(other.Raw.Skip(at)),"clean lead-in without fading first note");
+        Check(x.Skip(200*ms).Take(r).SequenceEqual(page),"preview lead-in uses take clock");
+        for(int i=0;i<r/2;i++)x[i]=(float)(.006*Math.Sin(2*Math.PI*220*i/r));
+        Check(VocalBalance.FindFirstVoice(x,.07)==0,"protect softly sung pickup");
+        Console.WriteLine("PASS first notes, quiet pickups, donor trims, repairs, preview and tap control");
+    }
+    static void PunchChecks(){
+        const int r=Audio.Rate,ms=r/1000;
+        var original=Enumerable.Range(0,6*r).Select(i=>(float)(.11*Math.Sin(i*2*Math.PI*180/r))).ToArray();
+        var safety=(float[])original.Clone();
+        var patch=new float[5*r];
+        var plan=new PunchSession(original,2*r,4*r,6*r,true);
+        Check(plan.Cue==2*r&&plan.Stitch(patch,2*r)==null,"no silent punch");
+        for(int i=0;i<patch.Length;i++)patch[i]=(float)(.003*Math.Sin(i*2*Math.PI*60/r));
+        Check(plan.Stitch(patch,2*r)==null,"constant room tone rejected");
+        Array.Clear(patch,0,patch.Length);
+        int offset=40*ms;
+        for(int i=2*r;i<4*r;i++)patch[i+offset]=-original[i];
+        var join=plan.Stitch(patch,2*r-offset);
+        Check(join.Origin==2*r&&join.Samples.Length==original.Length&&original.SequenceEqual(safety),"immutable punch source");
+        Check(join.Samples.Take(2*r).SequenceEqual(original.Take(2*r))&&join.Samples.Skip(4*r).SequenceEqual(original.Skip(4*r)),"no change outside selection");
+        Check(join.Samples[2*r+7]==original[2*r+7]||Math.Abs(join.Samples[2*r+7]-original[2*r+7])<.0001,"smooth join");
+        Check(Math.Abs(join.Samples[3*r+60]+original[3*r+60])<.00001,"calibrated punch clock");
+        var shorter=new PunchSession(original,2*r,3*r,9*r,false).Stitch(patch,2*r-offset);
+        Check(shorter.From>3*r&&shorter.To<7*r&&shorter.Samples.Skip(5*r).SequenceEqual(original.Skip(5*r)),"preserve waiting and stopping time");
+        var late=new PunchSession(original,2*r,9*r,11*r,true).Stitch(patch,7*r-offset);
+        Check(late.Samples.Length==9*r&&late.Samples.Take(6*r).SequenceEqual(original)&&late.Samples.Skip(6*r).Take(r).All(x=>x==0),"record missing ending");
+        var early=new PunchSession(original,2*r,0,r,true);
+        Check(early.Cue==0&&early.Stitch(patch,-2*r-offset).Samples.Skip(2*r).SequenceEqual(original),"punch before previous take");
+        Console.WriteLine("PASS punch-in clock, lead-in, crossfades, silent rollback, early and late joins");
+    }
+    static void OptionalHebrewChecks(){
+        string prior=Singlight.Studio.Home;
+        var root=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"SinglightTiming-"+Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(root);
+        try{
+            Singlight.Studio.Home=root;
+            var job=new Singlight.Studio();
+            int requests=0;
+            Action<Singlight.Studio,string> incomplete=(j,path)=>{
+                requests++;System.IO.File.WriteAllBytes(path,new byte[]{0,1,2});
+            };
+            Check(Singlight.HebrewTiming.Resolve(job,root,false,incomplete)==null&&requests==0,"Hebrew timing opt out");
+            bool rejected=false;
+            try{Singlight.HebrewTiming.Resolve(job,root,true,incomplete);}
+            catch(System.IO.InvalidDataException){rejected=true;}
+            Check(rejected&&requests==1&&System.IO.Directory.GetFiles(root).Length==0,"incomplete model rejected and cleaned up");
+            using(var cancel=new CancellationTokenSource()){
+                job.Cancel=cancel.Token;bool aborted=false;
+                try{Singlight.HebrewTiming.Resolve(job,root,true,(j,path)=>{incomplete(j,path);cancel.Cancel();});}
+                catch(OperationCanceledException){aborted=true;}
+                Check(aborted&&System.IO.Directory.GetFiles(root).Length==0,"cancel clears partial Hebrew timing file");
+            }
+        }finally{
+            Singlight.Studio.Home=prior;
+            System.IO.Directory.Delete(root);
+        }
+        Console.WriteLine("PASS optional Hebrew timing opt-out, invalid transfer and cancellation");
+    }
     internal static void Run(){
+        OptionalHebrewChecks();
+        PunchChecks();
+        EntranceChecks();
+        PlaybackChecks();
+        LyricGateChecks();
+        VocalBalanceChecks();
         VocalTimingChecks();
         WordChecks();ParagraphChecks();
         const int r=48000;

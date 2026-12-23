@@ -98,7 +98,7 @@ namespace VoiceRoom {
                     if(baseLine.Length!=v.Count){safe=false;break;}
                     for(int j=0;j<v.Count;j++){
                         var current=w[v.First+j];
-                        if(current.TextEdited||w[u.First+j].TextEdited||Math.Abs(current.Start-baseLine[j].Start)>.001||
+                        if(current.TimingEdited||w[u.First+j].TimingEdited||current.TextEdited||w[u.First+j].TextEdited||Math.Abs(current.Start-baseLine[j].Start)>.001||
                             Math.Abs(current.End-baseLine[j].End)>.001)safe=false;
                     }
                 }

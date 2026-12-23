@@ -44,7 +44,7 @@ namespace VoiceRoom {
             foreach(string name in new[]{"DarkColors","LightColors"}){
                 bool activeButton=(name=="LightColors")==paper;
                 Btn(name).Background=Studio.BrushFor(activeButton?"AccentWash":"Control");
-                Btn(name).Foreground=Studio.BrushFor(activeButton?"Accent":"Subtle");
+                Btn(name).Foreground=Studio.BrushFor(activeButton?"AccentText":"Subtle");
             }
         };
         Bind("DarkColors",()=>choice.SelectedItem=lastDark);

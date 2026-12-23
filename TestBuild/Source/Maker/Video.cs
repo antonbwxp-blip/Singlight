@@ -184,7 +184,8 @@ namespace Singlight {
     using(var path=new GraphicsPath()){
      path.AddEllipse(798,125,324,324);g.SetClip(path);
      using(var b=new SolidBrush(palette.Paper?palette.Canvas:Shade(color,.33)))g.FillPath(b,path);
-     if(!preview&&File.Exists(p.PathFor("Cover.png"))){using(var art=Image.FromFile(p.PathFor("Cover.png")))g.DrawImage(art,798,125,324,324);}
+     string coverPath=preview?null:YouTube.ProjectCover(p);
+     if(File.Exists(coverPath)){using(var art=Image.FromFile(coverPath))g.DrawImage(art,798,125,324,324);}
      else{using(var b=new SolidBrush(color))for(int i=0;i<15;i++){int hh=30+random.Next(160);g.FillRectangle(b,843+i*16,287-hh/2,9,hh);}}
      g.ResetClip();
     }

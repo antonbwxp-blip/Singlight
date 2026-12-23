@@ -28,6 +28,7 @@ namespace Singlight {
   public string Title,Artist,Original,Hash,Theme;
   public List<Line> Draft;
   public string LyricSource;
+  public string[] DetectedLanguages;
   public double[] ParagraphTimes;
   [ScriptIgnore] public string Reference;
   [ScriptIgnore] public List<Line> TimingPreview;
@@ -84,6 +85,7 @@ namespace Singlight {
    }
    return PathFor(name);
   }
+  [ScriptIgnore] internal string CustomCoverName{get{return SafeFiles.Name("Cover.Singlight.png",ProjectCopy);}}
   public string PathFor(string name){
    if(name=="Song.singlight")name=SafeFiles.Name(name,ProjectCopy);
    if(name=="Lyrics.lrc")name=SafeFiles.Name(name,LyricsCopy);
@@ -220,6 +222,39 @@ namespace Singlight {
   public string Work;
   public Project Song;
   internal static string TempRoot(){return VoiceRoom.Preferences.DataPath("Temp",Path.GetTempPath());}
+  internal string[] LanguagePreview;
+  internal static void ReadLanguage(List<string> found,string message){
+   var match=Regex.Match(message,@"auto-detected language:\s*([a-z]{2,3})\s*\(p\s*=\s*([0-9.]+)\)");
+   double confidence;
+   if(!match.Success||!Double.TryParse(match.Groups[2].Value,NumberStyles.AllowDecimalPoint,CI,out confidence)||confidence<.80)return;
+   string code=match.Groups[1].Value;
+   if(!found.Contains(code))found.Add(code);
+  }
+  internal static string[] ScanLanguages(string path,CancellationToken token){
+   var job=new Studio{Cancel=token,Work=Temp()};
+   try{
+    string format=InputFormat(path);
+    if(format==null)return new string[0];
+    string input="-protocol_whitelist file,pipe -f "+format+" -i "+Q(path);
+    string meta=job.Run("ffmpeg.exe","-nostdin -hide_banner "+input+" -t 0 -map 0:a:0 -f null -");
+    var duration=Regex.Match(meta,@"Duration: (\d+:\d+:\d+\.\d+)");
+    double seconds=duration.Success?Parse(duration.Groups[1].Value):0;
+    var clips=new List<string>();
+    int count=seconds>=90?3:seconds>=44?2:1;
+    for(int i=0;i<count;i++){
+     // Keep the sample within one section so a language switch at its edge
+     // does not let the next section dominate recognition.
+     double span=seconds/count;
+     double start=i*span+Math.Max(0,(span-24)*.6);
+     string clip="language"+i+".wav";
+     job.FF("-ss "+F(start)+" "+input+" -t "+F(span>0?Math.Min(24,span):24)+" -map 0:a:0 -vn -ar 16000 -ac 1 "+clip);
+     if(new FileInfo(job.W(clip)).Length>64000)clips.Add(clip);
+    }
+    var found=new List<string>();
+    if(clips.Count>0)job.Run("whisper-cli.exe","-dl -l auto -t 4 -m "+Q(Engine("lyrics.bin"))+" "+String.Join(" ",clips),s=>ReadLanguage(found,s));
+    return found.ToArray();
+   }finally{Cleanup(job.Work);}
+  }
   public static string Temp(){var s=Path.Combine(TempRoot(),"Singlight-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(s);return s;}
   public static void Cleanup(string dir){
    if(!String.IsNullOrEmpty(dir)&&Path.GetDirectoryName(dir)==TempRoot().TrimEnd('\\')&&Regex.IsMatch(Path.GetFileName(dir),@"^Singlight-[0-9a-f]{32}$"))
@@ -287,6 +322,7 @@ namespace Singlight {
    if(needVoice)SafeFiles.Copy(vocals,copy.PathFor("ACappella.mp3"),Cancel);
    if(copy.Dual||copy.StoredOriginal)SafeFiles.Copy(original,copy.PathFor("Original.singlight.mp3"),Cancel);
    copy.Original=KeepVocals?copy.PathFor("Instrumental.mp3"):needFull?copy.PathFor("Original.singlight.mp3"):"";
+   if(File.Exists(source.PathFor(source.CustomCoverName)))SafeFiles.Copy(source.PathFor(source.CustomCoverName),copy.PathFor(copy.CustomCoverName),Cancel);
    foreach(string asset in new[]{"Cover.png","Wave.dat"})if(File.Exists(source.ForListening(asset)))SafeFiles.Copy(source.ForListening(asset),copy.PathFor(asset),Cancel);
    copy.Save();Song=copy;
   }
@@ -318,7 +354,7 @@ namespace Singlight {
     string stem=Path.Combine(output,name.TrimEnd(' ','.')+(SkipVideo?" - Live lyrics":VocalsOnly?" - A Cappella":KeepVocals?" - With vocals":" - Karaoke")),folder=stem;
     for(int n=2;Directory.Exists(folder)||File.Exists(folder);n++)folder=stem+" ("+n+")";
     Directory.CreateDirectory(folder);
-    Song=new Project{OutputsSelected=true,NoVideo=SkipVideo,LiveAudio=CreateLive,VideoOnly=!CreateLive,DetectedKey=DetectedKey,OriginalKey=OriginalKey,NamedVideo=true,ACappella=ACappella,VocalsOnly=VocalsOnly,Dual=!KeepVocals&&!InstrumentalOnly,KeepVocals=KeepVocals,ExplicitVocalName=KeepVocals,UltraRemoval=ultra,EnhancedRemoval=hq,VocalMode=KeepVocals?2:hq?1:0,Original=file,Hash=sig,Title=title,Artist=artist,AudioStem=SongName.Stem(artist,title),Duration=duration,Folder=folder,Theme=theme,Height=height};
+    Song=new Project{DetectedLanguages=LanguagePreview,OutputsSelected=true,NoVideo=SkipVideo,LiveAudio=CreateLive,VideoOnly=!CreateLive,DetectedKey=DetectedKey,OriginalKey=OriginalKey,NamedVideo=true,ACappella=ACappella,VocalsOnly=VocalsOnly,Dual=!KeepVocals&&!InstrumentalOnly,KeepVocals=KeepVocals,ExplicitVocalName=KeepVocals,UltraRemoval=ultra,EnhancedRemoval=hq,VocalMode=KeepVocals?2:hq?1:0,Original=file,Hash=sig,Title=title,Artist=artist,AudioStem=SongName.Stem(artist,title),Duration=duration,Folder=folder,Theme=theme,Height=height};
     try{FF(input+" -map 0:v:0 -an -frames:v 1 -vf scale=640:640:force_original_aspect_ratio=increase,crop=640:640 cover.png");if(File.Exists(W("cover.png")))File.Copy(W("cover.png"),Song.PathFor("Cover.png"));}catch(Exception){Cancel.ThrowIfCancellationRequested();}
     if(lrc!=null){
      if(Path.GetDirectoryName(lrc)==Path.Combine(Home,"timings") && Path.GetFileNameWithoutExtension(lrc)!=sig)throw new Exception("This recording changed. Choose the recording again before using its saved lyrics.");
@@ -531,8 +567,10 @@ namespace Singlight {
     SpeechClip(name,a,b);
     clips.Add(name);
    }
+   var detected=new List<string>();
    int part=0;Report(59,"Listening to the vocal track");
    Action<string> recognize=mode=>Run("whisper-cli.exe",mode+"-m "+Q(Engine("lyrics.bin"))+" -l "+language+" -t "+AnalysisThreads+" -ojf -pp -ml 180 -sow -sns -mc 0 -bs 5 -bo 5 "+string.Join(" ",clips),s=>{
+    if(language=="auto")ReadLanguage(detected,s);
     if(s.Contains("processing '"))part=Math.Min(part+1,clips.Count);
     var m=Regex.Match(s,@"progress =\s*(\d+)%");if(m.Success){int pc=(Math.Max(0,part-1)*100+int.Parse(m.Groups[1].Value))/clips.Count;Report(59+pc*16/100,"Transcribing lyrics   ·   "+pc+"%");}
    });
@@ -542,6 +580,7 @@ namespace Singlight {
     if(SafeFiles.Locked(ex))throw;
     Report(60,"Retrying with standard transcription");recognize("");
    }
+   if(detected.Count>0)Song.DetectedLanguages=detected.Concat(LanguagePreview??new string[0]).Distinct().ToArray();
    for(int k=0;k<clips.Count;k++){
     double a=times[k],limit=Math.Min(Song.Duration,(sections[k].Item2+10)*.05);
     if(k+1<sections.Count)limit=Math.Min(limit,sections[k+1].Item1*.05);

@@ -14,7 +14,7 @@ namespace VoiceRoom {
     public string Text,Voice,Section,Cast;
     public double Start,End;
     public int Row,Group;
-    public bool TextEdited,Manual,Estimate,BreakBefore,BreakEdited,Sound;
+    public bool TextEdited,Manual,Estimate,BreakBefore,BreakEdited,Sound,TimingEdited;
     public PartRole Role;
     public string Label(){return Cast??Voice??(Group==3?"Both":Group==2?"Voice B":"Voice A");}
     internal PartWord Copy(){return (PartWord)MemberwiseClone();}

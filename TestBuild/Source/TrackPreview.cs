@@ -67,6 +67,7 @@ namespace VoiceRoom {
     }
     void SeekViewer(double songTime,bool resume){
         if(!OnRecord||Locked||ToolsOpen||!HasTrack||stage!=null)return;
+        if(PunchArmed&&Marked){markStart=markEnd=-1;UpdateEditor();}
         if(!TakeTimeline){SeekTrack(songTime,resume);return;}
         Seek(TakePosition(songTime),resume);
         pausedTake=!resume;
@@ -101,7 +102,7 @@ namespace VoiceRoom {
             if(drawingTrack||!HasTrack||Locked)return;
             if(scrubbingTrack){
                 if(TakeTimeline){
-                    position=TakePosition(slider.Value);
+                    position=TakePosition(slider.Value);RevealSeek();
                     ShowPosition();
                     trackTime=Math.Max(0,Math.Min(TrackSeconds,VideoPosition(position)));
                 }else trackTime=slider.Value;
@@ -110,11 +111,24 @@ namespace VoiceRoom {
             }else SeekViewer(slider.Value,trackPreview!=null||play!=null);
         };
         Win.PreviewKeyDown+=(s,e)=>{
-            if(!OnRecord||e.Handled||stage!=null||!HasTrack||Locked||ToolsOpen||e.Key!=Key.Space||
-               e.OriginalSource is TextBoxBase||e.OriginalSource is ComboBox||e.OriginalSource is CheckBox||
+            if(!OnRecord||e.Handled||Locked||e.Key!=Key.Space||
+               e.OriginalSource is TextBoxBase||e.OriginalSource is ComboBox||e.OriginalSource is CheckBox&&play==null&&trackPreview==null&&toolPlayer==null||
                Keyboard.Modifiers!=ModifierKeys.None)return;
-            e.Handled=true;if(!e.IsRepeat)ToggleTrackPreview();
+            if(ToolsOpen){
+                if(toolPlayer==null)return;
+                e.Handled=true;if(!e.IsRepeat)StopToolPlayer();
+                return;
+            }
+            if(stage!=null||!HasTrack&&!Have)return;
+            e.Handled=true;
+            if(!e.IsRepeat&&!scrubbingTrack&&!dragWave&&!panWave&&!ToggleEditedTake())ToggleTrackPreview();
         };
+    }
+    // Space and stage clicks must stay on the transport being edited.
+    bool ToggleEditedTake(){
+        if(trackPreview!=null||!Have||Samples(selected)==null)return false;
+        if(play==null&&!pausedTake&&HasTrack)return false;
+        Listen();return true;
     }
     void EndTrackSeek(){
         if(!scrubbingTrack)return;
@@ -140,6 +154,7 @@ namespace VoiceRoom {
     void DrawTrack(double seconds){
         if(!HasTrack||stage!=null)return;
         double v=Math.Max(0,Math.Min(TrackSeconds,seconds));
+        WordCursor(v);
         drawingTrack=true;
         try{
             Slide("TrackSeek").Value=v;

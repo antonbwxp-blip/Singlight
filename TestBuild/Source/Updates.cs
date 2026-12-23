@@ -142,7 +142,7 @@ namespace VoiceRoom {
             manual.IsEnabled=false;show("Checking...");
             try{
                 var result=await Task.Run(()=>Check(m=>button.Dispatcher.BeginInvoke((Action)(()=>show(m)))));
-                show(result);if(result.StartsWith("Ready")){button.Content="Update ready";button.Foreground=Studio.BrushFor("Accent");}
+                show(result);if(result.StartsWith("Ready")){button.Content="Update ready";button.Foreground=Studio.BrushFor("AccentText");}
             }catch(InvalidDataException){show("Release verification failed");}
             catch(Exception){show("Check or download failed. Retry later.");}
             finally{manual.IsEnabled=true;}

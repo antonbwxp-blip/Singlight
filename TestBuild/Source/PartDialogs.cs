@@ -86,9 +86,12 @@ namespace VoiceRoom {
             };
             range("Text size",A.Size,25,72,v=>copy.Size=v);
             range("Vertical position",A.Height,5,95,v=>copy.Height=v);
-            var font=new ComboBox{ItemsSource=LyricStage.Fonts,SelectedIndex=A.Font};
-            Caption(panel,"Typeface");panel.Children.Add(font);
-            font.SelectionChanged+=delegate{copy.Font=font.SelectedIndex;paint();};
+            var shared=LyricFontChoice.Current;
+            if(shared==null){
+                var font=new ComboBox{ItemsSource=LyricStage.Fonts,SelectedIndex=A.Font};
+                Caption(panel,"Song font");panel.Children.Add(font);
+                font.SelectionChanged+=delegate{copy.Font=font.SelectedIndex;paint();};
+            }else Caption(panel,"Lyric font · "+shared.Name+"\nChoose Use song font in Settings to edit this song’s typeface.");
             var color=new ComboBox{ItemsSource=new[]{"Studio theme","Sunset","Blue hour","Midnight","Aurora"},SelectedIndex=A.Color};
             Caption(panel,"Background");panel.Children.Add(color);
             color.SelectionChanged+=delegate{copy.Color=color.SelectedIndex;paint();};

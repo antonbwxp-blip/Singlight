@@ -110,6 +110,7 @@ namespace VoiceRoom {
         ActionOn("Play",()=>{if(reviewing){Pause();reviewing=false;Seek(now,true);}else Toggle();});ActionOn("First",()=>Seek(A.FirstLineCue,true));
         ActionOn("Start",()=>Seek(0,speaker!=null));ActionOn("Expand",Expand);
         InitPreviewSize();ActionOn("RecordMix",Transfer);
+        ActionOn("StageArt",()=>{if(book!=null&&!loading&&!inTake&&EditCover!=null)EditCover(project);});
         stage.BindPlayback(Slide("Volume"),delegate{
             if(shown&&!ended&&!inTake&&!loading&&!scrub&&audio!=null&&book!=null&&View.IsEnabled)Toggle();
         });
@@ -149,8 +150,14 @@ namespace VoiceRoom {
         if(full)Expand();
     }
     internal void RefreshCueBall(){stage.RefreshCueBall();}
+    internal void PreviewPalette(){if(stage.IsVisible)stage.PreviewPalette();}
     internal void ThemeChanged(){
         if(book==null)return;
+        var font=LyricStage.Face(A.Font);
+        foreach(var chip in chips){
+            var text=(TextBlock)chip.Child;
+            if(!font.Equals(text.FontFamily))text.FontFamily=font;
+        }
         stage.ThemeChanged();Paint();
     }
     internal bool Close(){
@@ -215,7 +222,7 @@ namespace VoiceRoom {
         UI<TextBlock>("Empty").Visibility=book==null?Visibility.Visible:Visibility.Collapsed;
         UI<Border>("EditPanel").IsEnabled=ready;
         UI<Grid>("Header").IsEnabled=!inTake;
-        foreach(string name in new[]{"PartsBar","Mode","FinalMode","Corrections"})UI<FrameworkElement>(name).IsEnabled=ready&&!inTake;
+        foreach(string name in new[]{"PartsBar","Mode","FinalMode","Corrections","StageArt"})UI<FrameworkElement>(name).IsEnabled=ready&&!inTake;
         if(!ready||inTake)UI<Border>("CorrectionMenu").Visibility=Visibility.Collapsed;
         B("CalibrateTiming").IsEnabled=ready&&audio!=null&&!inTake&&lookup==null&&recognizing==null&&calibrating==null;
         B("CheckCredits").IsEnabled=ready&&!inTake&&recognizing==null&&calibrating==null;
@@ -250,17 +257,54 @@ namespace VoiceRoom {
         exports.Margin=stacked?new Thickness(0,5,0,0):new Thickness(0);
     }
     internal const int RecordedMode=4;
+    internal sealed class VideoResolution {
+        internal static readonly VideoResolution HD=new VideoResolution("HD 720p",720);
+        internal static readonly VideoResolution FullHD=new VideoResolution("Full HD 1080p",1080);
+        internal static readonly VideoResolution UHD=new VideoResolution("4K UHD",2160);
+        internal readonly string Name;
+        internal readonly int Width,Height;
+        VideoResolution(string name,int height){Name=name;Height=height;Width=height*16/9;}
+        public override string ToString(){return Name+"  ·  "+Width+" × "+Height;}
+    }
+    internal static ComboBox VideoResolutionPicker(StackPanel body){
+        var row=new DockPanel{Margin=new Thickness(0,14,0,0)};
+        row.Children.Add(new TextBlock{Text="Resolution",VerticalAlignment=VerticalAlignment.Center,
+            FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,0,18,0)});
+        var picker=new ComboBox{ItemsSource=new[]{VideoResolution.HD,VideoResolution.FullHD,VideoResolution.UHD},
+            SelectedItem=VideoResolution.FullHD,Height=35,
+            ToolTip="All sizes export at 30 fps. 720p is fastest. 4K takes longer and usually creates a larger file."};
+        System.Windows.Automation.AutomationProperties.SetName(picker,"Resolution");
+        row.Children.Add(picker);body.Children.Add(row);
+        return picker;
+    }
     static string AudioLabel(int mode){
         return mode==RecordedMode?"Recorded mix":PartRequest.LiveModes[mode];
     }
-    int ChooseVideoAudio(out bool fast){
+    internal static readonly string[] VideoStyles={"Karaoke video","Lyrics video","No lyrics"};
+    internal static ComboBox VideoStylePicker(StackPanel body){
+        var row=new DockPanel();
+        row.Children.Add(new TextBlock{Text="Video style",VerticalAlignment=VerticalAlignment.Center,
+            FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,0,18,0)});
+        var picker=new ComboBox{ItemsSource=VideoStyles,SelectedIndex=0,Height=35};
+        System.Windows.Automation.AutomationProperties.SetName(picker,"Video style");
+        row.Children.Add(picker);body.Children.Add(row);
+        var hint=new TextBlock{Foreground=StudioColors.Get("Subtle"),FontSize=13,TextWrapping=TextWrapping.Wrap,
+            Margin=new Thickness(0,6,0,14)};
+        var hints=new[]{"Timed word fills and cues follow your karaoke settings.",
+            "All lines scroll without word fills, the ball or singer cues.",
+            "Just the animated record, spectrum and background."};
+        hint.Text=hints[0];
+        picker.SelectionChanged+=delegate{if(picker.SelectedIndex>=0)hint.Text=hints[picker.SelectedIndex];};
+        body.Children.Add(hint);
+        return picker;
+    }
+    int ChooseVideoAudio(out VideoResolution resolution,out VideoStyle style){
         bool available=CanUseVideoRecording();
         int choice=available?RecordedMode:recordParts.FinalMode;
-        var speed=new CheckBox{Content="Faster export (720p)",Foreground=StudioColors.Get("Text"),
-            Margin=new Thickness(0,16,0,0),VerticalContentAlignment=VerticalAlignment.Center,
-            ToolTip="Use a smaller picture to shorten rendering. Both options keep 30 frames per second."};
-        bool ok=LiveLyricsPane.Dialog(Win,"Choose video audio","Next",body=>{
-            LiveLyricsPane.Caption(body,"Choose a soundtrack for your lyric video. Full HD 1080p is the default.");
+        ComboBox picker=null,size=null;
+        bool ok=LiveLyricsPane.Dialog(Win,"Create video","Next",body=>{
+            picker=VideoStylePicker(body);
+            body.Children.Add(new TextBlock{Text="Soundtrack",FontWeight=FontWeights.SemiBold});
             var descriptions=new[]{
                 "Use the parts assigned in Who sings.",
                 "Music with the original singers.",
@@ -284,9 +328,10 @@ namespace VoiceRoom {
                 radio.Checked+=delegate{choice=id;};
                 body.Children.Add(radio);
             }
-            body.Children.Add(speed);
+            size=VideoResolutionPicker(body);
         },()=>choice==RecordedMode&&!CanUseVideoRecording()?"This recording is no longer available. Choose another track.":null);
-        fast=speed.IsChecked==true;
+        style=(VideoStyle)Math.Max(0,picker.SelectedIndex);
+        resolution=(VideoResolution)size.SelectedItem;
         return ok?choice:-1;
     }
     void CreateVideo(){
@@ -295,15 +340,16 @@ namespace VoiceRoom {
         var request=recordParts;
         var project=request.Song;
         int zoom=recordDisplay.DisplayPercent;
-        bool fast;
-        int mode=ChooseVideoAudio(out fast);
+        VideoResolution resolution;VideoStyle style;
+        int mode=ChooseVideoAudio(out resolution,out style);
         if(mode<0||request!=recordParts)return;
-        string quality=fast?"720p":"Full HD 1080p";
+        string visual=VideoStyles[(int)style];
+        string quality=resolution.Name;
         string name=project.Title+(string.IsNullOrWhiteSpace(project.Artist)?"":" - "+project.Artist);
         foreach(char c in Path.GetInvalidFileNameChars())name=name.Replace(c,'_');
-        var picker=new SaveFileDialog{Title="Create video · "+AudioLabel(mode)+" · "+quality,
+        var picker=new SaveFileDialog{Title=visual+" · "+AudioLabel(mode)+" · "+quality,
             Filter="MP4 video (*.mp4)|*.mp4",DefaultExt=".mp4",OverwritePrompt=true,
-            FileName=name+" ("+AudioLabel(mode)+").mp4",InitialDirectory=project.Folder};
+            FileName=name+" ("+visual+" - "+AudioLabel(mode)+").mp4",InitialDirectory=project.Folder};
         if(picker.ShowDialog(Win)!=true)return;
         string path=picker.FileName;
         if(!String.Equals(Path.GetExtension(path),".mp4",StringComparison.OrdinalIgnoreCase)){
@@ -317,7 +363,7 @@ namespace VoiceRoom {
         var body=new StackPanel{Margin=new Thickness(24)};dialog.Content=body;
         var label=new TextBlock{Text="Preparing audio…",FontSize=18,FontWeight=FontWeights.SemiBold};
         body.Children.Add(label);
-        LiveLyricsPane.Caption(body,AudioLabel(mode)+"   ·   "+quality+"   ·   30 fps");
+        LiveLyricsPane.Caption(body,visual+" · "+AudioLabel(mode)+" · "+quality+" · 30 fps");
         var bar=new ProgressBar{Height=6,Maximum=1,Margin=new Thickness(0,14,0,20),Foreground=StudioColors.Get("Accent")};
         body.Children.Add(bar);
         var cancel=new Button{Content="Cancel",HorizontalAlignment=HorizontalAlignment.Right,MinWidth=90};
@@ -331,7 +377,7 @@ namespace VoiceRoom {
                     var take=mode==RecordedMode?await VideoRecording():null;
                     stop.Token.ThrowIfCancellationRequested();
                     await LiveLyricsPane.ExportLive(project,request.Score.Copy(),request.Audio,mode,zoom,path,replace,stop.Token,
-                        progress=>{bar.Value=progress;label.Text="Creating video   "+(int)(progress*100)+"%";},take,mode==RecordedMode?request.FinalMode:mode,fast);
+                        progress=>{bar.Value=progress;label.Text="Creating video   "+(int)(progress*100)+"%";},take,mode==RecordedMode?request.FinalMode:mode,resolution,style);
                     Say("Video saved to "+path);
                 }catch(OperationCanceledException){Say("Video cancelled.");}
                 catch(Exception ex){Say("Video could not be saved.");MessageBox.Show(dialog,ex.Message,"Create video");}
@@ -346,10 +392,14 @@ namespace VoiceRoom {
     // Render a separate stage on the WPF dispatcher. Frame time comes from the
     // audio sample index, so a slow encoder cannot drop frames or shift lyrics.
     internal static async Task ExportLive(Project song,Arrangement score,PartAudio source,int mode,int zoom,
-        string path,bool replace,CancellationToken token,Action<double> progress,Result take=null,int? visualMode=null,bool fast=false){
+        string path,bool replace,CancellationToken token,Action<double> progress,Result take=null,int? visualMode=null,Studio.VideoResolution resolution=null,VideoStyle style=VideoStyle.Karaoke){
         const int RecordedMode=Studio.RecordedMode;
         const int fps=30,step=Audio.Rate/fps;
-        int width=fast?1280:1920,height=fast?720:1080;
+        resolution=resolution??Studio.VideoResolution.FullHD;
+        int width=resolution.Width,height=resolution.Height;
+        // Rasterize the same 1080p composition at double density for UHD.
+        // This keeps line breaks, margins and cue positions identical.
+        int density=resolution==Studio.VideoResolution.UHD?2:1;
         // The mastered mix already contains its backing, key and trim. Use the
         // exact stereo buffer and advance the lyric and spectrum clocks together.
         float[] recorded=mode==RecordedMode&&take!=null?take.Mix:null;
@@ -375,16 +425,17 @@ namespace VoiceRoom {
             },token);
             token.ThrowIfCancellationRequested();
             var screen=new LyricStage{LiveControls=true,CornerRadius=new CornerRadius(0)};
-            screen.PrepareExport();screen.Artwork(song);screen.SetScale(zoom);screen.Reset(score,visualMode??(recorded==null?mode:0));
-            var rect=new Rect(0,0,width,height);
+            screen.PrepareExport(style);screen.Artwork(song,640*density);screen.SetScale(zoom);screen.Reset(score,visualMode??(recorded==null?mode:0));
+            var rect=new Rect(0,0,width/density,height/density);
             screen.Measure(rect.Size);screen.Arrange(rect);screen.UpdateLayout();
-            var frame=new System.Windows.Media.Imaging.RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+            var frame=new System.Windows.Media.Imaging.RenderTargetBitmap(width,height,96*density,96*density,PixelFormats.Pbgra32);
             var pixels=new byte[width*height*4];
             var samples=new byte[step*4];
             var spectrum=new OutputWindow(2,origin*2);
             string args="-nostdin -hide_banner -loglevel error -f rawvideo -pix_fmt bgra -s "+width+"x"+height+" -framerate 30 -i pipe:0 "+
                 "-f s16le -ar 48000 -ac 2 -i "+Singlight.Studio.Q(raw)+
-                " -c:v libx264 -preset veryfast -crf 17 -pix_fmt yuv420p -c:a aac -b:a 256k -movflags +faststart -n "+Singlight.Studio.Q(video);
+                " -c:v libx264 -preset veryfast -crf 17"+(density==2?" -threads:v "+Math.Min(8,Environment.ProcessorCount):"")+
+                " -pix_fmt yuv420p -c:a aac -b:a 256k -movflags +faststart -n "+Singlight.Studio.Q(video);
             var start=new System.Diagnostics.ProcessStartInfo(Audio.Ffmpeg,args){
                 UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true};
             using(var pcm=File.OpenRead(raw))
@@ -504,7 +555,7 @@ namespace VoiceRoom {
            current.Lead!=null||p.Lines.Any(l=>l.Check=="Edited"))return false;
         for(int i=0;i<current.Words.Length;i++){
             var w=current.Words[i];var first=original.Words[i];
-            if(w.Manual||w.TextEdited||w.BreakEdited||w.Sound||w.Role!=PartRole.Me||w.Cast!=null||
+            if(w.Manual||w.TimingEdited||w.TextEdited||w.BreakEdited||w.Sound||w.Role!=PartRole.Me||w.Cast!=null||
                w.Text!=first.Text||w.Row!=first.Row||w.Start!=first.Start||w.End!=first.End)return false;
         }
         return true;
@@ -606,7 +657,10 @@ namespace VoiceRoom {
         var target=A;var copy=A.Copy();var p=project;var track=audio;int before=revision;
         State();Status("Checking word timing against the isolated vocals…");
         try{
-            int changed=await Task.Run(()=>Singlight.VocalClock.Calibrate(copy,p,track,job.Token));
+            IProgress<string> progress=new Progress<string>(message=>{
+                if(!ended&&shown&&job==calibrating&&!job.IsCancellationRequested)Status(message);
+            });
+            int changed=await Task.Run(()=>Singlight.VocalClock.Calibrate(copy,p,track,job.Token,progress.Report));
             if(ended||!shown||job!=calibrating||book==null||inTake||track!=audio)return;
             if(target!=A||revision!=before||dragging){
                 Status("The arrangement changed. Run timing calibration again when ready.");return;

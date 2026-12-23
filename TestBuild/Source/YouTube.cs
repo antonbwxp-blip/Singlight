@@ -146,6 +146,10 @@ namespace Singlight {
         return null;
     }
     internal static string ProjectCover(Project p){
+        string custom=p.PathFor(p.CustomCoverName);
+        return File.Exists(custom)?custom:OriginalCover(p);
+    }
+    internal static string OriginalCover(Project p){
         string path=p.PathFor("Cover.png");
         if(File.Exists(path))return path;
         return LocalCover(Path.GetDirectoryName(p.Folder),p.Artist,p.Title,p.Duration);

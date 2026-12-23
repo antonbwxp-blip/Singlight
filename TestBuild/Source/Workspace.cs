@@ -68,13 +68,16 @@ namespace VoiceRoom {
     public int RecentHeight,SessionWidth=292;
     public double RecordVolume=85,LiveVolume=68;
     public bool VocalStudioHidden,HideCueBall,MuteBetweenLyrics,DisableAutoBestTake;
+    public bool PlayOnWaveClick,DisableHebrewDownload;
+    public bool ShowWordLane=true;
     public bool SlideOnHeldNotes=true;
     public int CueBallPercent=100,LetterOutlinePercent=100;
     public bool OuterGlow;
+    public string LyricFont="";
     public string LyricEffect="Liquid Light";
     public string MusicBackground="Silk Waves";
     public int LiveWordSize=17,LiveEditorPercent=55,RecordLyricPercent=100,LiveLyricPercent=100;
-    public int AudioFormat=1,TimelineHeight=200,ExportMode=0,VideoVersions;
+    public int AudioFormat=1,TimelineHeight=200,SongTimelineHeight=148,ExportMode=0,VideoVersions;
     public string[] RecentVideos=new string[0];
     public bool HideRecents,RecentsInitialized,MuteCompletion,EnhancedRemoval,UltraRemoval;
     public Snapshot Last;
@@ -83,6 +86,8 @@ namespace VoiceRoom {
     public string InputDevice;
     public MicCalibration Calibration;
     public int FontPercent=100;
+    public Dictionary<string,Dictionary<string,string>> ThemeColors=new Dictionary<string,Dictionary<string,string>>();
+    public Dictionary<string,string> ThemeBases=new Dictionary<string,string>();
     public string Appearance="Studio",VideoColors="Aurora";
     public Dictionary<string,Snapshot> Custom=new Dictionary<string,Snapshot>();
     static string FilePath{
@@ -151,6 +156,17 @@ namespace VoiceRoom {
         };
         Win.StateChanged+=delegate{resize();};Win.Loaded+=delegate{resize();};resize();
     }
+    void InitLyricFont(ComboBox font,Action redraw){
+        font.ItemsSource=LyricFontChoice.All;
+        font.SelectedItem=LyricFontChoice.Current??LyricFontChoice.All[0];
+        font.SelectionChanged+=delegate{
+            var choice=font.SelectedItem as LyricFontChoice;
+            if(choice==null)return;
+            Preferences.Data.LyricFont=choice.Key;
+            redraw();
+            if(!Preferences.Save())Say("Lyric font changed for this session only.");
+        };
+    }
     void InitSettings(){
         var button=Btn("SettingsButton");
         var popup=Get<Popup>("SettingsPopup");
@@ -178,6 +194,13 @@ namespace VoiceRoom {
             background.Children.Add(choice);layers.Add(choice);
         }
         describe();
+        var font=Pick("LyricFont");
+        var download=Get<CheckBox>("HebrewDownload");
+        download.IsChecked=!Preferences.Data.DisableHebrewDownload;
+        download.Click+=delegate{
+            Preferences.Data.DisableHebrewDownload=download.IsChecked!=true;
+            if(!Preferences.Save())Say("The Hebrew download setting changed for this session only.");
+        };
         var effect=Pick("LyricEffect");
         var ball=Get<CheckBox>("ShowCueBall");
         var glow=Get<CheckBox>("OuterGlow");
@@ -265,15 +288,17 @@ namespace VoiceRoom {
             new CustomPopupPlacement(new Point(target.Width-size.Width-32,target.Height-14),PopupPrimaryAxis.Horizontal)};
         button.Click+=delegate{popup.IsOpen=!popup.IsOpen;};
         popup.Opened+=delegate{
+            // Enumerate local typefaces only when the chooser is first needed.
+            if(font.ItemsSource==null)InitLyricFont(font,redrawLyrics);
             Get<ScrollViewer>("SettingsScroll").ScrollToTop();
             button.Background=BrushFor("AccentWash");
         };
         popup.Closed+=delegate{button.Background=BrushFor("Tray");};
         Action close=delegate{popup.IsOpen=false;button.Focus();};
         Btn("CloseSettings").Click+=delegate{close();};
-        card.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&!Pick("AppColors").IsDropDownOpen&&!effect.IsDropDownOpen&&!Pick("Mic").IsDropDownOpen){close();e.Handled=true;}};
+        card.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&!Pick("AppColors").IsDropDownOpen&&!font.IsDropDownOpen&&!effect.IsDropDownOpen&&!Pick("Mic").IsDropDownOpen){close();e.Handled=true;}};
         Win.PreviewMouseDown+=delegate{
-            if(popup.IsOpen&&!card.IsMouseOver&&!button.IsMouseOver&&!Pick("AppColors").IsDropDownOpen&&!effect.IsDropDownOpen&&!Pick("Mic").IsDropDownOpen)popup.IsOpen=false;
+            if(popup.IsOpen&&!card.IsMouseOver&&!button.IsMouseOver&&!Pick("AppColors").IsDropDownOpen&&!font.IsDropDownOpen&&!effect.IsDropDownOpen&&!Pick("Mic").IsDropDownOpen)popup.IsOpen=false;
         };
         Win.Deactivated+=delegate{popup.IsOpen=false;};
         Win.LocationChanged+=delegate{popup.IsOpen=false;};
@@ -487,7 +512,7 @@ namespace VoiceRoom {
         ControlRow(rows,"Dry / Wet","Wet",0,100,"%","All vocal effects together. 0% is your dry voice. 100% is the full effect chain. Instrumental level stays independent.");
         ControlRow(rows,"Vocal repair","Fix",0,100,"%","Repair brief dropouts and settle uneven phrases. Pitch and noise reduction have their own controls.");
         ControlRow(rows,"Reference · beta","Follow",0,100,"%","Follow the original performance using your voice. Start at 30%. Live lyrics adds dynamics and tone. Use Tune to song for pitch. Zero turns this off.");
-        ControlRow(rows,"Vocal blend","Blend",0,100,"%","Set your voice into the music. In Live lyrics this also matches the mix to the original song’s bass, brightness and level. Choose Mix to hear it.");
+        ControlRow(rows,"Vocal blend","Blend",0,100,"%","Ease loud vocal phrases into the backing without boosting quiet gaps. Choose Mix to hear it. Live lyrics also matches the original song’s tone.");
         InitCoach(rows);
         var smart=Group("Microphone & EQ",()=>fx.MicrophoneOn,on=>fx.MicrophoneOn=on);
         ControlRow(smart,"Mic EQ","AutoEq",0,100,"%","Estimate a gentle seven-band correction from the vocal tone across the take. Set to zero to keep the mic colour.");
@@ -503,7 +528,7 @@ namespace VoiceRoom {
         ControlRow(dyn,"Air","Air",-6,6," dB","Lift or soften the top end above 9 kHz. Too much can emphasize hiss.");
         ControlRow(dyn,"De-esser","Ess",0,100,"%","Soften sharp S and T sounds. Back off if consonants lose clarity.");
         ControlRow(dyn,"Leveling","Level",0,100,"%","Smooth volume differences between phrases. Keep this low for expressive dynamics.");
-        ControlRow(dyn,"Compression","Comp",0,100,"%","Tame louder peaks and keep the lead forward. High values can flatten the performance.");
+        ControlRow(dyn,"Compression","Comp",0,100,"%","Soften sudden loud entrances and control peaks. Increase gently to preserve the expression in your voice.");
         ControlRow(space,"Saturation","Drive",0,100,"%","Blend in soft harmonic distortion. Start low for warmth or push it for a rock vocal.");
         ControlRow(space,"Smart double","Width",0,70,"%","Widen held notes and layered sections. Keep attacks and quieter passages closer to the center.");
         

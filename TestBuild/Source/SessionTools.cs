@@ -162,7 +162,7 @@ namespace VoiceRoom {
         UpdateKeyHint();
     }
     void ClearPriorTake(){
-        ClearSmart();micWarning=null;takeDelay=takeStart=0;takeShift=null;
+        ClearSmart();protectedSource=null;micWarning=null;takeDelay=takeStart=0;takeShift=null;
         CancelUpdate();StopPlaying();activeTake=null;composite=null;source=null;result=null;selected=0;position=seconds=0;dirty=unsaved=false;
         saved=new bool[3];cutIn=cutOut=-1;trimMusic=learned=false;
         wave.Children.Clear();points.Clear();cursor=null;Label("Length").Text=Time(0);ShowPosition();
@@ -285,7 +285,7 @@ namespace VoiceRoom {
             throw new IOException("This project is open in Make Karaoke Video. Choose Change song or open another project first.");
     }
     static string[] ProjectAssets(Project song){
-        var names=new List<string>{"Instrumental.mp3","Wave.dat","Cover.png"};
+        var names=new List<string>{"Instrumental.mp3","Wave.dat","Cover.png",song.CustomCoverName};
         if(!song.Pending){names.Add("Lyrics.lrc");if(!song.NoVideo)names.Add("Karaoke.mp4");}
         if(song.Dual||song.StoredOriginal)names.Add("Original.singlight.mp3");
         if(song.Dual&&!song.NoVideo&&!song.Pending)names.Add("WithVocals.mp4");
@@ -565,7 +565,7 @@ namespace VoiceRoom {
             var current=versions.FirstOrDefault(IsCurrentProject)??versions[0];
             var details=new StackPanel{Visibility=Visibility.Collapsed,Margin=new Thickness(10,0,0,4)};
             var toggle=new Button{Width=48,Height=34,Margin=new Thickness(5,0,0,4),Padding=new Thickness(1),
-                Background=BrushFor("Tray"),Foreground=BrushFor("Accent"),Content=versions.Length+"  ▾",
+                Background=BrushFor("Tray"),Foreground=BrushFor("AccentText"),Content=versions.Length+"  ▾",
                 ToolTip="Show or hide versions of "+current.Caption};
             System.Windows.Automation.AutomationProperties.SetName(toggle,versions.Length+" versions of "+current.Caption);
             toggle.Click+=delegate{
@@ -599,18 +599,29 @@ namespace VoiceRoom {
             DockPanel.SetDock(toggle,Dock.Right);row.Children.Add(toggle);row.Children.Add(b);
             return row;
         }
-        var more=new Button{Content="⋯",FontSize=20,ToolTip="Project options",Width=34,Height=34,
-            Padding=new Thickness(0),Margin=new Thickness(5,0,0,4),Background=BrushFor("Tray"),Foreground=BrushFor("Subtle")};
+        var dots=new GeometryGroup();
+        for(int i=0;i<3;i++)dots.Children.Add(new EllipseGeometry(new Point(1.5,1.5+6*i),1.3,1.3));
+        dots.Freeze();
+        var icon=new System.Windows.Shapes.Path{Data=dots,Width=3,Height=15,Fill=BrushFor("Subtle"),IsHitTestVisible=false};
+        var more=new Button{Content=icon,ToolTip="Project options",Width=16,Height=b.Height,
+            Padding=new Thickness(0),Margin=new Thickness(4,0,0,4),Background=BrushFor("Tray")};
         System.Windows.Automation.AutomationProperties.SetName(more,"Project options for "+description);
-        var menu=new ContextMenu{MinWidth=170,FontSize=14,PlacementTarget=more,
+        var menu=new ContextMenu{FontSize=14,FontFamily=Win.FontFamily,PlacementTarget=more,
+            Template=(ControlTemplate)Win.Resources["ProjectMenu"],
             Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
-        var open=new MenuItem{Header="Open project"};
-        var remove=new MenuItem{Header="Delete project…",Foreground=BrushFor("Danger")};
-        open.Click+=delegate{OpenSession(item.FileName);};
+        var remove=new MenuItem{Header="Delete project…",Foreground=BrushFor("Danger"),
+            FontWeight=FontWeights.SemiBold,Template=(ControlTemplate)Win.Resources["ProjectDelete"]};
         remove.Click+=delegate{DeleteProject(item);};
-        menu.Items.Add(open);menu.Items.Add(new Separator());menu.Items.Add(remove);
+        menu.Items.Add(remove);
         more.ContextMenu=menu;
-        more.Click+=delegate{menu.IsOpen=true;};
+        more.Click+=delegate{menu.IsOpen=!menu.IsOpen;};
+        // WPF dismisses the popup on mouse-down, before the button receives
+        // that same press. Keep it out of hit testing until the press finishes routing.
+        menu.Opened+=delegate{more.IsHitTestVisible=false;};
+        menu.Closed+=delegate{
+            more.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input,
+                new Action(delegate{more.IsHitTestVisible=!menu.IsOpen;}));
+        };
         DockPanel.SetDock(more,Dock.Right);row.Children.Add(more);row.Children.Add(b);
         return row;
     }
