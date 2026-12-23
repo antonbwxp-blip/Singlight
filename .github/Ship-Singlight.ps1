@@ -1,4 +1,4 @@
-﻿# The default stages and tests a build. Only -Publish requests a public release.
+# The default stages and tests a build. Only -Publish requests a public release.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$AppFolder,
@@ -31,7 +31,7 @@ try {
         if($line -match '^([A-Za-z0-9_./\\-]+\.cs)$' -or $line -match '^/resource:([A-Za-z0-9_./\\-]+),'){
             $relative="Source/"+$Matches[1].Replace('\','/')
             if($relative.Contains('..')){throw "Invalid source path"}
-            if(!(Test-Path -LiteralPath "TestBuild/$relative") -and $relative -match '\.(cs|xaml|js|json)$'){$files+=$relative}
+            if(!(Test-Path -LiteralPath "TestBuild/$relative") -and $relative -match '\.(cs|xaml|js|json|bin|ico)$'){$files+=$relative}
         }
     }
     foreach($name in $files+@('licenses/Apache-2.0.txt','licenses/Credits.txt')){
@@ -40,8 +40,21 @@ try {
         Copy-Item -LiteralPath $file.FullName -Destination "TestBuild/$name" -Force
     }
     [IO.File]::WriteAllText("$destination\TestBuild\START-HERE.txt",$guide.Replace("$version for Windows x64","$version TEST"),$utf8)
-    $pin=[IO.File]::ReadAllText("$destination\.github\prepare-timing.ps1")
-    foreach($file in 'words.onnx','words-he.onnx'){
+    $pinFile="$destination\.github\prepare-timing.ps1"
+    $pin=[IO.File]::ReadAllText($pinFile)
+    $models=@('words.onnx')
+    if([version]$version -ge [version]'3.1.108'){
+        # Transition a checkout that still bundles the Hebrew model.
+        $oldLine='Get-VerifiedModel ''https://huggingface.co/XDcobra/wav2vec2-large-xlsr-53-hebrew-ONNX/resolve/9a38de310285ce9e4352178bb56bd0c6fc282c85/onnx/model_int8.onnx'' "$AppPath\engine\words-he.onnx" ''00A7BFC25BD1EA164554CC7DC59FFC688AEF6A3CF5460E0CCC127461CDD180D7'''
+        $guard='if (Test-Path -LiteralPath "$AppPath\engine\words-he.onnx") { throw ''Hebrew timing must be downloaded on demand.'' }'
+        if($pin.Contains($oldLine)){
+            $pin=$pin.Replace($oldLine,$guard)
+            [IO.File]::WriteAllText($pinFile,$pin,$utf8)
+        }
+        if(!$pin.Contains($guard)){throw "Review the Hebrew model packaging policy."}
+        Invoke-ReleaseGit -c core.safecrlf=false add -- .github/prepare-timing.ps1
+    }else{$models+='words-he.onnx'}
+    foreach($file in $models){
         if(!$pin.Contains((Get-FileHash -LiteralPath "$source\engine\$file").Hash)){throw "Review the pinned model for $file."}
     }
     Invoke-ReleaseGit -c core.safecrlf=false add -- TestBuild

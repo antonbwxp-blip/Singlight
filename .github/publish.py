@@ -74,7 +74,12 @@ with zipfile.ZipFile(binary) as z, zipfile.ZipFile(source,'w',zipfile.ZIP_DEFLAT
         check(z.getinfo('SinglightStudio/'+item).file_size>0,item)
     if tuple(map(int,version.split('.'))) >= (3,1,65):
         check(binary.stat().st_size <= 1073741824, 'Exceeds in-app update size')
-        for name in ('words.onnx','words-he.onnx','onnxruntime.dll'):
+        required = ['words.onnx','onnxruntime.dll']
+        if tuple(map(int,version.split('.'))) < (3,1,108):
+            required.append('words-he.onnx')
+        else:
+            check(not any(n.lower().endswith('/words-he.onnx') for n in names), 'Hebrew timing must be downloaded on demand')
+        for name in required:
             check(z.getinfo('SinglightStudio/engine/'+name).file_size>0,'Missing '+name)
     guide = z.read('SinglightStudio/START-HERE.txt').decode('utf-8-sig')
     check(version+' TEST' in guide.splitlines()[0] and 'AssemblyVersion("'+version+'.0")' in z.read('SinglightStudio/Source/App.cs').decode('utf-8-sig'), 'Version mismatch')
