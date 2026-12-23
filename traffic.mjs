@@ -12,7 +12,7 @@ export const campaigns = Object.fromEntries(Array.from({length:10},(_,i)=>{
   return ['fb'+n,'Facebook '+n];
 }));
 export const links = {
-  windows:'Windows ZIP', source:'Source ZIP', release:'Release notes', github:'GitHub repository',
+  duet:'Full duet video guide', tutorial:'Illustrated tutorial', windows:'Windows ZIP', source:'Source ZIP', release:'Release notes', github:'GitHub repository',
   releases:'All releases', video:'Tutorial video', manual:'User guide', make:'Karaoke guide',
   record:'Recording guide', practice:'Practice guide', feedback:'Feedback', about:'About',
   lesson:'Watch tutorial', features:'Features', colors:'Studio colors', faq:'FAQ',
@@ -54,7 +54,7 @@ export function destination(url){
   if(url.origin!==site||!url.pathname.startsWith('/Singlight/'))return;
   const file=url.pathname.slice('/Singlight/'.length);
   if(!file||file==='index.html')return new Map([['#learn','lesson'],['#features','features'],['#colors','colors'],['#faq','faq'],['#whats-new','news'],['#guides','guides'],['#source','code'],['#start','start']]).get(url.hash);
-  return new Map([['Singlight-3.mp4','video'],['studio-guide.txt','manual'],['feedback.html','feedback'],
+  return new Map([['first-duet.html','duet'],['tutorial.html','tutorial'],['Singlight-3.mp4','video'],['studio-guide.txt','manual'],['feedback.html','feedback'],
     ['about.html','about'],['practice-with-isolated-vocals.html','practice'],
     ['how-to-make-karaoke-video.html','make'],['how-to-record-karaoke-vocals.html','record']]).get(file);
 }
@@ -66,8 +66,20 @@ export function counter(action,type,key){
   if(!ok)throw Error('Unknown category');
   return 'https://abacus.jasoncameron.dev/'+action+'/antonbwxp-blip.github.io/sl26'+type+key.toLowerCase();
 }
+export const exclusionKey='singlight:exclude-this-browser';
+export function countable(page,browser,excluded){
+  return page.origin===site && page.pathname.startsWith('/Singlight/') &&
+    !excluded && !browser.webdriver && browser.globalPrivacyControl!==true && browser.doNotTrack!=='1' &&
+    !/bot\b|crawler|spider|headlesschrome|lighthouse|facebookexternalhit/i.test(browser.userAgent||'') &&
+    !page.searchParams.has('build') && page.searchParams.get('preview')!=='1';
+}
+export function canCount(){
+  let excluded=false;
+  try{excluded=localStorage.getItem(exclusionKey)==='1'}catch{}
+  return countable(new URL(location.href),navigator,excluded);
+}
 export function measure(page,doc,request){
-  if(page.origin!==site||!/^\/Singlight\/(?:index\.html|how-to-make-karaoke-video\.html|how-to-record-karaoke-vocals\.html|practice-with-isolated-vocals\.html|about\.html)?$/.test(page.pathname))return;
+  if(page.origin!==site||!/^\/Singlight\/(?:index\.html|how-to-make-karaoke-video\.html|how-to-record-karaoke-vocals\.html|practice-with-isolated-vocals\.html|about\.html|tutorial\.html|first-duet\.html)?$/.test(page.pathname))return;
   const opts={credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',keepalive:true};
   function hit(type,key){request(counter('hit',type,key),{...opts,signal:AbortSignal.timeout(7000)}).catch(()=>{})}
   const source=classify(page,doc.referrer);
@@ -91,8 +103,8 @@ export function measure(page,doc,request){
   doc.addEventListener('click',click);
   doc.addEventListener('auxclick',click);
 }
-if(typeof document!=='undefined' && navigator.globalPrivacyControl!==true && navigator.doNotTrack!=='1'){
-  const begin=()=>measure(new URL(location.href),document,fetch);
+if(typeof document!=='undefined' && canCount()){
+  const begin=()=>measure(new URL(location.href),document,(...args)=>canCount()?fetch(...args):Promise.reject());
   if(document.prerendering)document.addEventListener('prerenderingchange',begin,{once:true});
   else begin();
 }

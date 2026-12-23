@@ -22,7 +22,7 @@ async function drawGrowth(){
   const W=box.clientWidth<500?340:720,L=48,R=W-18;
   const x=r=>end===start?(L+R)/2:L+(R-L)*(time(r)-start)/(end-start);
   const y=v=>182-v/max*162;
-  let svg='<svg viewBox="0 0 '+W+' 220" role="img" aria-label="Cumulative views and downloads. Daily totals follow." fill="#b8bbcf" font-size="12">';
+  let svg='<svg viewBox="0 0 '+W+' 220" role="img" aria-label="Cumulative page loads and GitHub ZIP requests. Daily totals follow." fill="#b8bbcf" font-size="12">';
   for(let i=0;i<=4;i++){
     const v=i*max/4;
     svg+='<path stroke="#37394c" d="M'+L+' '+y(v)+' H'+R+'"/><text x="40" text-anchor="end" y="'+(y(v)+4)+'">'+v+'</text>';
@@ -33,7 +33,7 @@ async function drawGrowth(){
       const v=row[key];
       if(!Number.isSafeInteger(v)){prev=null;continue}
       if(prev&&time(row)-time(prev)===86400000)svg+='<path stroke="'+color+'" stroke-width="3" d="M'+x(prev)+' '+y(prev[key])+' L'+x(row)+' '+y(v)+'"/>';
-      svg+='<circle cx="'+x(row)+'" cy="'+y(v)+'" r="4" fill="'+color+'"><title>'+row.date+' · '+v+' '+key+'</title></circle>';
+      svg+='<circle cx="'+x(row)+'" cy="'+y(v)+'" r="4" fill="'+color+'"><title>'+row.date+' · '+v+' '+(key==='views'?'page loads':'ZIP requests')+'</title></circle>';
       prev=row;
     }
   }
@@ -80,7 +80,8 @@ drawGrowth();
   if (!target) return;
   const readOnly = target.hasAttribute('data-readonly');
   try {
-    const action = readOnly ? 'get' : 'hit';
+    // Preview builds, automated checks and excluded browsers only read totals.
+    const action = !readOnly && (await import('./traffic.mjs?v=4')).canCount() ? 'hit' : 'get';
     const response = await fetch('https://abacus.jasoncameron.dev/' + action + '/antonbwxp-blip.github.io/singlightviews', {
       cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
       signal: AbortSignal.timeout(12000)

@@ -127,4 +127,4 @@ clearButton.hidden=!q.value;document.getElementById('results').textContent=count
 q.oninput=filter;clearButton.onclick=()=>{q.value='';filter();q.focus()};
 function locate(){const s=sections.find(s=>'#'+s.id===location.hash);if(s&&s.hidden){q.value='';filter();s.scrollIntoView()}links.forEach(a=>{if(a.hash===location.hash)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')})}
 document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a)return;const s=document.getElementById(a.hash.slice(1));if(s&&s.hidden){q.value='';filter()}});window.addEventListener('hashchange',locate);filter();locate();
-</script></body></html>
+</script><p style="text-align:center"><a href="statistics.html#privacy">Traffic and privacy</a></p><script type="module" src="traffic.mjs?v=4"></script></body></html>

@@ -5,7 +5,7 @@
 :root{color-scheme:dark;--bg:#10111b;--card:#1a1c29;--ink:#f4f3fa;--muted:#b8bbcf;--mint:#83dfbb;--violet:#d2c3ff;--stroke:#313442}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(ellipse at 80% 0%,#25312e80 0,transparent 45%),var(--bg);color:var(--ink);font:16px/1.65 "Segoe UI",Arial,sans-serif}main,nav,footer{width:min(1180px,90%);margin:auto}a{color:inherit;text-underline-offset:4px}a:hover{color:var(--mint)}nav{display:flex;align-items:center;justify-content:space-between;padding:24px 0;border-bottom:1px solid var(--stroke);gap:20px}.brand{display:flex;align-items:center;gap:12px;text-decoration:none;font-size:1.3rem;font-weight:750;white-space:nowrap}.brand img{height:38px;width:38px}.links{display:flex;gap:24px;font-size:.93rem;flex-wrap:wrap}.links a{text-decoration:none;color:var(--muted)}h1,h2,h3,p{margin:0}h1,h2{letter-spacing:-.05em;line-height:1.08}h1{font-size:clamp(2.9rem,5vw,4.7rem);margin:18px 0 20px}h2{font-size:clamp(2rem,3.6vw,3rem);margin:12px 0 22px}h3{font-size:1.15rem;margin-bottom:8px}p{color:var(--muted)}.mint{color:var(--mint)}.violet{color:var(--violet)}.kicker{color:var(--mint);font:600 .8rem/1.6 Consolas,monospace;text-transform:uppercase;letter-spacing:.09em}.hero{display:grid;grid-template-columns:.93fr 1.15fr;gap:48px;align-items:center;padding:76px 0 64px}.lead{font-size:1.15rem;max-width:52ch}.actions{display:flex;gap:17px;flex-wrap:wrap;align-items:center;margin:26px 0 12px}.btn{display:inline-flex;padding:14px 22px;border-radius:9px;background:var(--mint);color:#122721;font-weight:750;text-decoration:none;align-items:center;justify-content:center}.btn:hover{background:#a2efcf;color:#122721}.btn.secondary{background:#2c2e3f;color:var(--ink)}small{font-size:.87rem;color:var(--muted)}.shot{display:block;width:100%;height:auto;border-radius:14px;border:1px solid #434554;box-shadow:0 25px 70px #04050a80}.caption{font-size:.83rem;color:var(--muted);margin-top:10px}.section{padding:52px 0;border-top:1px solid var(--stroke)}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.card{padding:24px;background:var(--card);border:1px solid var(--stroke);border-radius:14px}.split{display:grid;grid-template-columns:1.1fr .9fr;gap:48px;align-items:center}.list{padding-left:1.2rem;color:var(--muted);margin:16px 0}.list li+li{margin-top:8px}details{border-bottom:1px solid var(--stroke);padding:15px 0}summary{cursor:pointer;font-weight:650}details p{margin:10px 0 4px}code{overflow-wrap:anywhere;color:var(--violet)}footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px;padding:25px 0 45px;color:var(--muted);font-size:.87rem;border-top:1px solid var(--stroke)}:focus-visible{outline:2px solid var(--violet);outline-offset:4px}@media(max-width:850px){.hero,.split{grid-template-columns:1fr;gap:25px}.hero{padding-top:40px}.grid{grid-template-columns:1fr}.links{gap:12px}.brand{font-size:1.1rem}}@media(max-width:500px){nav{align-items:flex-start;flex-direction:column}.btn{width:100%}.hero{padding-bottom:38px}.section{padding:35px 0}}
 .stats{display:flex;align-items:center;gap:12px 24px;flex-wrap:wrap;margin-top:20px;font-size:.88rem;color:var(--muted)}.stats img{display:block;height:20px;width:auto}.stats strong{color:var(--mint)}.guide-links{display:flex;flex-wrap:wrap;gap:20px;margin-top:18px}</style>
-<style>main{max-width:880px;padding:60px 0}h1{font-size:clamp(2.5rem,5vw,4rem)}.grid{grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));margin:30px 0}.card strong{font-size:clamp(1.7rem,4vw,3rem);line-height:1.2;display:block;margin-bottom:12px;overflow-wrap:anywhere}.card p{font-size:.95rem}</style><style>
+<style>#testing h2{font-size:1.4rem;margin:0}#testing p{font-size:.94rem}#testing label{cursor:pointer;color:var(--mint);font-weight:650}#testing input{accent-color:var(--mint)}#exclusion-status{margin:6px 0 0}main{max-width:880px;padding:60px 0}h1{font-size:clamp(2.5rem,5vw,4rem)}.grid{grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));margin:30px 0}.card strong{font-size:clamp(1.7rem,4vw,3rem);line-height:1.2;display:block;margin-bottom:12px;overflow-wrap:anywhere}.card p{font-size:.95rem}</style><style>
 #growth{margin:24px 0;padding:clamp(16px,4vw,32px)}
 #growth h2{margin:0;font-size:1.65rem}
 #growth svg{width:100%;display:block;margin:12px 0}
@@ -39,10 +39,17 @@
 <body><nav><a class="brand" href="./"><img src="studio.ico" alt="">Singlight Studio</a><a href="./">Back to home</a></nav>
 <main><h1>Site statistics</h1><p>Viewing this page leaves the counters unchanged.</p>
 <div class="grid" aria-live="polite"><article class="card"><h3>Site page views</h3><strong class="mint" id="view-count" data-readonly>Loading...</strong><p>Homepage and guide loads since December 17, 2026. Repeat visits and tests can count more than once.</p></article>
-<article class="card"><h3>Studio downloads</h3><strong class="violet" id="download-count">Loading...</strong><p>Windows ZIP downloads from GitHub Releases across all Studio versions. Source archives and legacy apps are excluded.</p></article></div>
+<article class="card"><h3>GitHub ZIP requests</h3><strong class="violet" id="download-count">Loading...</strong><p>Across all Windows releases. Includes repeat downloads and automated release checks. Installations and unique users are unknown.</p></article></div>
+<section class="card" id="testing">
+<h2>Exclude your own visits</h2>
+<p>Use this when checking the site. This browser will skip page loads, link clicks and country lookups on Singlight. GitHub counts ZIP requests independently, so avoid downloading the file during checks.</p>
+<label><input type="checkbox" id="exclude-browser" disabled> Exclude this browser</label>
+<p id="exclusion-status" role="status"></p>
+</section>
 <section class="card" id="traffic" aria-labelledby="traffic-title">
 <div class="controls"><h2 id="traffic-title">Traffic and clicks</h2>
-<select id="breakdown" aria-label="Show traffic by" disabled><option value="country">Countries</option><option value="from">Traffic sources</option><option value="link">Links clicked</option></select></div>
+<select id="breakdown" aria-label="Show traffic by" disabled><option value="from">Traffic sources</option><option value="country">Countries</option><option value="link">Links clicked</option></select></div>
+<p>Start here to see which links brought people to Singlight. Windows ZIP clicks measure download intent. A click can be repeated or cancelled.</p>
 <p id="freshness"></p>
 <p id="summary" role="status">Loading traffic report…</p>
 <table id="ranking" hidden><thead><tr><th>Country</th><th>Entries</th><th>Windows ZIP clicks</th></tr></thead><tbody></tbody></table>
@@ -52,16 +59,16 @@
 <div class="generate"><select id="tag" aria-label="Traffic label"></select><input type="text" readonly id="tag-url" aria-label="Tagged website address"><button id="copy-tag" type="button">Copy link</button></div>
 <span id="copy-result" role="status"></span></details>
 <details id="privacy"><summary>How traffic is counted</summary>
-<p>Totals cover the homepage, guides and About page. They count events, not unique visitors. Browsers can hide the referring site. Untagged links from different posts on the same site usually look alike.</p>
+<p>Totals cover the homepage, guides and About page, including the video and illustrated tutorials since December 23. Multiple events can come from the same visitor. The exclusion switch stores one preference in this browser, with no visitor ID. Browsers can hide the referring site. Untagged links from different posts on the same site usually look alike.</p>
 <p><a href="https://country.is/" rel="noreferrer">Country.is</a> receives the connection IP to estimate a country. Singlight uses only the country code. <a href="https://v2.jasoncameron.dev/abacus/" rel="noreferrer">Abacus</a> receives separate counter requests for predefined countries, sources and links. Like other web services, these providers see the requesting IP. Singlight stores public totals without IP addresses, full referring URLs, cookies or visitor IDs.</p>
-<p>These breakdowns skip browsers that signal Do Not Track or Global Privacy Control. Existing page views and GitHub downloads have different coverage. Blockers and delays can cause gaps.</p></details>
+<p>New counts skip browsers that signal Do Not Track or Global Privacy Control, excluded browsers and recognized automated checks. Some automated traffic can still appear. Existing page views and GitHub downloads have different coverage. Blockers and delays can cause gaps.</p></details>
 </section>
 <section class="card" id="growth"><h2>Growth over time</h2>
 <p id="period">Loading daily totals…</p>
-<div><span class="mint">● Page views</span>　<span class="violet">● Downloads</span></div>
+<div><span class="mint">● Page views</span>　<span class="violet">● GitHub ZIP requests</span></div>
 <div id="plot"></div>
-<details hidden><summary>Daily totals</summary><table><thead><tr><th>Date (UTC)</th><th>Views</th><th>Downloads</th></tr></thead><tbody></tbody></table></details>
+<details hidden><summary>Daily totals</summary><table><thead><tr><th>Date (UTC)</th><th>Views</th><th>ZIP requests</th></tr></thead><tbody></tbody></table></details>
 </section>
 <p>Counts are approximate. Browser restrictions, automated traffic and reporting delays can affect them.</p>
 <div class="actions"><a href="https://github.com/antonbwxp-blip/Singlight/releases">GitHub releases</a><a href="https://abacus.jasoncameron.dev/get/antonbwxp-blip.github.io/singlightviews">Raw page-view count</a></div></main>
-<script src="stats.js?v=3" defer></script><script type="module" src="audience.mjs"></script></body></html>
+<script src="stats.js?v=4" defer></script><script type="module" src="audience.mjs?v=4"></script></body></html>

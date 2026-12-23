@@ -1,6 +1,25 @@
-import {channels,campaigns,countries,links} from './traffic.mjs';
+import {channels,campaigns,countries,links,exclusionKey} from './traffic.mjs?v=4';
 
 const byId=id=>document.getElementById(id);
+const exclude=byId('exclude-browser');
+const message=byId('exclusion-status');
+function preference(save){
+  try{
+    if(save){
+      if(exclude.checked)localStorage.setItem(exclusionKey,'1');
+      else localStorage.removeItem(exclusionKey);
+    }
+    exclude.checked=localStorage.getItem(exclusionKey)==='1';
+    exclude.disabled=false;
+    message.textContent=exclude.checked?'Excluded on this browser. Reload any Singlight tabs already open.':'The site still respects browser privacy signals.';
+  }catch{
+    exclude.checked=false;
+    exclude.disabled=true;
+    message.textContent='Browser storage unavailable. Use ?preview=1 on each page for an uncounted check.';
+  }
+}
+preference(false);
+exclude.addEventListener('change',()=>preference(true));
 const number=n=>n.toLocaleString('en');
 const regions=new Intl.DisplayNames('en',{type:'region'});
 const sourceNames={...channels,...campaigns,internal:'Within Singlight'};

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
   <url><loc>https://antonbwxp-blip.github.io/Singlight/</loc></url>
   <url><loc>https://antonbwxp-blip.github.io/Singlight/how-to-make-karaoke-video.html</loc></url>
   <url><loc>https://antonbwxp-blip.github.io/Singlight/how-to-record-karaoke-vocals.html</loc></url>
@@ -7,4 +7,14 @@
   <url><loc>https://antonbwxp-blip.github.io/Singlight/feedback.html</loc><lastmod>2026-12-19</lastmod></url>
   <url><loc>https://antonbwxp-blip.github.io/Singlight/practice-with-isolated-vocals.html</loc></url>
   <url><loc>https://antonbwxp-blip.github.io/Singlight/tutorial.html</loc></url>
+  <url>
+    <loc>https://antonbwxp-blip.github.io/Singlight/first-duet.html</loc>
+    <video:video>
+      <video:thumbnail_loc>https://i.ytimg.com/vi/EeRNzf3x71I/hqdefault.jpg</video:thumbnail_loc>
+      <video:title>How to record a karaoke duet with the original singer on Windows</video:title>
+      <video:description>Keep the other singer’s lines, record your part and mix the two voices in Singlight Studio. Follow a free video tutorial with 15 chapters and a searchable transcript.</video:description>
+      <video:player_loc>https://www.youtube-nocookie.com/embed/EeRNzf3x71I</video:player_loc>
+      <video:publication_date>2026-12-22T01:53:28-08:00</video:publication_date>
+    </video:video>
+  </url>
 </urlset>

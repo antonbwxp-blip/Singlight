@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {classify,destination,measure,counter,countries} from '../traffic.mjs';
+import {classify,destination,measure,counter,countries,countable} from '../traffic.mjs';
 import {readFile} from 'node:fs/promises';
 const root='https://antonbwxp-blip.github.io/Singlight/';
 const page=new URL(root);
@@ -57,6 +57,18 @@ assert.deepEqual((await simulate(root,'',false)).requests,['sl26fromdirect','sl2
 for(const path of ['statistics.html','feedback.html']){
   const idle=await simulate(root+path,ref);
   assert.deepEqual(idle,{requests:[],listeners:{}});
+}
+assert.equal(countable(page,{},false),true);
+for(const browser of [{webdriver:true},{userAgent:'Googlebot/2.1'},{doNotTrack:'1'},{globalPrivacyControl:true}]){
+  assert.equal(countable(page,browser,false),false);
+}
+assert.equal(countable(page,{},true),false);
+for(const url of [root+'?build=test',root+'?preview=1','http://localhost:8000/Singlight/']){
+  assert.equal(countable(new URL(url),{},false),false);
+}
+for(const [file,id] of [['first-duet.html','duet'],['tutorial.html','tutorial']]){
+  assert.equal(destination(new URL(file,root)),id);
+  assert.ok((await simulate(root+file,ref)).listeners.click);
 }
 const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
 const links=Array.from(html.matchAll(/href="([^"]+)"/g),m=>destination(new URL(m[1],root)));
