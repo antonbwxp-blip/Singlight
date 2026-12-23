@@ -1,13 +1,15 @@
 {
   "since": "2026-12-21",
-  "updated": "2026-12-23T06:22:14.502Z",
+  "updated": "2026-12-23T08:27:45.721Z",
   "counts": {
-    "from-direct": 16,
+    "from-direct": 24,
     "country-ZZ": 13,
-    "link-windows": 1,
+    "link-windows": 2,
     "downloadfrom-direct": 1,
-    "country-IL": 2,
-    "downloadcountry-IL": 1,
-    "country-US": 5
+    "country-IL": 4,
+    "downloadcountry-IL": 2,
+    "country-US": 10,
+    "from-youtube": 3,
+    "downloadfrom-youtube": 1
   }
 }
