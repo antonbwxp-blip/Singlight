@@ -26,121 +26,102 @@
   <Grid x:Name="Layout" Margin="18,8">
    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="26"/></Grid.RowDefinitions>
    <Grid x:Name="Body">
-    <Grid.RowDefinitions><RowDefinition Height="62"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-    <Grid.ColumnDefinitions><ColumnDefinition Width="45*" MinWidth="432"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="55*" MinWidth="496"/></Grid.ColumnDefinitions>
-    <Grid Grid.Column="2" x:Name="Header" Margin="0,0,0,6">
-     <DockPanel VerticalAlignment="Center">
-      <ComboBox x:Name="Songs" Height="38" AutomationProperties.Name="Song" ToolTip="Choose a song. Press Ctrl+O to open another project."/>
-     </DockPanel>
-    </Grid>
-    <GridSplitter Grid.RowSpan="2" x:Name="EditorGrip" Grid.Column="1" Width="16" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Cursor="SizeWE" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" KeyboardIncrement="20" Focusable="True" Background="Transparent" AutomationProperties.Name="Resize Who sings panel" ToolTip="Drag or use the arrow keys to resize. Double-click to reset.">
-     <GridSplitter.Template><ControlTemplate TargetType="GridSplitter">
-      <Border Background="Transparent"><Border x:Name="Grip" Height="64" Width="5" Background="{DynamicResource SlHandle}" CornerRadius="3"/></Border>
-      <ControlTemplate.Triggers>
-       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource SlAccent}"/></Trigger>
-       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource SlAccent}"/></Trigger>
-       <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource SlAccent}"/></Trigger>
-      </ControlTemplate.Triggers>
-     </ControlTemplate></GridSplitter.Template>
-    </GridSplitter>
-    <Border Grid.Column="2" Grid.Row="1" x:Name="EditPanel" Style="{StaticResource Card}" Padding="16,12">
+    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Border x:Name="EditPanel" Style="{StaticResource Card}" Padding="16,12">
      <Grid>
-      <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="Auto"/><RowDefinition Height="44"/><RowDefinition Height="48"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-      <DockPanel>
-       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-        <Button x:Name="WordsDown" Height="31" Width="36" Padding="0" Content="A−" FontSize="13" AutomationProperties.Name="Decrease lyric font size" ToolTip="Smaller words (Ctrl + minus)"/>
-        <Button x:Name="WordsSize" Height="31" Width="33" Padding="0" Background="Transparent" FontSize="13" Foreground="{DynamicResource SlSubtle}" Content="17" AutomationProperties.Name="Reset lyric font size" ToolTip="Reset word size (Ctrl + 0)"/>
-        <Button x:Name="WordsUp" Height="31" Width="36" Padding="0" Content="A+" FontSize="16" AutomationProperties.Name="Increase lyric font size" ToolTip="Larger words (Ctrl + plus)"/>
-        <Border Width="1" Height="21" Background="{DynamicResource SlLine}" Margin="11,0"/>
-        <Button x:Name="Undo" Height="31" Padding="9,0" Content="Undo" FontSize="13" ToolTip="Ctrl+Z"/>
-        <Button x:Name="Redo" Height="31" Padding="9,0" Margin="5,0,0,0" Content="Redo" FontSize="13" ToolTip="Ctrl+Y"/>
-       </StackPanel>
-       <TextBlock Text="Who sings?" FontWeight="SemiBold" FontSize="19" VerticalAlignment="Center"/>
-      </DockPanel>
-      <Grid Grid.Row="1" Margin="0,4,0,10">
+      <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+       <TextBlock x:Name="SheetHeading" Text="Who sings?" FontWeight="SemiBold" FontSize="19" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+      <StackPanel x:Name="FontTools" Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Bottom" Orientation="Horizontal" Margin="0,0,58,10">
+      <ComboBox x:Name="Songs" HorizontalAlignment="Right" Width="360" Margin="0,0,8,0" Height="33" FontSize="13" AutomationProperties.Name="Song">
+       <ComboBox.ToolTip><ToolTip DataContext="{Binding PlacementTarget,RelativeSource={RelativeSource Self}}"><StackPanel MaxWidth="400">
+        <TextBlock Text="{Binding SelectedItem}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <TextBlock Text="Press Ctrl+O to open another project."/>
+       </StackPanel></ToolTip></ComboBox.ToolTip>
+       <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" MaxWidth="330" TextWrapping="Wrap"/></DataTemplate></ComboBox.ItemTemplate>
+      </ComboBox>
+        <ComboBox x:Name="SheetFont" Width="178" Height="33" FontSize="13" Margin="0,0,8,0" TextSearch.TextPath="Name" AutomationProperties.Name="Live lyrics font" ToolTip="Choose a font for Live lyrics only. Match Record follows Lyric graphics.">
+          <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" FontFamily="{Binding Face}" FontWeight="{Binding Weight}" FontSize="16"/></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
+        <Button x:Name="WordsDown" Height="33" Width="36" Padding="0" Content="A−" FontSize="13" AutomationProperties.Name="Decrease lyric font size" ToolTip="Smaller words (Ctrl + minus)"/>
+        <Button x:Name="WordsSize" Height="33" Width="33" Padding="0" Background="Transparent" FontSize="13" Foreground="{DynamicResource SlSubtle}" Content="17" AutomationProperties.Name="Reset lyric font size" ToolTip="Reset word size (Ctrl + 0)"/>
+        <Button x:Name="WordsUp" Height="33" Width="36" Padding="0" Content="A+" FontSize="16" AutomationProperties.Name="Increase lyric font size" ToolTip="Larger words (Ctrl + plus)"/>
+      </StackPanel>
+      <Grid x:Name="SheetTools" Grid.Row="1" Margin="0,4,0,10">
        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
          <StackPanel Margin="0,0,0,0" ToolTip="What you hear during song preview and while singing. Only your microphone is recorded.">
           <TextBlock Text="Record with" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource SlSubtle}" Margin="2,0,0,3"/>
-          <ComboBox x:Name="Mode" Height="31" Width="154" FontSize="13" AutomationProperties.Name="Record with" ToolTip="What you hear during song preview and while singing. Only your microphone is recorded."/>
+          <ComboBox x:Name="Mode" Height="33" Width="154" FontSize="13" AutomationProperties.Name="Record with" ToolTip="What you hear during song preview and while singing. Only your microphone is recorded."/>
          </StackPanel>
          <StackPanel Margin="10,0,0,0" ToolTip="The backing combined with your voice in Play mastered mix and saved mixes. Change it after recording without singing again.">
           <TextBlock Text="Final mix instrumental" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource SlSubtle}" Margin="2,0,0,3"/>
-          <ComboBox x:Name="FinalMode" Height="31" Width="154" FontSize="13" AutomationProperties.Name="Final mix instrumental" ToolTip="The backing combined with your voice in Play mastered mix and saved mixes. Change it after recording without singing again."/>
+          <ComboBox x:Name="FinalMode" Height="33" Width="154" FontSize="13" AutomationProperties.Name="Final mix instrumental" ToolTip="The backing combined with your voice in Play mastered mix and saved mixes. Change it after recording without singing again."/>
          </StackPanel>
          </StackPanel>
-       <Button x:Name="Corrections" VerticalAlignment="Bottom" HorizontalAlignment="Right" Height="33" Width="46" FontFamily="Segoe MDL2 Assets" FontSize="16" Padding="0" Content="&#xE713;" AutomationProperties.Name="Lyric corrections" ToolTip="Lyric corrections"/>
+       <StackPanel x:Name="SingerTools" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="342,0,0,0">
+       <Grid x:Name="PartsBar">
+       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+       <Button x:Name="Me" Background="{DynamicResource SlAccentWash}" Foreground="{DynamicResource SlAccentText}" Content="Me" Height="33" FontSize="13" Padding="18,0" Margin="0,0,4,0" ToolTip="1   You sing over the instrumental. A shared line can retain a separate second singer or wide harmony."/>
+       <Button x:Name="Swap" Grid.Column="1" Width="30" Height="33" Background="Transparent" Foreground="{DynamicResource SlSubtle}" Padding="0" FontSize="17" FontFamily="Segoe UI Symbol" Content="&#x21C4;" AutomationProperties.Name="Swap singers" Margin="3,0" ToolTip="Swap Me and Second singer throughout the song. Shift-click to swap only the selected words. Undo restores the previous assignment."/>
+       <Button x:Name="Backing" Grid.Column="2" Background="{DynamicResource SlSecondWash}" Foreground="{DynamicResource SlSecond}" Content="Second singer" Height="33" FontSize="13" Padding="13,0" Margin="4,0,0,0" ToolTip="2   Keep the second singer here. On a shared vocal track the recorded voices play together."/>
       </Grid>
-      <Grid x:Name="PartsBar" Grid.Row="2">
-       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-       <Button x:Name="Me" Background="{DynamicResource SlAccentWash}" Foreground="{DynamicResource SlAccent}" Content="Me" Padding="4,0" Margin="0,0,4,0" ToolTip="1   You sing over the instrumental. A shared line can retain a separate second singer or wide harmony."/>
-       <Button x:Name="Swap" Grid.Column="1" Width="44" Padding="0" FontSize="19" FontFamily="Segoe UI Symbol" Content="&#x21C4;" AutomationProperties.Name="Swap singers" Margin="3,0" ToolTip="Swap Me and Second singer throughout the song. Shift-click to swap only the selected words. Undo restores the previous assignment."/>
-       <Button x:Name="Backing" Grid.Column="2" Background="{DynamicResource SlSecondWash}" Foreground="{DynamicResource SlSecond}" Content="Second singer" Padding="4,0" Margin="4,0,0,0" ToolTip="2   Keep the second singer here. On a shared vocal track the recorded voices play together."/>
+        <Border Width="1" Height="21" Background="{DynamicResource SlLine}" Margin="11,0"/>
+        <Button x:Name="Undo" Height="33" Padding="9,0" Content="Undo" FontSize="13" ToolTip="Ctrl+Z"/>
+        <Button x:Name="Redo" Height="33" Padding="9,0" Margin="5,0,0,0" Content="Redo" FontSize="13" ToolTip="Ctrl+Y"/>
+       </StackPanel>
+       <Button x:Name="Corrections" VerticalAlignment="Bottom" HorizontalAlignment="Right" Height="33" Width="46" Padding="0" AutomationProperties.Name="Lyric corrections" ToolTip="Lyric corrections">
+        <Path Width="18" Height="18" Data="{DynamicResource SettingsGear}" Stroke="{DynamicResource SlText}" StrokeThickness="1.4" StrokeLineJoin="Round"/>
+       </Button>
       </Grid>
-      <DockPanel Grid.Row="3">
-       <TextBlock x:Name="Hint" Style="{StaticResource Kicker}" Text="Select the first word of a paragraph and press Enter to separate paragraphs. Backspace joins them." TextWrapping="Wrap"/>
-      </DockPanel>
-      <ScrollViewer Grid.Row="4" x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False" PanningMode="VerticalOnly">
+      <Grid Grid.Row="2" x:Name="Sheet" Margin="0,85,0,0">
+       <TextBlock x:Name="Empty" Text="Press Ctrl+O to open a project." HorizontalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource SlSubtle}" Margin="16"/>
+       <ScrollViewer x:Name="Scroll" Background="Transparent" HorizontalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False" PanningMode="VerticalOnly">
        <StackPanel x:Name="Rows" Focusable="True" FocusVisualStyle="{x:Null}" Background="Transparent"/>
-      </ScrollViewer>
-      <Border Grid.Row="2" Grid.RowSpan="3" x:Name="CorrectionMenu" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Width="233" Padding="5" CornerRadius="11" Background="{DynamicResource SlPanel}" BorderBrush="{DynamicResource SlEdge}" BorderThickness="1">
+       </ScrollViewer>
+      </Grid>
+      <Border Grid.Row="2" x:Name="CorrectionMenu" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Width="233" Padding="5" CornerRadius="11" Background="{DynamicResource SlPanel}" BorderBrush="{DynamicResource SlEdge}" BorderThickness="1">
        <Border.Effect><DropShadowEffect ShadowDepth="3" BlurRadius="13" Opacity=".28"/></Border.Effect>
        <StackPanel KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.TabNavigation="Cycle">
         <Button x:Name="Recognize" Style="{StaticResource CorrectionItem}" Tag="&#xE720;" Content="Auto recognize singers" ToolTip="Listen for different singers in this song on your PC. Keeps manual choices. Undo reverses the result."/>
         <Button x:Name="CheckCredits" Style="{StaticResource CorrectionItem}" Tag="&#xE774;" Content="Correct lyrics online" ToolTip="Compare lyrics and singer credits online. Repair timing jumps by matching repeated vocals locally. Corrections need two agreeing sites. Split votes also need a clear majority in a repeated phrase. Edits are protected. Undo reverses the check."/>
         <Button x:Name="CalibrateTiming" Style="{StaticResource CorrectionItem}" Tag="&#xE823;" Content="Auto calibrate timing" ToolTip="Match words to the isolated vocals, using the same voice cues as the Record timeline. Skips manually retimed lines. Undo reverses the changes."/>
+        <Border Height="1" Background="{DynamicResource SlLine}" Margin="9,6"/>
+        <TextBlock x:Name="WordTip" TextWrapping="Wrap" Margin="10,2,10,7" FontSize="13" LineHeight="18" Foreground="{DynamicResource SlSubtle}"><Run FontWeight="SemiBold" Foreground="{DynamicResource SlText}">Click</Run> a word to jump to it.<LineBreak/><Run FontWeight="SemiBold" Foreground="{DynamicResource SlText}">Drag</Run> to select words.<LineBreak/><Run FontWeight="SemiBold" Foreground="{DynamicResource SlText}">Double-click</Run> a word to edit it.<LineBreak/><Run FontWeight="SemiBold" Foreground="{DynamicResource SlText}">Right-click</Run> to delete a word, selection or line. Press Ctrl+Z to undo.</TextBlock>
+        <TextBlock x:Name="ParagraphTip" TextWrapping="Wrap" Margin="10,2,10,7" FontSize="13" LineHeight="18" Foreground="{DynamicResource SlSubtle}">Select a word and press <Run FontWeight="SemiBold" Foreground="{DynamicResource SlText}">Enter</Run> to start a paragraph there. To join two paragraphs, select the first word of the second and press <Run FontWeight="SemiBold" Foreground="{DynamicResource SlText}">Backspace</Run>.</TextBlock>
        </StackPanel>
       </Border>
 
      </Grid>
     </Border>
-    <Grid Grid.RowSpan="2" x:Name="PreviewPane">
-     <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="62"/><RowDefinition Height="40"/></Grid.RowDefinitions>
-     <Grid x:Name="Stage">
-      <TextBlock x:Name="Empty" Text="Press Ctrl+O to open a project." HorizontalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource SlSubtle}" Margin="16"/>
-      <ContentControl x:Name="Display" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch"/>
-      <StackPanel Orientation="Horizontal" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,14,14,0">
-       <Button x:Name="RecordMix" Content="Use in Record" ToolTip="Open this song in Record with both backing choices. The microphone stays off." Padding="11,0" Background="{DynamicResource SlAccent}" Foreground="{DynamicResource SlOnAccent}" Margin="0,0,12,0" Height="33" FontSize="13"/>
-          <Button x:Name="StageGraphics" Width="32" Height="32" Margin="0,0,6,0" Padding="0" FontFamily="Segoe MDL2 Assets" FontSize="16" Content="&#xE713;" Background="{DynamicResource SlControl}" Foreground="{DynamicResource SlAccentText}" ToolTip="Lyric graphics" AutomationProperties.Name="Lyric graphics"/>
-       <Button x:Name="StageArt" Width="32" Height="32" Margin="0,0,8,0" Padding="0" Background="{DynamicResource SlControl}" ToolTip="Change cover art for this project" AutomationProperties.Name="Change cover art">
-           <Path Data="M3,1 H15 Q17,1 17,3 V13 Q17,15 15,15 H3 Q1,15 1,13 V3 Q1,1 3,1 Z M1,12 L6,7 L10,11 L13,8 L17,12 M13.5,5 A1.25,1.25 0 1 1 11,5 A1.25,1.25 0 1 1 13.5,5" Stroke="{DynamicResource SlText}" StrokeThickness="1.4" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-          </Button>
-          <Button x:Name="StageSmaller" Content="−" Height="32" Width="32" Padding="0" FontSize="18" Background="{DynamicResource SlControl}" ToolTip="Smaller lyrics" AutomationProperties.Name="Decrease preview lyric size"/>
-       <Button x:Name="StageLarger" Content="+" Height="32" Width="32" Padding="0" FontSize="18" Background="{DynamicResource SlControl}" Margin="5,0,0,0" ToolTip="Larger lyrics" AutomationProperties.Name="Increase preview lyric size"/>
-       <Button x:Name="Expand" Content="Full screen" Margin="12,0,0,0" Height="33" Padding="13,0" FontSize="13" Background="{DynamicResource SlControl}" ToolTip="F11"/>
-      </StackPanel>
-     </Grid>
-     <Viewbox Grid.Row="1" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center">
-     <StackPanel x:Name="Transport" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-      <Button x:Name="Start" Content="Restart" Padding="12,0" Margin="0,0,12,0"/>
+    <Viewbox Grid.Row="1" Margin="17,0" StretchDirection="DownOnly" HorizontalAlignment="Stretch">
+    <Grid x:Name="Player" Height="56" TextElement.FontSize="14">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <StackPanel x:Name="Transport" Orientation="Horizontal" VerticalAlignment="Center">
       <Button x:Name="Play" MinWidth="100" Padding="10,0" Margin="0,0,12,0" Background="{DynamicResource SlAccent}" Foreground="{DynamicResource SlOnAccent}" Content="Preview" ToolTip="Play the Record with track without your take (Space)"/>
       <Button x:Name="RecordHere" Width="110" Margin="0,0,12,0" Padding="6,0" Content="●   Record" Background="{DynamicResource SlCoral}" Foreground="{DynamicResource SlOnCoral}" ToolTip="Record this mix from the start (Ctrl + R)"/>
       <Button x:Name="PreviewTake" Visibility="Collapsed" Content="Play mastered mix" ToolTip="Hear your processed take with the final backing" MinWidth="155" Margin="0,0,12,0" Padding="6,0" Background="{DynamicResource SlSecondWash}" Foreground="{DynamicResource SlSecond}"/>
       <Button x:Name="First" Content="First line" Padding="12,0" ToolTip="Jump to the end of the intro"/>
      </StackPanel>
-     </Viewbox>
-     <Grid Grid.Row="2" x:Name="PlaybackSliders" Margin="4,0,4,0">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <TextBlock x:Name="Now" Margin="0,0,10,0" Text="0:00" VerticalAlignment="Center"/>
-      <Slider x:Name="Timeline" Grid.Column="1" Minimum="0" Maximum="1" IsSnapToTickEnabled="False" IsMoveToPointEnabled="True" Height="32"/>
-      <TextBlock x:Name="Length" Grid.Column="2" Margin="7,0,12,0" Text="0:00" VerticalAlignment="Center"/>
-      <StackPanel Grid.Column="3" Orientation="Horizontal">
-       <StackPanel Width="96" Margin="0,0,0,0" VerticalAlignment="Center" ToolTip="Headphone volume while recording. Your microphone level and saved mix stay unchanged.">
-        <DockPanel>
-         <TextBlock DockPanel.Dock="Right" Text="{Binding Value, ElementName=LiveMonitor, StringFormat={}{0:0}%}" FontSize="12" Foreground="{DynamicResource SlSecond}"/>
-         <TextBlock Text="Monitor" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SlSubtle}"/>
-        </DockPanel>
-        <Slider x:Name="LiveMonitor" Margin="0,-5,0,0" Minimum="0" Maximum="100" Value="85" SmallChange="1" LargeChange="5" AutomationProperties.Name="Monitor volume"/>
-       </StackPanel>
-       <StackPanel Width="96" Margin="14,0,0,0" VerticalAlignment="Center" ToolTip="Listening volume for previews and recorded mixes across all tabs. Your saved mix stays unchanged.">
-        <DockPanel>
-         <TextBlock DockPanel.Dock="Right" Text="{Binding Value, ElementName=Volume, StringFormat={}{0:0}%}" FontSize="12" Foreground="{DynamicResource SlSecond}"/>
-         <TextBlock Text="Preview" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SlSubtle}"/>
-        </DockPanel>
-        <Slider x:Name="Volume" Margin="0,-5,0,0" Minimum="0" Maximum="100" Value="68" SmallChange="1" LargeChange="5" AutomationProperties.Name="Preview volume"/>
-       </StackPanel>
-      </StackPanel>
+     <Grid Grid.Column="1" x:Name="PlaybackSliders" MaxWidth="704" Margin="24,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/><ColumnDefinition Width="54"/></Grid.ColumnDefinitions>
+      <TextBlock x:Name="Now" TextAlignment="Right" Margin="0,0,10,0" Text="0:00" VerticalAlignment="Center"/>
+      <Slider x:Name="Timeline" Grid.Column="1" Minimum="0" Maximum="1" IsSnapToTickEnabled="False" IsMoveToPointEnabled="True"/>
+      <TextBlock x:Name="Length" Grid.Column="2" Margin="10,0,0,0" Text="0:00" VerticalAlignment="Center"/>
+     </Grid>
+     <Grid Grid.Column="2" x:Name="VolumeTools">
+      <Grid.ColumnDefinitions>
+       <ColumnDefinition Width="Auto"/><ColumnDefinition Width="132"/><ColumnDefinition Width="Auto"/>
+       <ColumnDefinition Width="20"/>
+       <ColumnDefinition Width="Auto"/><ColumnDefinition Width="132"/><ColumnDefinition Width="Auto"/>
+      </Grid.ColumnDefinitions>
+      <TextBlock x:Name="LiveMonitorLabel" Grid.Column="0" Text="Monitor" Margin="0,0,10,0" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource SlSubtle}"/>
+      <Slider x:Name="LiveMonitor" Grid.Column="1" ToolTip="Headphone volume while recording. Your microphone level and saved mix stay unchanged." Minimum="0" Maximum="100" Value="85" SmallChange="1" LargeChange="5" AutomationProperties.Name="Monitor volume"/>
+      <TextBlock x:Name="LiveMonitorPercent" Grid.Column="2" Width="38" Margin="10,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=LiveMonitor, StringFormat={}{0:0}%}" Foreground="{DynamicResource SlSecond}"/>
+      <TextBlock x:Name="VolumeLabel" Grid.Column="4" Text="Preview" Margin="0,0,10,0" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource SlSubtle}"/>
+      <Slider x:Name="Volume" Grid.Column="5" ToolTip="Listening volume for previews and recorded mixes across all tabs. Your saved mix stays unchanged." Minimum="0" Maximum="100" Value="68" SmallChange="1" LargeChange="5" AutomationProperties.Name="Preview volume"/>
+      <TextBlock x:Name="VolumePercent" Grid.Column="6" Width="38" Margin="10,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=Volume, StringFormat={}{0:0}%}" Foreground="{DynamicResource SlSecond}"/>
      </Grid>
     </Grid>
+    </Viewbox>
    </Grid>
    <DockPanel Grid.Row="1">
     <TextBlock x:Name="Saved" DockPanel.Dock="Right" Style="{StaticResource Kicker}" Foreground="{DynamicResource SlAccent}" Margin="15,0,0,0"/>

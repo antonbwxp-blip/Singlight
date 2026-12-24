@@ -95,8 +95,8 @@ namespace VoiceRoom {
  // The stage and MP4 encoder both supply an audio clock. No animation timer
  // or independent microphone feed is needed, including while recording.
  internal sealed class MusicBackdrop : FrameworkElement {
-    internal static readonly string[] Styles={"Off","Silk Waves","Starfield","Echo Rings","Northern Lights","Fireflies","Pulse Bars"};
-    const int Waves=1,Field=2,Rings=4,Northern=8,Flies=16,Bars=32,Landscape=64;
+    internal static readonly string[] Styles={"Off","Silk Waves","Starfield","Echo Rings","Northern Lights","Fireflies","Pulse Bars","Running Road","Shooting Stars"};
+    const int Waves=1,Field=2,Rings=4,Northern=8,Flies=16,Bars=32,Road=64,Meteors=128,Landscape=256;
     int sceneId,density;
     double bass;
     ConcertScene scene;
@@ -157,7 +157,7 @@ namespace VoiceRoom {
     readonly StreamGeometry[] ribbons=new StreamGeometry[24];
     double center,radius,last=-1,travel,drive,beat,treble,lastRing;
     int style,head;
-    Color a,b;
+    Color a,b,overlayA,overlayB;
     bool paper;
     internal MusicBackdrop(){
         IsHitTestVisible=false;
@@ -208,7 +208,12 @@ namespace VoiceRoom {
             scene=sceneIndex==0?null:new ConcertScene(sceneIndex);
         }
         bool palette=a!=left||b!=right||paper!=light||(previewVeil&&!preview);
-        if(style==next&&!palette&&!sceneChange)return;
+        // The app palette can change independently of the song and scene.
+        var first=OverlayTint(StudioColors.Get("Accent").Color,light);
+        var second=OverlayTint(StudioColors.Get("Second").Color,light);
+        if(style==next&&!palette&&!sceneChange&&overlayA==first&&overlayB==second)return;
+        overlayA=first;overlayB=second;
+        if(scene!=null){scene.OverlayA=first;scene.OverlayB=second;}
         if(style!=next||sceneChange)Restart();
         if(palette)previewVeil=preview;
         style=next;a=left;b=right;paper=light;
@@ -222,7 +227,8 @@ namespace VoiceRoom {
             return;
         }
         Color bright=paper?Colors.Black:Colors.White;
-        if(sceneId==1)PrepareRoad();
+        if(Has(Road))PrepareRoad();
+        if(Has(Meteors))PrepareMeteors();
         for(int side=0;side<2;side++){
             Color c=side==0?a:b;
             if(palette){veils[side]=null;glints[side]=null;}
@@ -273,9 +279,11 @@ namespace VoiceRoom {
         double w=ActualWidth,h=ActualHeight;
         if(style==0||w<2||h<2||last<0)return;
         double y=radius>0?center:h*.30;
-        if(scene!=null){
-            scene.Draw(dc,w,h,y,radius,last,bass,drive,levels,density);
-            if(sceneId==1&&!scene.Hardware)NeonRoad(dc,w,h,y);
+        if(scene!=null)
+            scene.Draw(dc,w,h,y,radius,last,bass,drive,levels,density,road:Has(Road),meteors:Has(Meteors));
+        if(scene==null||!scene.Hardware){
+            if(Has(Road))NeonRoad(dc,w,h,y);
+            if(Has(Meteors))ShootingStars(dc,w,h,y);
         }
         if(Has(Northern))Lights(dc,w,h,y);
         if(Has(Rings))Echo(dc,w,h,y);
@@ -288,9 +296,17 @@ namespace VoiceRoom {
     readonly Pen[][] roadLane=new Pen[21][],skyRay=new Pen[2][];
     LinearGradientBrush roadHaze;
     static Color Alpha(Color color,byte value){color.A=value;return color;}
+    // Keep the two original hues, lifting very dark ink on a dark stage
+    // and bringing pale ink down on a light one. Grays stay neutral.
+    static Color OverlayTint(Color c,bool paper){
+        double luma=(.2126*c.R+.7152*c.G+.0722*c.B)/255;
+        if(paper&&luma>.46)return Tint(c,Colors.Black,1-.46/luma);
+        if(!paper&&luma<.40)return Tint(c,Colors.White,(.40-luma)/(1-luma));
+        return c;
+    }
     void PrepareRoad(){
-        var left=Tint(paper?Color.FromRgb(0,113,122):Color.FromRgb(41,243,230),a,.16);
-        var right=Tint(paper?Color.FromRgb(171,48,37):Color.FromRgb(252,87,72),b,.16);
+        var left=overlayA;
+        var right=overlayB;
         var center=Tint(Tint(left,right,.5),paper?Colors.Black:Colors.White,.48);
         var neon=new LinearGradientBrush(left,right,0);
         neon.GradientStops.Add(new GradientStop(center,.5));
@@ -302,6 +318,9 @@ namespace VoiceRoom {
         // Vanishing lines fade underneath the lyrics. Cache all gradients
         // and pens here so that playback only moves the horizontal lines.
         for(int i=0;i<roadLane.Length;i++){
+            // Beyond the central seven lanes the color is identical on each side.
+            if(i>0&&i<=6){roadLane[i]=roadLane[0];continue;}
+            if(i>14){roadLane[i]=roadLane[14];continue;}
             double t=(i-10)/10.0;
             Color side=Tint(center,t<0?left:right,Math.Min(1,Math.Abs(t)*3));
             var ink=new LinearGradientBrush(Alpha(center,0),Alpha(side,0),90);
@@ -330,6 +349,7 @@ namespace VoiceRoom {
         }
         for(int i=0;i<roadLane.Length;i++){
             double slope=(i-10)*.64;
+            if(Math.Abs(slope)*near>mid+1)continue;
             dc.DrawLine(Fade(roadLane[i],strength*.55),new Point(mid+slope*near,line),
                 new Point(mid+slope*(near+depth),line+depth));
         }
@@ -340,12 +360,46 @@ namespace VoiceRoom {
             double d=.46*h/(i+.5-phase)-near;
             if(d<=0||d>=depth)continue;
             double fade=strength*Math.Min(1,d/(h*.027))*Math.Pow(1-d/depth,1.7);
-            Point p=new Point(0,line+d),q=new Point(w,line+d);
-            dc.DrawLine(Fade(roadGlow,fade*.12),p,q);
-            dc.DrawLine(Fade(roadBars,fade*.77),p,q);
+            // Skip invisible levels in the 64-step opacity ramp.
+            if(fade*.77<.5/64)continue;
+            if(fade*.12>=.5/64)
+                dc.DrawRectangle(Fade(roadGlow,fade*.12).Brush,null,new Rect(0,line+d-2.125,w,4.25));
+            dc.DrawRectangle(Fade(roadBars,fade*.77).Brush,null,new Rect(0,line+d-.525,w,1.05));
         }
         dc.DrawLine(Fade(roadGlow,strength*.28),new Point(0,line),new Point(w,line));
         dc.DrawLine(Fade(horizon,strength),new Point(0,line),new Point(w,line));
+    }
+    readonly Pen[][] meteorTail=new Pen[2][],meteorGlow=new Pen[2][];
+    readonly Brush[] meteorHead=new Brush[2];
+    void PrepareMeteors(){
+        for(int i=0;i<2;i++){
+            Color tint=i==0?overlayA:overlayB;
+            var tip=Tint(tint,paper?Colors.Black:Colors.White,paper?.16:.58);
+            var trail=new LinearGradientBrush(Alpha(tint,0),tip,new Point(0,1),new Point(1,0));
+            trail.GradientStops.Add(new GradientStop(Alpha(tint,74),.58));
+            trail.GradientStops.Add(new GradientStop(Alpha(tint,210),.91));
+            meteorTail[i]=Stroke(trail,1.6);
+            meteorGlow[i]=Stroke(trail,5.6);
+            meteorHead[i]=PaletteItem.Solid(tip);
+        }
+    }
+    void ShootingStars(DrawingContext dc,double w,double h,double y){
+        // Match the orbit shader's ten paths and clock. Space them across
+        // the visible width even in the narrow Record and Live split views.
+        double unit=Math.Min(h,w*.84),speed=.05*unit;
+        double span=w+.32*unit,tail=.24*unit;
+        double intensity=blend*(paper?.70:1)*(.75+.18*drive+.07*treble);
+        for(int i=0;i<10;i++){
+            double x=(last*speed+i*.105*span)%span-.04*unit;
+            double top=y+(.20-i*.04)*unit-(x-w*.5)*.42;
+            if(x< -4||x-tail>w+4||top>h+4||top+tail*.42< -4)continue;
+            int side=i/5;
+            Point tip=new Point(x,top),end=new Point(x-tail,top+.42*tail);
+            dc.DrawLine(Fade(meteorGlow[side],intensity*.21),end,tip);
+            dc.DrawLine(Fade(meteorTail[side],intensity),end,tip);
+            double size=(1.35+.4*drive)*Math.Sqrt(blend);
+            dc.DrawEllipse(meteorHead[side],null,tip,size,size);
+        }
     }
     void Lights(DrawingContext dc,double w,double h,double y){
         double strength=.75*drive+.25*treble;
@@ -500,7 +554,8 @@ namespace VoiceRoom {
     readonly Brush[] sparks=new Brush[Bars];
     readonly StreamGeometry[] tracks=new StreamGeometry[3];
     Pen rim,needle,trace;
-    Brush fallback;
+    DrawingGroup printed;
+    readonly ScaleTransform FullLabel=new ScaleTransform(80.0/31,80.0/31);
     BitmapSource halo;
     // Export uses WPF's CPU renderer. A group opacity around the record
     // creates a full off-screen surface for every frame. Apply alpha to
@@ -509,7 +564,13 @@ namespace VoiceRoom {
     ImageBrush bloomInk;
     DrawingGroup bloomLayer;
     ImageBrush picture;
-    Color primary,secondary;
+    bool showPicture=true;
+    // Toggling the label must leave the playback clock, spectrum and cached image intact.
+    internal bool ShowPicture{
+        get{return showPicture;}
+        set{if(showPicture!=value){showPicture=value;InvalidateVisual();}}
+    }
+    Color primary,secondary,labelColor,markColor;
     bool light;
     double last=-10;
     internal SpinningRecord(){
@@ -523,7 +584,12 @@ namespace VoiceRoom {
     internal void SetPicture(ImageBrush value){
         picture=value;last=-10;spin.Angle=0;orbit.Angle=0;spectrum.Clear();InvalidateVisual();
     }
-    internal void Palette(Color accent,Color alternate,bool paper,bool preview=false){
+    internal void Palette(Color accent,Color alternate,bool paper,bool preview=false,Color? label=null,Color? logo=null){
+        Color stock=label??StudioColors.LabelPaper(accent,alternate,paper);
+        Color mark=logo??StudioColors.LabelLogo(stock);
+        if(printed==null||stock!=labelColor||mark!=markColor){
+            printed=PrintedLabel(stock,mark);labelColor=stock;markColor=mark;InvalidateVisual();
+        }
         if(halo!=null&&primary==accent&&secondary==alternate&&light==paper&&(preview||halo.PixelWidth==576))return;
         primary=accent;secondary=alternate;light=paper;
         halo=Bloom(accent,alternate,preview?96:576);
@@ -543,7 +609,6 @@ namespace VoiceRoom {
         rim=Stroke(Blend(accent,alternate,.5),.64);
         needle=Stroke(Blend(accent,Colors.White,.36),1.38);
         trace=Stroke(Blend(alternate,Colors.White,.20),1.18);
-        fallback=Stroke(Blend(accent,alternate,.32),4).Brush;
         InvalidateVisual();
     }
     internal RecordSpectrum Spectrum{get{return spectrum;}}
@@ -581,18 +646,66 @@ namespace VoiceRoom {
         var result=BitmapSource.Create(dimension,dimension,96,96,PixelFormats.Pbgra32,null,pixels,dimension*4);
         result.Freeze();return result;
     }
+    // Fixed paper fibers and a shallow pressed rim. Share the grain across
+    // palettes and rotate the printed mark with the grooves.
+    static readonly BitmapSource Grain=LabelGrain();
+    static BitmapSource LabelGrain(){
+        const int n=192;
+        var pixels=new int[n*n];
+        var random=new Random(189);
+        for(int y=0;y<n;y++)for(int x=0;x<n;x++){
+            double u=(2*x+1-n)/(double)n,v=(2*y+1-n)/(double)n;
+            double r=Math.Sqrt(u*u+v*v);
+            if(r>1)continue;
+            double shade=58*(random.NextDouble()-.5)+24*(random.NextDouble()-.5)-17*(u+v);
+            if(r>.93)shade-=22;
+            if(r>.86&&r<.89)shade+=32*(u+v);
+            int a=(int)Math.Abs(shade);
+            pixels[y*n+x]=(a<<24)|(shade>0?a*0x010101:0);
+        }
+        return Image(n,pixels);
+    }
+    static readonly double[] heights={4.75,14.25,21.85,10.45,4.75};
+    internal string PickLabel(Point point){
+        if(showPicture&&picture!=null)return null;
+        double scale=Math.Min(ActualWidth,ActualHeight)/200;
+        if(scale<=0)return null;
+        // A single stationary target covers the five spinning bars, the
+        // gaps and the spindle. Keep a separate outer ring for paper.
+        double radius=(point-new Point(ActualWidth/2,ActualHeight/2)).Length/scale;
+        if(showPicture)radius*=31.0/80;
+        if(radius>31)return null;
+        return radius<=24.7?"RecordLogo":"RecordPaper";
+    }
+    static DrawingGroup PrintedLabel(Color paper,Color logoColor){
+        Color ink=StudioColors.LabelInk(paper);
+        var rule=Stroke(Blend(paper,ink,.52),.45);
+        var logo=Stroke(logoColor,5.7);
+        var label=new DrawingGroup();
+        using(var dc=label.Open()){
+            dc.DrawEllipse(new SolidColorBrush(paper),null,Center,31,31);
+            dc.DrawImage(Grain,new Rect(-31,-31,62,62));
+            dc.DrawEllipse(null,rule,Center,28.6,28.6);
+            // Center the five-bar Singlight mark on the spindle.
+            for(int i=0;i<heights.Length;i++){
+                double x=(i-2)*9.5;
+                dc.DrawLine(logo,new Point(x,-heights[i]),new Point(x,heights[i]));
+            }
+        }
+        label.Freeze();return label;
+    }
     static BitmapSource Grooves(){
         const int n=860;
         var pixels=new int[n*n];
         for(int y=0;y<n;y++)for(int x=0;x<n;x++){
             double u=(2*x+1-n)/(double)n,v=(2*y+1-n)/(double)n,r=Math.Sqrt(u*u+v*v);
             if(r>1)continue;
-            if(r<.79){pixels[y*n+x]=unchecked((int)0xff0d0c14);continue;}
+            if(r<.30){pixels[y*n+x]=unchecked((int)0xff0d0c14);continue;}
             double sheen=Math.Abs((.806*u-.592*v)/r);
             double beam=Math.Pow(sheen,34),glint=Math.Pow(sheen,300);
             double groove=Math.Pow(.5+.5*Math.Cos(2*Math.PI*r*47),4);
             double gloss=10+34*beam+21*glint+10*Math.Pow(Math.Abs((.592*u+.806*v)/r),14);
-            if(r>.814&&r<.983)gloss+=groove*(39+33*beam);
+            if(r>.814&&r<.983||r>.33&&r<.79)gloss+=groove*(39+33*beam);
             else if(r>.986&&r<.993||r>.805&&r<.811)gloss+=22+30*beam;
             int value=(int)gloss;
             pixels[y*n+x]=unchecked((int)0xff000000)|(value<<16)|((value+2)<<8)|(value+10);
@@ -661,16 +774,17 @@ namespace VoiceRoom {
         dc.PushTransform(orbit);
         dc.DrawGeometry(null,needle,tracks[0]);dc.DrawGeometry(null,Highlight,tracks[1]);dc.DrawGeometry(null,trace,tracks[2]);
         dc.Pop();
-        if(picture!=null)dc.DrawGeometry(picture,null,Label);
+        double labelRadius=showPicture?80:31;
+        if(showPicture&&picture!=null)dc.DrawGeometry(picture,null,Label);
         else{
-            dc.DrawEllipse(fallback,null,Center,80,80);
-            for(int i=-3;i<=3;i++){
-                double h=10+(3-Math.Abs(i))*8;
-                dc.DrawRoundedRectangle(Brushes.Black,null,new Rect(i*10-3,-h,6,2*h),3,3);
-            }
+            dc.PushTransform(spin);
+            if(showPicture)dc.PushTransform(FullLabel);
+            dc.DrawDrawing(printed);
+            if(showPicture)dc.Pop();
+            dc.Pop();
         }
-        dc.DrawEllipse(null,Bezel,Center,80,80);
-        if(picture==null)dc.DrawEllipse(Brushes.Black,Hole,Center,2.65,2.65);
+        dc.DrawEllipse(null,Bezel,Center,labelRadius,labelRadius);
+        if(!showPicture||picture==null)dc.DrawEllipse(Brushes.Black,Hole,Center,2.65,2.65);
         dc.Pop();dc.Pop();
     }
  }

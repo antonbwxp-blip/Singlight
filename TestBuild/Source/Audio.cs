@@ -177,6 +177,7 @@ namespace VoiceRoom {
     int index,channels,rate,chunk,queued,offset;
     byte[] buffer;
     MemoryStream captureBuffer;
+    internal volatile PitchWindow PitchInput;
     float[] playback;
     internal LiveFeed Feed;
     internal OutputWindow Output;
@@ -215,7 +216,7 @@ namespace VoiceRoom {
         if(Auto!=null)Auto.Watch(peak,Seconds);
         return Math.Max(peak,Level);
     }
-    public static Device Record(int id,bool automatic=false){
+    public static Device Record(int id,bool automatic=false,bool monitorOnly=false){
         var d=new Device{capture=true,channels=1,rate=48000};
         try {
             int code=1,selected=WindowsMic.ResolveIndex(id,true);
@@ -226,7 +227,8 @@ namespace VoiceRoom {
                 if(code==0)break;
             }
             Check(code,true);
-            d.captureBuffer=new MemoryStream();d.Allocate();
+            if(!monitorOnly)d.captureBuffer=new MemoryStream();
+            d.Allocate();
             if(automatic){
                 WindowsMic endpoint=null;
                 try{endpoint=WindowsMic.Open(d.handle);}catch(Exception){}
@@ -276,7 +278,10 @@ namespace VoiceRoom {
     void Receive(){
         int n=Marshal.ReadInt32(heads[index],P.Size+(capture?4:0));
         if(capture&&n>0){
-            Marshal.Copy(data[index],buffer,0,n);captureBuffer.Write(buffer,0,n);
+            Marshal.Copy(data[index],buffer,0,n);
+            if(captureBuffer!=null)captureBuffer.Write(buffer,0,n);
+            var pitch=PitchInput;
+            if(pitch!=null)pitch.Write(buffer,n,rate,Samples);
             int high=0;for(int j=0;j<n;j+=2)high=Math.Max(high,Math.Abs((int)(short)(buffer[j]|buffer[j+1]<<8)));
             Level=high/32768f;if(high>=32760)Clipped=true;
             int last;

@@ -6,13 +6,15 @@ namespace VoiceRoom {
  // the original sample rate. Only touch stable, periodic sections of the take.
  internal static class Pitch {
     const int Hop=480, R=48000;
-    internal static double Detect(float[] x,int center,double[] corr){
+    internal static double Detect(float[] x,int center,double[] corr,bool meter=false){
         const int width=224,maxLag=113;
         int start=center-(width+maxLag)/2;
         if(start<0||start+width+maxLag>x.Length)return 0;
         double p=0;
         for(int j=start;j<start+width;j++)p+=x[j]*x[j];
-        if(p<width*.00000625)return 0;
+        // The live meter can follow a softer voice. Keep the stricter
+        // defaults for pitch correction, guide creation and mastering.
+        if(p<width*(meter?.00000144:.00000625))return 0;
         double q=p,peak=0;
         for(int d=1;d<=maxLag;d++){
             q+=x[start+width+d-1]*x[start+width+d-1]-x[start+d-1]*x[start+d-1];
@@ -22,7 +24,7 @@ namespace VoiceRoom {
             corr[d]=xy/Math.Sqrt(Math.Max(1e-18,p*q));
             if(d>9&&d<maxLag)peak=Math.Max(peak,corr[d]);
         }
-        double gate=Math.Max(.76,.91*peak);
+        double gate=Math.Max(meter?.60:.76,.91*peak);
         for(int d=10;d<maxLag;d++){
             double a=corr[d-1],b=corr[d],c=corr[d+1];
             if(b>=gate&&b>a&&b>=c){

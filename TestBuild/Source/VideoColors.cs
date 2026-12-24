@@ -55,7 +55,6 @@ namespace VoiceRoom {
                 Preferences.Data.VideoColors=SelectedVideoColors;
                 if(!Preferences.Save())Say("Video colors changed for this session only.");
             }
-            if(!Busy&&lightTime.IsRunning)RenderLight(true);
             if(showingColors){
                 showGroup();
                 UpdateColorPreview();

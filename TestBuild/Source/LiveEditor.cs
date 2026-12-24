@@ -7,27 +7,42 @@ using System.Windows.Input;
 
 namespace VoiceRoom {
  internal sealed partial class LiveLyricsPane {
-    const int DefaultPercent=55,DefaultFont=17;
+    const int DefaultFont=17;
+    sealed class SheetTypeface {
+        public string Name{get;private set;}
+        public System.Windows.Media.FontFamily Face{get;private set;}
+        public FontWeight Weight{get;private set;}
+        internal SheetTypeface(string name,string family=null,FontWeight? weight=null){
+            Name=name;Face=new System.Windows.Media.FontFamily(family??name);Weight=weight??FontWeights.Normal;
+        }
+        public override string ToString(){return Name;}
+    }
+    static readonly SheetTypeface[] sheetFonts={
+        new SheetTypeface("Segoe UI Semilight","Segoe UI",FontWeight.FromOpenTypeWeight(350)),
+        new SheetTypeface("Calibri Light","Calibri",FontWeights.Light),
+        new SheetTypeface("Segoe UI"),new SheetTypeface("Arial"),new SheetTypeface("Times New Roman"),
+        new SheetTypeface("Match Record","Segoe UI")
+    };
+    SheetTypeface sheetFont;
+    System.Windows.Media.FontFamily SheetFace{get{return sheetFont.Name=="Match Record"?LyricStage.Face(A.Font):sheetFont.Face;}}
     int wordSize;
     bool inTake,tracking;
     Action recordAction;
     void InitEditor(Action record){
         recordAction=record;
+        var fonts=Pick("SheetFont");
+        fonts.ItemsSource=sheetFonts;
+        fonts.SelectedItem=sheetFont=sheetFonts.FirstOrDefault(f=>f.Name==Preferences.Data.LiveSheetFont)??sheetFonts[0];
+        fonts.SelectionChanged+=delegate{
+            var choice=fonts.SelectedItem as SheetTypeface;
+            if(choice==null||choice==sheetFont)return;
+            sheetFont=choice;
+            Preferences.Data.LiveSheetFont=choice.Name;
+            ThemeChanged();
+            StoreLayout();
+        };
         ActionOn("RecordHere",record);
         ActionOn("PreviewTake",PreviewTake);
-        var grip=UI<GridSplitter>("EditorGrip");
-        grip.DragCompleted+=(sender,e)=>{
-            if(e.Canceled){ApplyWidth();return;}
-            RememberWidth();
-        };
-        grip.KeyUp+=(sender,e)=>{
-            if(e.Key==Key.Left||e.Key==Key.Right)RememberWidth();
-        };
-        grip.MouseDoubleClick+=(sender,e)=>{
-            Preferences.Data.LiveEditorPercent=DefaultPercent;
-            ApplyWidth();StoreLayout();e.Handled=true;
-        };
-        ApplyWidth();
         ActionOn("WordsUp",()=>WordSize(wordSize+1,true));
         ActionOn("WordsDown",()=>WordSize(wordSize-1,true));
         ActionOn("WordsSize",()=>WordSize(DefaultFont,true));
@@ -40,57 +55,42 @@ namespace VoiceRoom {
     void StoreLayout(){
         if(!Preferences.Save())Status("This layout is available until you close Singlight. Windows could not save your settings.");
     }
-    void ApplyWidth(){
-        var columns=UI<Grid>("Body").ColumnDefinitions;
-        int percent=Preferences.Data.LiveEditorPercent;
-        if(percent<5||percent>95)percent=DefaultPercent;
-        // A saved width may come from a much wider monitor. Bound it before
-        // the lyric stage measures its text, so neither pane can push past the edge.
-        double layout=UI<Grid>("Layout").Width;
-        if(Double.IsNaN(layout))return;
-        double available=layout-UI<GridSplitter>("EditorGrip").Width;
-        double limit=Math.Max(496,available-columns[0].MinWidth-1);
-        columns[2].MinWidth=full?0:496;
-        columns[2].MaxWidth=limit;
-        columns[2].Width=new GridLength(full?0:Math.Round(Math.Max(496,Math.Min(limit,available*percent/100))));
-        columns[0].Width=new GridLength(1,GridUnitType.Star);
-    }
-    void RememberWidth(){
-        if(full)return;
-        var grid=UI<Grid>("Body");grid.UpdateLayout();
-        var c=grid.ColumnDefinitions;
-        double sum=c[0].ActualWidth+c[2].ActualWidth;
-        if(sum<=0)return;
-        Preferences.Data.LiveEditorPercent=(int)Math.Round(c[2].ActualWidth*100/sum);
-        StoreLayout();
-    }
     void WordSize(int requested,bool save){
         int size=Math.Max(12,Math.Min(40,requested));
         if(size==wordSize)return;
+        wordSize=size;
+        B("WordsSize").Content=size.ToString();
+        B("WordsDown").IsEnabled=size>12;B("WordsUp").IsEnabled=size<40;
+        ApplySheetType();
+        Preferences.Data.LiveWordSize=size;
+        if(save)StoreLayout();
+    }
+    void ApplySheetType(){
         var scroll=UI<ScrollViewer>("Scroll");
         // Keep the top visible word at its screen position while lines rewrap.
         Border top=null;double y=0;
-        if(shown&&!full&&scroll.IsVisible&&scroll.IsArrangeValid){
+        if(shown&&scroll.IsVisible&&scroll.IsArrangeValid){
             foreach(var chip in chips){
                 if(!chip.IsArrangeValid)continue;
                 y=chip.TranslatePoint(new Point(),scroll).Y;
                 if(y+chip.ActualHeight>0){top=chip;break;}
             }
         }
-        wordSize=size;
-        B("WordsSize").Content=size.ToString();
-        B("WordsDown").IsEnabled=size>12;B("WordsUp").IsEnabled=size<40;
-        foreach(var chip in chips)((TextBlock)chip.Child).FontSize=size;
+        UI<StackPanel>("Rows").MaxWidth=28*wordSize;
+        if(book==null||chips.Count==0)return;
+        var face=SheetFace;
+        foreach(var chip in chips){
+            var text=(TextBlock)chip.Child;
+            text.FontFamily=face;text.FontWeight=sheetFont.Weight;text.FontSize=wordSize;
+        }
         if(top!=null){
             scroll.UpdateLayout();
             scroll.ScrollToVerticalOffset(scroll.VerticalOffset+top.TranslatePoint(new Point(),scroll).Y-y);
         }
-        Preferences.Data.LiveWordSize=size;
-        if(save)StoreLayout();
     }
     internal void TakeState(bool reserved,bool listening,string message){
         if(reserved&&!inTake){
-            EndDrag();StopRecognition();Pause();scrub=scrubPlay=false;
+            EndDrag();ClearSelection();StopRecognition();Pause();scrub=scrubPlay=false;
             if(lookup!=null){lookup.Cancel();lookup=null;}
         }
         reviewing=false;B("PreviewTake").Content="Play mastered mix";inTake=reserved;tracking=listening;

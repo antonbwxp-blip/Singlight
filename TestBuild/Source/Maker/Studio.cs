@@ -34,6 +34,9 @@ namespace Singlight {
   [ScriptIgnore] public List<Line> TimingPreview;
   [ScriptIgnore] public bool TranscriptPreview;
   [ScriptIgnore] public string WordAgreement;
+  public bool VocalReview;
+  public string VerificationIssue;
+  [ScriptIgnore] public bool ReviewRequired{get{return Pending&&VocalReview;}}
   [ScriptIgnore] public bool PartialTranscript;
   [ScriptIgnore] public bool Pending{get{return Draft!=null&&Lines.Count==0;}}
   public double Duration;
@@ -369,6 +372,11 @@ namespace Singlight {
      if(new FileInfo(lrc).Length<200000)VoiceRoom.SingerCredits.Capture(artist,title,File.ReadAllText(lrc));
     }
     bool analyze=true; // Isolated vocals also drive automatic alignment of imported lyrics.
+    List<Line> heard=null;
+    bool catalogClock=false;
+    VocalAlignment.Peak[] measured=null;
+    // Give text providers the separation interval to respond. No audio is sent.
+    using(var early=WebCheck&&lrc==null?Lyrics.EarlyLookup.Start(Song,Cancel):null){
     if(analyze){
     Report(3,KeepVocals&&!ACappella?"Finding vocals for timing only":"Separating vocals and instruments");
     string options=Q(Work)+(ultra?" ultra ":hq?" hq ":" standard ")+AnalysisThreads;
@@ -406,58 +414,44 @@ namespace Singlight {
      Song.StoredOriginal=!Song.Dual;
     }
     SafeFiles.Retry("Preparing waveform",Song.PathFor("Wave.dat"),()=>{SaveWave();return true;},Cancel);
-    // Fetch first-round metadata while the isolated voice is transcribed.
-    // All matching still waits for the full draft, word marks and melody.
-    var vocalLevels=new List<double>();
-    List<Line> heard=null;
-    string continuous=null;
-    using(var early=WebCheck&&lrc==null?Lyrics.EarlyLookup.Start(Song,Cancel):null){
+    // Start with the edition and the recorded vocal activity. Only look for
+    // spoken timing anchors when the synchronized sheet is missing or ambiguous.
     if(analyze){
-    if(lrc==null){Report(58,"Finding vocal phrases");Song.Lines=heard=Transcribe(lang,vocalLevels);
-     Song.Report=Song.Lines.Any(x=>x.Marks!=null)?"Word timing from isolated vocals. ":"Phrase timing from isolated vocals. ";}
-    else FF(Raw+"voice.pcm -ar 16000 -ac 1 -af highpass=f=90,volume=1.4 -f s16le speech.raw");
-    Report(78,"Learning the melody for pitch correction");
-    byte[] notes=SafeFiles.Retry("Analysing vocal pitch",W("speech.raw"),()=>VoiceRoom.Pitch.Melody(W("speech.raw"),Cancel),Cancel);
-    if(notes!=null)Song.PitchGuide=Convert.ToBase64String(notes);
+     Report(58,"Checking lyrics and vocal timing");
+     FF(Raw+"voice.pcm -ar 16000 -ac 1 -af highpass=f=90,volume=1.4 -f s16le speech.raw");
+     byte[] notes=SafeFiles.Retry("Analysing vocal pitch",W("speech.raw"),()=>VoiceRoom.Pitch.Melody(W("speech.raw"),Cancel),Cancel);
+     if(notes!=null)Song.PitchGuide=Convert.ToBase64String(notes);
+     catalogClock=early!=null&&early.TryTimed(Song,Cancel,rows=>measured=VocalAlignment.Analyze(this,lang,rows));
+     if(lrc==null&&!catalogClock){
+      Report(58,"Finding vocal timing anchors");
+      Song.Lines=heard=Transcribe(lang,new List<double>());
+     }
     }
     if(KeepVocals)Song.Report="Original vocals kept. "+Song.Report;
     if(lrc!=null)Song.LyricSource="Imported LRC";
-    if(lrc==null&&WebCheck){
+    if(lrc==null&&WebCheck&&!catalogClock){
      Report(78,"Comparing lyric sources with your recording");
-     Lyrics.Resolve(Song,Cancel,VideoSheet,message=>Report(78,message),()=>{
-      if(!analyze||!File.Exists(W("speech.raw"))||Song.Duration>720||!Regex.IsMatch(lang,@"^[a-z]{2,4}$"))return null;
-      Cancel.ThrowIfCancellationRequested();
-      Report(78,"Rechecking uncertain lyrics with the local voice model");
-      // Continuous context instead of resetting the model at each phrase boundary.
-      FF("-f s16le -ar 16000 -ac 1 -i speech.raw -af loudnorm=I=-19:TP=-2:LRA=10 -ar 16000 -ac 1 context.wav");
-      Run("whisper-cli.exe","-m "+Q(Engine("lyrics.bin"))+" -l "+lang+" -t "+AnalysisThreads+
-          " -ojf -ml 180 -sow -sns -bs 3 -bo 3 context.wav");
-      var reading=Json().Deserialize<Result>(File.ReadAllText(W("context.wav.json")));
-      continuous=String.Join("\n",reading.transcription.Select(x=>x.text.Trim()).Where(x=>x.Length>0&&!Lyrics.Filler(x)));
-      return continuous;
-     },early);
-     Report(78,Song.Pending?"Preparing the best available lyrics.":"Lyrics checked. "+Song.Lines.Count+" lines ready.");
+     Lyrics.Resolve(Song,Cancel,VideoSheet,message=>Report(78,message),early);
+     Report(78,Song.Pending?"Saving audio and vocal timing.":"Lyrics checked. "+Song.Lines.Count+" lines ready.");
     }
     }
     if(lrc==null&&!WebCheck){
      Lyrics.Hold(Song,"Online lookup is off. Edit the words or import an LRC.");
-     Lyrics.OfferTranscript(Song);
+     Song.VocalReview=true;Song.VerificationIssue=Song.Report;
     }
     if(lrc==null&&!Song.Pending&&Lyrics.NeedsReview(Song)){
      foreach(var l in Song.Lines)if(Lyrics.Sparse(l))l.Check="Review";
      Song.Report="Some lines are uncertain. "+Song.Report;
     }
     if(CreateLive&&AcceptAutomaticLyrics&&Song.Pending)Lyrics.PrepareAutomatic(Song,false);
-    if(lrc==null&&Song.LyricSource=="Automatic transcription"&&!Song.Pending)
-     RecoverFade(lang,vocalLevels,continuous);
     if(lrc==null||!Song.Lines.Any(line=>line.Marks!=null))AutoSync.Align(Song);
-    if(lrc!=null&&analyze){
+    if((lrc!=null||catalogClock||Song.LyricSource!=null&&Song.LyricSource.StartsWith("LRCLIB #"))&&analyze){
      Report(78,"Matching words to the isolated vocals");
      VocalClock.Import(Song,W("speech.raw"),Cancel);
     }
     if(CreateLive&&analyze&&Song.Lines.Count>0){
      Report(78,"Matching lyrics to the recorded voice");
-     VocalAlignment.Create(this,lang,heard,continuous);
+     VocalAlignment.Create(this,lang,heard,null,catalogClock?measured:null);
     }
     if(Duets&&Song.Lines.Count>1){
      Report(78,"Comparing vocal ranges and tone");
@@ -567,7 +561,6 @@ namespace Singlight {
   }
   List<Line> Transcribe(string language,List<double> rms){
    if(!Regex.IsMatch(language,@"^[a-z]{2,4}$"))throw new Exception("Choose a valid language.");
-   FF(Raw+"voice.pcm -ar 16000 -ac 1 -af highpass=f=90,volume=1.4 -f s16le speech.raw");
    using(var br=new BinaryReader(File.OpenRead(W("speech.raw")))){
     while(br.BaseStream.Position+1600<=br.BaseStream.Length){double sum=0;for(int i=0;i<800;i++){double x=br.ReadInt16();sum+=x*x;}rms.Add(Math.Sqrt(sum/800));}
    }
@@ -672,8 +665,66 @@ namespace Singlight {
      foreach(var l in Split(text,start,end,rms,threshold))lines.Add(l);
     }
    }
+   RepairVocalLoops(lines,language,rms,threshold);
    if(gap&&lines.Count>0)lines[0].Check="Gap";
    return lines;
+  }
+  // Decode a fresh window with context on both sides. Use only words whose
+  // DTW positions fall inside the suspect interval, leaving neighbors alone.
+  internal int RepairVocalLoops(List<Line> lines,string language,List<double> rms,double threshold){
+   var spans=Lyrics.VocalLoops(lines).ToArray();
+   if(spans.Length==0)return 0;
+   Song.VocalReview=true;
+   if(language=="auto"&&Song.DetectedLanguages!=null&&Song.DetectedLanguages.Length==1)
+    language=Song.DetectedLanguages[0];
+   if(!Regex.IsMatch(language??"","^[a-z]{2,4}$"))return 0;
+   int recovered=0;
+   foreach(var span in spans.OrderByDescending(s=>lines[s.Item2].B-lines[s.Item1].A).Take(5).OrderByDescending(s=>s.Item1)){
+    Cancel.ThrowIfCancellationRequested();
+    int first=span.Item1,last=span.Item2;
+    double a=lines[first].A,b=lines[last].B;
+    double lo=Math.Max(0,Math.Floor(a-2)),hi=Math.Min(Song.Duration,Math.Floor(b+2));
+    if(hi-lo>29||hi-lo<1)continue;
+    Report(76,"Rechecking repeated sounds against the surrounding vocals");
+    try{
+     string clip="context"+first+".wav";
+     SpeechClip(clip,lo,hi);
+     Run("whisper-cli.exe","-nfa -dtw small -m "+Q(Engine("lyrics.bin"))+" -l "+language+
+      " -t "+AnalysisThreads+" -ojf -sns -mc 0 -bs 5 -bo 5 "+clip);
+     var result=Json().Deserialize<Result>(File.ReadAllText(W(clip+".json")));
+     var retry=LoopReading(result,lo,hi,a,b,rms,threshold);
+     if(retry==null)continue;
+     lines.RemoveRange(first,last-first+1);lines.InsertRange(first,retry);recovered++;
+    }catch(OperationCanceledException){throw;}
+    catch(Exception ex){Cancel.ThrowIfCancellationRequested();if(ex is OutOfMemoryException)throw;}
+   }
+   return recovered;
+  }
+  internal static List<Line> LoopReading(Result result,double lo,double hi,double a,double b,List<double> rms,double threshold){
+   var aligned=Timing.FromVoice(result,lo,hi,rms,threshold);
+   if(aligned==null)return null;
+   var retry=new List<Line>();
+   var unique=new HashSet<string>();
+   foreach(var line in aligned){
+    var words=line.Text.Split(' ');
+    if(!Timing.Valid(line,words.Length))return null;
+    var at=line.Marks.Select(m=>line.A+m*(line.B-line.A)).ToArray();
+    int start=Array.FindIndex(at,t=>t>=a);
+    if(start<0||at[start]>=b)continue;
+    int end=start+1;
+    while(end<at.Length&&at[end]<b)end++;
+    var row=new Line(at[start],Math.Min(b,line.B),String.Join(" ",words,start,end-start)){Check="Review"};
+    if(row.B-row.A<.05||Lyrics.Sparse(row)||end-start>10*(row.B-row.A))return null;
+    row.Marks=at.Skip(start).Take(end-start).Select(t=>(t-row.A)/(row.B-row.A)).ToArray();
+    retry.Add(row);
+    for(int j=start;j<end;j++)unique.Add(VoiceRoom.SingerCredits.Key(words[j]));
+   }
+   if(unique.Count<3||Lyrics.VocalLoops(retry).Any())return null;
+   var tokens=result.transcription.SelectMany(p=>p.tokens).Where(t=>t.t_dtw>=0&&
+    lo+t.t_dtw*.01>=a&&lo+t.t_dtw*.01<b&&!t.text.StartsWith("[_")&&Regex.IsMatch(t.text,@"\p{L}")).ToArray();
+   if(tokens.Length<3||tokens.Average(t=>t.p)<.55)return null;
+   Check(new Project{Duration=hi,Lines=retry});
+   return retry;
   }
   List<Line> RetrySection(int index,double a,double b,string lang,List<double> rms,double threshold){
    Report(76,"Listening again to an unclear vocal section");

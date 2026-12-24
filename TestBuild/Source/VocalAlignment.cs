@@ -22,9 +22,9 @@ namespace Singlight {
     }
     internal static string Resolve(Studio job){
         var root=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return Resolve(job,Path.Combine(root,"Singlight Studio","Models"),!VoiceRoom.Preferences.Data.DisableHebrewDownload,Download);
+        return Resolve(job,Path.Combine(root,"Singlight Studio","Models"),Download);
     }
-    internal static string Resolve(Studio job,string folder,bool allow,Action<Studio,string> fetch){
+    internal static string Resolve(Studio job,string folder,Action<Studio,string> fetch){
         job.Cancel.ThrowIfCancellationRequested();
         string bundled=Studio.Engine("words-he.onnx");
         if(Valid(bundled))return bundled;
@@ -32,7 +32,6 @@ namespace Singlight {
         gate.Wait(job.Cancel);
         try{
             if(Valid(cached))return cached;
-            if(!allow)return null;
             Directory.CreateDirectory(folder);
             var temp=cached+"."+Guid.NewGuid().ToString("N")+".part";
             try{
@@ -96,8 +95,8 @@ namespace Singlight {
         return p.LyricSource=="Editor"||l.Check=="Edited"||l.Check=="Restored"||l.Check=="Publisher"||
             (p.LyricSource=="Imported LRC"&&l.Marks!=null&&!l.EstimatedMarks);
     }
-    static string Language(Project song,string lang){
-        string text=String.Join(" ",song.Lines.Select(l=>l.Text));
+    static string Language(List<Line> lines,string lang){
+        string text=String.Join(" ",lines.Select(l=>l.Text));
         int letters=text.Count(Char.IsLetter);
         if(letters<3)return null;
         if(text.Count(c=>c>='א'&&c<='ת')>.65*letters)return "he";
@@ -131,10 +130,11 @@ namespace Singlight {
         }
         return peaks.ToArray();
     }
-    internal static Peak[] Analyze(Studio job,string lang){
+    internal static Peak[] Analyze(Studio job,string lang,List<Line> reference=null){
         var song=job.Song;
-        string code=Language(song,lang);
-        if(code==null||song.Duration>1200||song.Lines.All(l=>Protected(song,l)))return null;
+        var rows=reference??song.Lines;
+        string code=Language(rows,lang);
+        if(code==null||song.Duration>1200||rows.All(l=>Protected(song,l)))return null;
         bool he=code=="he";
         try{
             string args="--words";
@@ -146,11 +146,12 @@ namespace Singlight {
                 string model=Studio.Engine("words.onnx");
                 if(!File.Exists(model)||Studio.Hash(model)!="CD5040C147381580ED73258143DD8E0C28E800A09E74EE42EE2B3E8CB4D760A3")return null;
             }
-            job.Measured(78,"Matching words to vocals",0);
+            int stage=reference==null?78:58;
+            job.Measured(stage,"Matching words to vocals",0);
             job.Run("Separate.exe",args,s=>{
                 int frame;if(int.TryParse(s,out frame)){
                     int percent=Math.Min(100,(int)(frame*2/song.Duration));
-                    job.Measured(78,"Matching words to vocals   ·   "+percent+"%",percent);
+                    job.Measured(stage,"Matching words to vocals   ·   "+percent+"%",percent);
                 }
             });
             return Read(job.W("words.f32"),he,song.Duration);
@@ -188,9 +189,7 @@ namespace Singlight {
         }
         return hits;
     }
-    internal static int Align(string[] tokens,double[] times,Peak[] p,bool estimated,bool automatic=false){
-        var keys=tokens.Select(s=>VoiceRoom.SingerCredits.Key(s).ToUpperInvariant()).ToArray();
-        string text=String.Join("|",keys);
+    static int[] WordHits(string[] keys,double[] times,Peak[] p,bool estimated){
         var guess=new List<double>();
         for(int j=0;j<keys.Length;j++){
             if(j>0)guess.Add(times[j]);
@@ -199,7 +198,12 @@ namespace Singlight {
             double span=Math.Min(times[j+1]-times[j],.21*keys[j].Length);
             for(int k=0;k<keys[j].Length;k++)guess.Add(times[j]+span*(k+.5)/keys[j].Length);
         }
-        var hits=Match(text,guess.ToArray(),p,estimated);
+        return Match(String.Join("|",keys),guess.ToArray(),p,estimated);
+    }
+    internal static int Align(string[] tokens,double[] times,Peak[] p,bool estimated,bool automatic=false){
+        var keys=tokens.Select(s=>VoiceRoom.SingerCredits.Key(s).ToUpperInvariant()).ToArray();
+        string text=String.Join("|",keys);
+        var hits=WordHits(keys,times,p,estimated);
         int total=keys.Sum(k=>k.Length),good=0;
         for(int i=0;i<hits.Length;i++)if(hits[i]>=0&&text[i]!='|')good++;
         if(good<Math.Max(3,total*.42))return 0;
@@ -424,8 +428,8 @@ namespace Singlight {
     }
     // The explicit calibration command uses the same model on the currently
     // loaded stems. Only the caller's detached copy can receive edits.
-    internal static Peak[] ForTrack(Project song,VoiceRoom.PartAudio audio,CancellationToken cancel,Action<string> progress=null){
-        if(Language(song,"auto")==null||song.Duration>1200||song.Lines.All(l=>Protected(song,l)))return null;
+    internal static Peak[] ForTrack(Project song,VoiceRoom.PartAudio audio,CancellationToken cancel,Action<string> progress,double[] levels,Dictionary<double,Line> phrases){
+        if(Language(song.Lines,"auto")==null||song.Duration>1200||song.Lines.All(l=>Protected(song,l)))return null;
         var job=new Studio{Song=song,Cancel=cancel};
         if(progress!=null)job.Report=(i,s)=>progress(s);
         try{
@@ -439,7 +443,9 @@ namespace Singlight {
                     writer.Write((short)Math.Max(-32768,Math.Min(32767,sum*(32767.0/6))));
                 }
             }
-            return Analyze(job,"auto");
+            var peaks=Analyze(job,"auto");
+            if(peaks!=null)TimePhrases(song,"auto",job.W("words.f32"),levels,cancel,phrases);
+            return peaks;
         }catch(IOException){cancel.ThrowIfCancellationRequested();return null;}
         catch(UnauthorizedAccessException){cancel.ThrowIfCancellationRequested();return null;}
         finally{Studio.Cleanup(job.Work);}
@@ -583,11 +589,350 @@ namespace Singlight {
         }
         return changed;
     }
-    internal static void Create(Studio job,string lang,List<Line> heard,string continuous){
+    static bool CompressedTail(Line line){
+        int n=line.Marks==null?0:line.Marks.Length;
+        double span=line.B-line.A;
+        return n>=3&&(1-line.Marks[n-2])*span<.21&&(1-line.Marks[n-3])*span<.37;
+    }
+    // Use distinct neighboring lines as anchors. A repeated hook alone
+    // cannot identify which occurrence we are hearing.
+    static double? StanzaShift(List<Line> lines,string[][] words,string[] keys,int i,int j){
+        var offsets=new List<double>();
+        var context=new HashSet<string>();
+        for(int dir=-1;dir<=1;dir+=2)for(int k=1;k<=Math.Min(3,Math.Abs(i-j)-1);k++){
+            int u=i+dir*k,v=j+dir*k;
+            if(Math.Min(u,v)<0||Math.Max(u,v)>=lines.Count||keys[u]!=keys[v])break;
+            if(keys[u]==keys[i]||words[u].Length<3||lines[u].EstimatedMarks||lines[v].EstimatedMarks||
+               CompressedTail(lines[u])||CompressedTail(lines[v])||!context.Add(keys[u]))continue;
+            offsets.Add(lines[u].A-lines[v].A);
+        }
+        if(offsets.Count<2)return null;
+        if(offsets.Count==3&&offsets.Max()-offsets.Min()>.40){
+            offsets.Sort();
+            if(offsets[1]-offsets[0]<.20)offsets.RemoveAt(2);
+            else if(offsets[2]-offsets[1]<.20)offsets.RemoveAt(0);
+        }
+        if(offsets.Max()-offsets.Min()>.40)return null;
+        return offsets.Average();
+    }
+    // A catalog can place a disputed line in the intro or squeeze its last
+    // words into a few frames. Require a matching stanza, two independent
+    // clocks and local speech evidence before borrowing another take's pace.
+    internal static int RepairStanzas(Project song,Peak[] peaks,double[] levels,CancellationToken cancel){
+        if(levels==null||peaks==null||peaks.Length==0||song.LyricSource==null||
+           !song.LyricSource.EndsWith(" + recorded vocals",StringComparison.Ordinal))return 0;
+        var lines=song.Lines;
+        var words=lines.Select(l=>Regex.Split((l.Text??"").Trim(),@"\s+")).ToArray();
+        var keys=words.Select(row=>String.Join(" ",row.Select(VoiceRoom.SingerCredits.Key))).ToArray();
+        var repeats=Enumerable.Range(0,lines.Count).ToLookup(i=>keys[i]);
+        int changed=0;
+        for(int i=0;i<lines.Count;i++){
+            cancel.ThrowIfCancellationRequested();
+            var line=lines[i];int n=words[i].Length;
+            if((line.Check!="Review"&&line.Check!="Aligned")||Protected(song,line)||line.Releases!=null||n<4||n>40||
+                !Timing.Valid(line,n)||line.B<=line.A||repeats[keys[i]].Count()>16)continue;
+            double length=line.B-line.A;
+            bool squeezed=CompressedTail(line);
+            if(!squeezed&&(!line.EstimatedMarks||line.Check!="Review"))continue;
+            var previous=i==0?null:lines[i-1];
+            double limit=i+1<lines.Count?lines[i+1].A:song.Duration;
+            foreach(int j in repeats[keys[i]]){
+                var guide=lines[j];double span=guide.B-guide.A;
+                if(Math.Abs(i-j)<3||guide.Check!="Aligned"||guide.EstimatedMarks||guide.Releases!=null||
+                   !Timing.Valid(guide,n)||CompressedTail(guide)||span<.15*n||span>12)continue;
+                var shift=StanzaShift(lines,words,keys,i,j);
+                if(!shift.HasValue)continue;
+                double start=guide.A+shift.Value;
+                if(start<0||start>limit-.15*n)continue;
+                bool move=Math.Abs(line.A-start)>1.5;
+                if(!move&&(!squeezed||Math.Abs(line.A-start)>.5||span<length+.5))continue;
+                if(move&&(!line.EstimatedMarks||line.Check!="Review"))continue;
+                if(!move)start=line.A;
+                var local=peaks.Where(p=>p.Time>=start-.32&&p.Time<Math.Min(start+span,limit)&&p.Confidence>=.32).ToArray();
+                int heard=local.Count(p=>Char.IsLetter(p.Letter));
+                if(heard<6||local.Count(p=>p.Letter=='|')<2)continue;
+                if(move){
+                    var first=peaks.First(p=>p.Time>=start-.32&&p.Confidence>=.20&&Char.IsLetter(p.Letter));
+                    if(Math.Abs(first.Time-start)>.35)continue;
+                    start=Math.Max(0,first.Time-.07);
+                    if(peaks.Count(p=>p.Time>=line.A&&p.Time<line.B&&Char.IsLetter(p.Letter)&&p.Confidence>=.32)>=heard*.55)continue;
+                }else if(local.Count(p=>p.Time>line.B&&Char.IsLetter(p.Letter))<3)continue;
+                double end=Math.Min(limit,start+span);
+                if(end-start<span*.82)continue;
+                var times=guide.Marks.Select(v=>start+v*span).Concat(new[]{end}).ToArray();
+                if(times[n-1]>end-.09)continue;
+                var tokens=words[i].Select(w=>VoiceRoom.SingerCredits.Key(w).ToUpperInvariant()).ToArray();
+                string text=String.Join("|",tokens);
+                var hits=WordHits(tokens,times,local,false);
+                int letters=0,boundaries=0;
+                for(int b=0;b<hits.Length;b++)if(hits[b]>=0){
+                    if(text[b]=='|')boundaries++;
+                    else letters++;
+                }
+                // Distorted vocals may retain the rhythm and word breaks but few clear consonants.
+                if(letters<Math.Max(5,(text.Length-n+1)*.28)&&!(move&&n>=6&&boundaries>=.70*(n-1)&&letters>=4))continue;
+                if(!move&&!hits.Any(h=>h>=0&&local[h].Time>line.B&&Char.IsLetter(local[h].Letter)))continue;
+                Align(words[i],times,local,false);
+                if(previous!=null&&previous.B>start){
+                    // Only shorten a trailing rest. Preserve every absolute onset.
+                    if(Protected(song,previous)||previous.Releases!=null||!Timing.Valid(previous,words[i-1].Length))continue;
+                    double last=previous.A+previous.Marks.Last()*(previous.B-previous.A);
+                    if(last>start-.15)continue;
+                    double cut=Release(levels,last,start);
+                    previous.Marks=previous.Marks.Select(t=>t*(previous.B-previous.A)/(cut-previous.A)).ToArray();
+                    previous.B=cut;
+                }
+                if(song.ParagraphTimes!=null)for(int b=0;b<song.ParagraphTimes.Length;b++)
+                    if(Math.Abs(song.ParagraphTimes[b]-line.A)<.00001)song.ParagraphTimes[b]=Math.Round(start,5);
+                line.A=start;line.B=end;
+                line.Marks=times.Take(n).Select(t=>(t-start)/(end-start)).ToArray();
+                line.EstimatedMarks=true;
+                changed++;break;
+            }
+        }
+        return changed;
+    }
+    // A line timestamp tells us very little about the distribution of syllables.
+    // Match the supplied spelling against ALL model frames. Blank frames can
+    // absorb sustained vowels without stretching the rest of the phrase.
+    static bool PhrasePath(float[] scores,int first,int frames,string spelling,out int[] at,out bool[] strong){
+        int count=spelling.Length,states=2*count+1,width=English.Length;
+        at=new int[count];strong=new bool[count];
+        if(frames<count||frames>1550||count>220)return false;
+        var label=new int[states];
+        for(int i=0;i<count;i++)label[2*i+1]=English.IndexOf(spelling[i]);
+        var back=new byte[frames,states];
+        var prev=Enumerable.Repeat(double.NegativeInfinity,states).ToArray();
+        var next=new double[states];
+        prev[0]=0;
+        for(int t=0;t<frames;t++){
+            int offset=(t+first)*width;
+            double blank=Math.Max(-4,scores[offset]+.15);
+            for(int j=0;j<states;j++){
+                // A repeated letter requires an intervening blank.
+                double best=prev[j];byte step=0;
+                if(j>0&&prev[j-1]>best){best=prev[j-1];step=1;}
+                if(j>1&&label[j]!=label[j-2]&&prev[j-2]>best){best=prev[j-2];step=2;}
+                back[t,j]=step;
+                next[j]=best+(label[j]==0?blank:Math.Max(-7,scores[offset+label[j]]));
+            }
+            var swap=prev;prev=next;next=swap;
+        }
+        int state=states-1;
+        if(prev[state-1]>prev[state])state--;
+        if(double.IsNegativeInfinity(prev[state]))return false;
+        for(int t=frames-1;t>=0;t--){
+            if(label[state]!=0){
+                int k=state/2;
+                at[k]=t+first;
+                if(scores[(t+first)*width+label[state]]> -1.3863)strong[k]=true;
+            }
+            state-=back[t,state];
+        }
+        return true;
+    }
+    // One example per occurrence. Retain the measured anchors separately
+    // from any inferred times so a guess cannot teach another occurrence.
+    sealed class Phrase {
+        internal Line Row;
+        internal string Key;
+        internal double[] Times;
+        internal bool[] Anchors;
+        internal bool Reliable;
+        internal double First;
+    }
+    static Phrase TimePhrase(Line line,float[] scores){
+        double span=line.B-line.A;
+        string[] words=Regex.Split(VoiceRoom.SingerCredits.CleanLine(line.Text),@"\s+")
+            .Select(w=>Regex.Replace(w.ToUpperInvariant(),"[^A-Z]","")).ToArray();
+        int n=words.Length;
+        if(n<3||n>40||span<.09*n||span>30||!Timing.Valid(line,n)||words.Any(w=>w.Length==0))return null;
+        int first=Math.Max(0,(int)Math.Round((line.A-.32)*50));
+        int stop=Math.Min(scores.Length/English.Length,(int)Math.Round((line.B+.32)*50));
+        int[] at;bool[] strong;
+        string spelling=String.Join("|",words);
+        if(!PhrasePath(scores,first,stop-first,spelling,out at,out strong))return null;
+        int letters=0,supported=0;
+        double[] onset=new double[n];
+        bool[] hit=new bool[n],anchor=new bool[n];
+        var last=new int[n];
+        for(int i=0,k=0;i<n;i++){
+            onset[i]=at[k]*.02-.07;
+            int start=at[k],early=0;
+            for(int j=0;j<words[i].Length;j++,k++)if(strong[k]){
+                letters++;hit[i]=true;last[i]=at[k];
+                if(at[k]-start<=11&&(++early>=2||j==0))anchor[i]=true;
+            }
+            if(hit[i])supported++;
+            k++;
+        }
+        var times=line.Marks.Select(m=>line.A+m*span).ToArray();
+        var sample=new Phrase{Row=line,Key=spelling,Times=times,Anchors=anchor};
+        if(letters<Math.Max(4,.30*(spelling.Length-n+1))||supported<.48*n)return sample;
+        sample.Reliable=true;sample.First=onset[0];
+        // Weak matches are useful between close neighbors. A trailing vowel
+        // alone, however, may be seconds after the word began. In that case
+        // prefer a boundary immediately after the preceding measured word.
+        for(int i=1;i<n;i++){
+            double candidate=onset[i],gap=candidate-onset[i-1];
+            if(!anchor[i]&&gap>.75&&candidate<line.B&&last[i-1]>0&&(!hit[i]||i==n-1||gap>1.25)){
+                for(int t=last[i-1]+1;t<=Math.Min(stop-1,last[i-1]+12);t++){
+                    if(scores[t*English.Length+4]<-1.0)continue;
+                    candidate=t*.02;gap=candidate-onset[i-1];anchor[i]=hit[i];break;
+                }
+            }
+            if(candidate<line.A+.08*i||candidate>line.B-.10*(n-i)){anchor[i]=false;continue;}
+            bool nearby=gap<=.64&&(hit[i-1]||i>1&&hit[i-2]&&candidate-onset[i-2]<.75);
+            if(!hit[i]&&!nearby&&!(gap<.9&&i+1<n&&hit[i-1]&&hit[i+1])&&!(i+1<n&&hit[i+1]&&onset[i+1]-candidate<.52&&gap<.72))continue;
+            if(!anchor[i]&&gap>.85&&candidate>times[i]+.25&&!(hit[i]&&i+1<n&&onset[i+1]-candidate<.52))continue;
+            times[i]=candidate;
+        }
+        return sample;
+    }
+    // Nearest-neighbor model local to this song. Align the vocal envelopes
+    // independently of the letter model. Require agreement in BOTH halves
+    // of the same printed phrase before transferring any word boundaries.
+    static double Similarity(double[] e,int a,int b,int n){
+        double x=0,y=0,xx=0,yy=0,xy=0;
+        for(int i=0;i<n;i++){
+            double u=e[a+i],v=e[b+i];
+            x+=u;y+=v;xx+=u*u;yy+=v*v;xy+=u*v;
+        }
+        xx-=x*x/n;yy-=y*y/n;
+        if(Math.Min(xx,yy)<n*.03)return 0;
+        return (xy-x*y/n)/Math.Sqrt(xx*yy);
+    }
+    static bool LearnRepeat(Phrase target,Phrase[] examples,double[] envelope,double[] times){
+        int a=(int)Math.Round(target.Row.A*50);
+        double best=.73;int delay=0;Phrase guide=null;
+        foreach(var other in examples){
+            if(other==target||!other.Reliable)continue;
+            int b=(int)Math.Round(other.Row.A*50);
+            int half=(int)(25*Math.Min(target.Row.B-target.Row.A,other.Row.B-other.Row.A));
+            if(half<42||a<0||a+2*half>envelope.Length||Math.Abs(a-b)<2*half)continue;
+            for(int j=b-26;j<=b+26;j++){
+                int trim=Math.Max(0,-j),end=Math.Min(2*half,envelope.Length-j);
+                int length=(end-trim)/2;
+                if(length<.85*half)continue;
+                double left=Similarity(envelope,a+trim,j+trim,length);
+                if(left<.52)continue;
+                double right=Similarity(envelope,a+trim+length,j+trim+length,length);
+                if(right<.52||(left+right)/2<=best)continue;
+                best=(left+right)/2;delay=a-j;guide=other;
+            }
+        }
+        if(guide==null)return false;
+        bool used=false;
+        for(int i=1;i<times.Length;i++){
+            if(target.Reliable&&target.Anchors[i])continue;
+            if(!guide.Anchors[i]&&(i+1==times.Length||!guide.Anchors[i-1]||!guide.Anchors[i+1]))continue;
+            double t=guide.Times[i]+delay*.02;
+            if(t<target.Row.A+.08*i||t>target.Row.B-.10*(times.Length-i))continue;
+            times[i]=t;used=true;
+        }
+        return used;
+    }
+    // A catalog cue can precede the singer. Trim only a quiet lead-in
+    // followed by a sustained attack near the predicted first consonant.
+    static double Entrance(double[] e,double start,double guess){
+        if(guess-start<.11||guess-start>.5)return start;
+        int a=Math.Max(0,(int)Math.Round(start*50)),b=(int)Math.Round(guess*50);
+        double peak=0;
+        for(int i=a;i<=b+3&&i+4<e.Length;i++){
+            double attack=Math.Min(e[i],Math.Min(e[i+1],e[i+2]));
+            if(i>=a+5&&i>=b-5&&attack>.015&&peak<attack*.45&&e[i+3]>attack*.4)return i*.02;
+            peak=Math.Max(peak,e[i]);
+        }
+        return start;
+    }
+    static bool StorePhrase(Line line,double[] times,double[] levels,double[] paragraphs){
+        int n=times.Length;
+        double span=line.B-line.A;
+        for(int i=n-2;i>0;i--)times[i]=Math.Min(times[i],times[i+1]-.08);
+        for(int i=1;i<n;i++)times[i]=Math.Max(times[i],times[i-1]+.08);
+        if(times[n-1]>line.B-.075||!times.Where((t,i)=>Math.Abs(t-line.A-line.Marks[i]*span)>.07).Any())return false;
+        if(paragraphs!=null)for(int k=0;k<paragraphs.Length;k++)
+            for(int j=0;j<n;j++)if(Math.Abs(paragraphs[k]-line.A-line.Marks[j]*span)<.00001){
+                paragraphs[k]=Math.Round(times[j],5);break;
+            }
+        line.A=times[0];span=line.B-line.A;
+        line.Marks=times.Select(t=>(t-line.A)/span).ToArray();
+        var ends=new double[n];bool gaps=false; // Respect rests between words.
+        for(int i=0;i<n;i++){
+            double end=i+1<n?times[i+1]:line.B;
+            double release=Release(levels,times[i],end);
+            ends[i]=(release-line.A)/span;
+            if(release<end)gaps=true;
+        }
+        line.Releases=gaps?ends:null;
+        return true;
+    }
+    internal static int TimePhrases(Project song,string lang,string path,double[] levels,CancellationToken cancel,Dictionary<double,Line> detached=null){
+        if(song.Duration>1200||Language(song.Lines,lang)!="en"||!File.Exists(path))return 0;
+        int width=English.Length;
+        float[] scores;
+        try{
+            using(var file=File.OpenRead(path)){
+                if(file.Length%(4*width)!=0||Math.Abs(file.Length/(4*width)*.02-song.Duration)>.18)return 0;
+                scores=new float[file.Length/4];
+                using(var reader=new BinaryReader(file)){
+                    for(int i=0;i<scores.Length;i+=width){
+                        if(i%4096==0)cancel.ThrowIfCancellationRequested();
+                        double top=double.NegativeInfinity,sum=0;
+                        for(int j=i;j<i+width;j++){
+                            scores[j]=reader.ReadSingle();
+                            top=Math.Max(top,scores[j]);
+                        }
+                        for(int j=i;j<i+width;j++)sum+=Math.Exp(scores[j]-top);
+                        double norm=top+Math.Log(sum);
+                        if(double.IsNaN(norm)||double.IsInfinity(norm))return 0;
+                        for(int j=i;j<i+width;j++)scores[j]-=(float)norm;
+                    }
+                }
+            }
+        }catch(IOException){return 0;}
+        catch(UnauthorizedAccessException){return 0;}
+        var samples=new List<Phrase>();
+        foreach(var line in song.Lines){
+            cancel.ThrowIfCancellationRequested();
+            if(!line.EstimatedMarks||Protected(song,line)||String.IsNullOrWhiteSpace(line.Text))continue;
+            var sample=TimePhrase(line,scores);
+            if(sample!=null)samples.Add(sample);
+        }
+        int changed=0;
+        var envelope=levels.Select(v=>Math.Log(.005+v)).ToArray();
+        var updates=new Dictionary<Line,double[]>();
+        foreach(var group in samples.GroupBy(s=>s.Key)){
+            var examples=group.ToArray();
+            foreach(var sample in examples){
+                cancel.ThrowIfCancellationRequested();
+                var times=(double[])sample.Times.Clone();
+                bool learned=examples.Length>1&&examples.Length<=16&&LearnRepeat(sample,examples,envelope,times);
+                if(!sample.Reliable&&!learned)continue;
+                var row=sample.Row;
+                if(detached!=null){
+                    // Calibration works on a snapshot and checks for user edits before committing.
+                    row=new Line(row.A,row.B,row.Text){Marks=row.Marks,Releases=row.Releases};
+                    detached[row.A]=row;
+                }
+                if(sample.Reliable&&song.LyricSource!="Imported LRC"&&row.Check=="Synced"){
+                    double start=Entrance(levels,row.A,sample.First);
+                    if(start+.10<times[1])times[0]=start;
+                }
+                updates.Add(row,times);
+            }
+        }
+        foreach(var update in updates)
+            if(StorePhrase(update.Key,update.Value,levels,detached==null?song.ParagraphTimes:null))changed++;
+        if(detached==null&&changed>0)song.Report+=" Matched word timing to the vocal in "+changed+" phrases.";
+        return changed;
+    }
+    internal static void Create(Studio job,string lang,List<Line> heard,string continuous,Peak[] measured=null){
         if(job.Song.Lines.All(l=>Protected(job.Song,l)))return;
-        var peaks=Analyze(job,lang);
+        var peaks=measured??Analyze(job,lang);
         var levels=VocalClock.RawLevels(job.W("speech.raw"),job.Cancel);
         Finish(job,levels,peaks,continuous,heard);
+        if(peaks!=null)TimePhrases(job.Song,lang,job.W("words.f32"),levels,job.Cancel);
     }
     internal static void Finish(Studio job,double[] levels,Peak[] peaks,string continuous,List<Line> heard){
         int split=Lyrics.SplitJoinedWords(job.Song,continuous,job.Cancel);
@@ -595,6 +940,8 @@ namespace Singlight {
         int recovered=ClockRepeats(job.Song,heard)+ClockLoops(job.Song,peaks);
         if(recovered>0)job.Song.Report+=" Timed "+recovered+" repeated lines from vocals.";
         int changed=Apply(job.Song,levels,peaks,job.Cancel);
+        int stanzas=RepairStanzas(job.Song,peaks,levels,job.Cancel);
+        if(stanzas>0)job.Song.Report+=" Corrected timing in "+stanzas+" repeated lines.";
         job.Song.Report+=" "+(peaks==null?"Acoustic timing":"Local speech and acoustic timing")+" checked. "+changed+" lines adjusted.";
     }
  }

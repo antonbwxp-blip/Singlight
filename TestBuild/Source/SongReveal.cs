@@ -21,7 +21,7 @@ namespace VoiceRoom {
     internal static double Fade(double ms,double exit){
         return Ease(ms/CoverMs)*(1-Ease((ms-exit)/ExitMs));
     }
-    void Skip(){skip.TrySetResult(true);}
+    void Skip(){FinishTone.Stop();skip.TrySetResult(true);}
     void KeyPress(object sender,KeyEventArgs e){
         if(e.Key==Key.Escape||e.Key==Key.Space||e.Key==Key.Enter){e.Handled=true;Skip();}
     }
@@ -50,14 +50,14 @@ namespace VoiceRoom {
             if(!owner.IsLoaded)return;
             if(!veil.skip.Task.IsCompleted){
                 veil.Opacity=1;
-                // Present the opaque frame before constructing the editor.
+                // Present the opaque frame before opening Record.
                 await Dispatcher.Yield(DispatcherPriority.Loaded);
             }
             if(!owner.IsLoaded)return;
             var ready=open();
             if(ready==null||veil.skip.Task.IsCompleted)return;
             // Loading audio overlaps the animation. Slow devices can finish
-            // in the editor with its usual progress indicator visible.
+            // in Record with its usual progress indicator visible.
             var hold=Task.Delay(Math.Max(0,ExitAtMs-(int)veil.clock.ElapsedMilliseconds));
             await Task.WhenAny(veil.skip.Task,Task.WhenAll(hold,ready),Task.Delay(HoldMs+900));
             if(veil.skip.Task.IsCompleted)return;
@@ -70,38 +70,48 @@ namespace VoiceRoom {
         }
     }
 
-    static Color Rgb(uint n){return Color.FromRgb((byte)(n>>16),(byte)(n>>8),(byte)n);}
-    static Brush Solid(uint n){
-        var b=new SolidColorBrush(Rgb(n));b.Freeze();return b;
+    static Brush Halo(Color c){
+        var b=new RadialGradientBrush(c,Color.FromArgb(0,c.R,c.G,c.B));b.Freeze();return b;
     }
-    static Brush Halo(uint n){
-        var c=Rgb(n);var b=new RadialGradientBrush(c,Color.FromArgb(0,c.R,c.G,c.B));b.Freeze();return b;
-    }
-    static Brush Blend(uint a,uint b,uint c){
+    static Brush Gradient(Color a,Color b,Color c){
         var fill=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(1,.85)};
-        fill.GradientStops.Add(new GradientStop(Rgb(a),0));
-        fill.GradientStops.Add(new GradientStop(Rgb(b),.5));
-        fill.GradientStops.Add(new GradientStop(Rgb(c),1));
+        fill.GradientStops.Add(new GradientStop(a,0));
+        fill.GradientStops.Add(new GradientStop(b,.5));
+        fill.GradientStops.Add(new GradientStop(c,1));
         fill.Freeze();return fill;
     }
-    static readonly Brush Peach=Halo(0xFFB491),Lilac=Halo(0xC0ADFF),Rose=Halo(0xFF91BA),Gold=Halo(0xFFDC80);
-    static readonly Brush[] Ink={Solid(0xFF9566),Solid(0xE868A0),Solid(0x9375ED),Solid(0xFFBC51)};
-    static readonly Brush[] Light={Peach,Rose,Lilac,Gold};
-    static readonly Brush Tile=Blend(0xFFBD83,0xFF896F,0xF45F84),Bars=Solid(0x321B35);
-    static readonly Brush Ribbon=Blend(0x9573F6,0xFA74AE,0xFFB254);
+    // Take one palette snapshot per reveal. Animation frames only read frozen brushes.
+    readonly Brush Backdrop,CenterGlow,Tile,Bars,Ribbon,Glint;
+    readonly Brush[] Ink=new Brush[4],Light=new Brush[4];
+    internal SongReveal():this(role=>StudioColors.Snapshot(role).Color){}
+    internal SongReveal(Func<string,Color> color){
+        Color panel=color("Panel"),accent=color("Accent"),second=color("Second"),text=color("Text");
+        Color mid=StudioColors.Blend(accent,second,.5);
+        Backdrop=PaletteItem.Solid(panel);
+        CenterGlow=Halo(color("Canvas"));
+        var shades=new[]{accent,mid,second,StudioColors.Blend(accent,text,.65)};
+        for(int i=0;i<shades.Length;i++){
+            Light[i]=Halo(shades[i]);
+            Ink[i]=PaletteItem.Solid(StudioColors.Blend(shades[i],text,.24));
+        }
+        Ribbon=Gradient(second,mid,accent);
+        Tile=Gradient(StudioColors.Blend(second,accent,.42),second,StudioColors.Blend(second,text,.24));
+        Bars=PaletteItem.Solid(color("OnSecond"));
+        Glint=Bars;
+    }
     static readonly double[] Heights={14,34,52,26,14};
     static readonly Geometry Star=MakeStar();
     static Geometry MakeStar(){
         var g=Geometry.Parse("M0,-1 Q.09,-.11 .82,0 Q.09,.11 0,1 Q-.09,.11 -.82,0 Q-.09,-.11 0,-1 Z");
         g.Freeze();return g;
     }
-    static void Spark(DrawingContext dc,Point p,double radius,int shade){
+    void Spark(DrawingContext dc,Point p,double radius,int shade){
         if(radius<.25)return;
         dc.DrawEllipse(Light[shade],null,p,radius*1.75,radius*1.75);
         dc.PushTransform(new MatrixTransform(radius,0,0,radius,p.X,p.Y));
         dc.DrawGeometry(Ink[shade],null,Star);
         dc.PushTransform(new ScaleTransform(.54,.54));
-        dc.DrawGeometry(Brushes.White,null,Star);
+        dc.DrawGeometry(Glint,null,Star);
         dc.Pop();dc.Pop();
     }
     const double Tau=Math.PI*2;
@@ -110,7 +120,7 @@ namespace VoiceRoom {
         double x=span*Math.Cos(angle),y=span*.36*Math.Sin(angle);
         return new Point(.9*x-side*.43*y,side*.43*x+.9*y);
     }
-    static void Trail(DrawingContext dc,double t,double strength,int side){
+    void Trail(DrawingContext dc,double t,double strength,int side){
         double head=side*.5+t*.65+(side>0?.16:.63);
         double radius=124+160*(1-Ease((t-.19)/.96));
         for(int j=0;j<3;j++){
@@ -130,15 +140,15 @@ namespace VoiceRoom {
         Spark(dc,Orbit(head,radius,side),10,side>0?0:2);
         dc.Pop();
     }
-    static void Logo(DrawingContext dc,double t,double exit){
+    void Logo(DrawingContext dc,double t,double exit){
         double a=Ease((t-.55)/.49);
         if(a==0)return;
         double scale=(.36+.64*a+.10*Math.Sin(Math.PI*a))*(1-.26*exit);
         dc.PushOpacity(a*(1-exit));
         dc.PushTransform(new ScaleTransform(scale,scale));
         dc.PushTransform(new RotateTransform(-12*(1-a)));
-        dc.DrawEllipse(Rose,null,new Point(0,13),78,71);
-        dc.DrawRoundedRectangle(Tile,new Pen(Brushes.White,1.8),new Rect(-46,-46,92,92),27,27);
+        dc.DrawEllipse(Light[1],null,new Point(0,13),78,71);
+        dc.DrawRoundedRectangle(Tile,new Pen(Glint,1.8),new Rect(-46,-46,92,92),27,27);
         for(int i=0;i<5;i++){
             double beat=Math.Max(0,t-.74-.058*i);
             double h=7+(Heights[i]-7)*Ease(beat/.27)+12*Math.Sin(beat*13)*Math.Exp(-beat*3.8);
@@ -148,20 +158,20 @@ namespace VoiceRoom {
         Spark(dc,new Point(37,-37),17*Ease((t-.86)/.2)*(.67+.33*Math.Cos((t-1.18)*6)),3);
         dc.Pop();dc.Pop();dc.Pop();
     }
-    internal static void Draw(DrawingContext dc,double width,double height,double t,double exit){
+    internal void Draw(DrawingContext dc,double width,double height,double t,double exit){
         // Stretch the entire choreography, including the orbit and the waveform beats.
         t*=1660.0/ExitAtMs;
-        dc.DrawRectangle(Brushes.White,null,new Rect(0,0,width,height));
+        dc.DrawRectangle(Backdrop,null,new Rect(0,0,width,height));
         if(width<=0||height<=0||t<.10)return;
         double zoom=Math.Min(1.6,Math.Min(width/920,height/580));
         dc.PushTransform(new MatrixTransform(zoom,0,0,zoom,width*.5,height*.5));
         double rise=Ease((t-.1)/.52),bloom=Ease((t-.62)/.67);
         dc.PushOpacity(.40*rise*(1-exit));
-        dc.DrawEllipse(Lilac,null,new Point(-150+70*bloom,24),326,186);
-        dc.DrawEllipse(Peach,null,new Point(150-70*bloom,-24),300,208);
-        dc.DrawEllipse(Rose,null,new Point(0,15),155,130);
+        dc.DrawEllipse(Light[2],null,new Point(-150+70*bloom,24),326,186);
+        dc.DrawEllipse(Light[0],null,new Point(150-70*bloom,-24),300,208);
+        dc.DrawEllipse(Light[1],null,new Point(0,15),155,130);
         dc.Pop();
-        dc.DrawEllipse(WhiteGlow,null,new Point(),133,126);
+        dc.DrawEllipse(CenterGlow,null,new Point(),133,126);
         // Two filaments spiral into the waveform, then scatter on the downbeat.
         double trail=rise*(1-Ease((t-1.02)/.58))*(1-exit);
         if(trail>.002){Trail(dc,t,trail,1);Trail(dc,t,trail,-1);}
@@ -184,7 +194,7 @@ namespace VoiceRoom {
         Logo(dc,t,exit);
         dc.Pop();
     }
-    static readonly Brush WhiteGlow=Halo(0xFFFFFF);
+
     protected override void OnRender(DrawingContext dc){
         double ms=clock.Elapsed.TotalMilliseconds;
         Draw(dc,ActualWidth,ActualHeight,ms/1000,Ease((ms-exitAt)/ExitMs));

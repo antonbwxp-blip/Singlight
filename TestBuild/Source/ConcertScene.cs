@@ -18,6 +18,7 @@ namespace VoiceRoom {
     [ThreadStatic] static SceneGL renderer;
     [ThreadStatic] static bool unavailable;
     readonly int scene;
+    internal Color OverlayA,OverlayB;
     readonly byte[] bands=new byte[RecordSpectrum.Bands];
     readonly Pen line,orbit;
     readonly Brush cue;
@@ -26,11 +27,12 @@ namespace VoiceRoom {
     internal bool Hardware{get{return bitmap!=null;}}
     internal ConcertScene(int n){
         scene=n;
+        OverlayA=Tone(n,0);OverlayB=Tone(n,1);
         cue=new SolidColorBrush(Tone(n,2));cue.Freeze();
         line=new Pen(new SolidColorBrush(Tone(n,2)),1.4);line.Freeze();
         orbit=new Pen(new SolidColorBrush(Color.FromArgb(65,232,241,255)),.9);orbit.Freeze();
     }
-    internal void Draw(DrawingContext dc,double w,double h,double y,double radius,double seconds,double bass,double power,double[] spectrum,int density,bool forceFallback=false){
+    internal void Draw(DrawingContext dc,double w,double h,double y,double radius,double seconds,double bass,double power,double[] spectrum,int density,bool forceFallback=false,bool road=false,bool meteors=false){
         if(w<2||h<2)return;
         // Fit the celestial disc to the record slot, including tall split views.
         double unit=radius>0?Math.Min(radius/.147,Math.Min(h*1.54,w*1.73)):Math.Min(h,w*1.6);
@@ -43,7 +45,7 @@ namespace VoiceRoom {
                 if(bitmap==null||bitmap.PixelWidth!=width||bitmap.PixelHeight!=height)
                     bitmap=new WriteableBitmap(width,height,96,96,PixelFormats.Bgra32,null);
                 for(int i=0;i<bands.Length;i++)bands[i]=(byte)(255*Math.Max(0,Math.Min(1,spectrum[i])));
-                renderer.Draw(scene,bitmap,(float)(y*scale),(float)(unit*scale),(float)seconds,(float)bass,(float)power,bands);
+                renderer.Draw(scene,bitmap,(float)(y*scale),(float)(unit*scale),(float)seconds,(float)bass,(float)power,bands,road,meteors,OverlayA,OverlayB);
                 dc.DrawImage(bitmap,new Rect(0,0,w,h));
                 return;
             }catch(Exception ex){
@@ -134,7 +136,8 @@ namespace VoiceRoom {
         Location get;
         FloatUniform value;
         Box box;
-        int clock,low,loud,layout;
+        RGB rgb;
+        int clock,low,loud,layout,roadFlag,meteorFlag,firstTint,secondTint;
         internal SceneGL(){
             var old=wglGetCurrentContext();var prior=wglGetCurrentDC();
             try{
@@ -187,14 +190,16 @@ namespace VoiceRoom {
             }
             use(p);
             var sample=Load<IntUniform>("Uniform1i");sample(get(p,"tex0"),0);sample(get(p,"sp"),1);
-            var rgb=Load<RGB>("Uniform3f");
+            rgb=Load<RGB>("Uniform3f");
+            firstTint=get(p,"overlayA");secondTint=get(p,"overlayB");
             var names=new[]{"a","b","ink","sky"};
             for(int i=0;i<4;i++){
                 Color c=Tone(n,i);rgb(get(p,names[i]),c.R/255f,c.G/255f,c.B/255f);
             }
-            clock=get(p,"tm");low=get(p,"bass");loud=get(p,"power");layout=get(p,"layoutPx");lastScene=n;
+            clock=get(p,"tm");low=get(p,"bass");loud=get(p,"power");layout=get(p,"layoutPx");
+            roadFlag=get(p,"showRoad");meteorFlag=get(p,"showMeteors");lastScene=n;
         }
-        internal void Draw(int n,WriteableBitmap target,float cy,float unit,float seconds,float bass,float power,byte[] bands){
+        internal void Draw(int n,WriteableBitmap target,float cy,float unit,float seconds,float bass,float power,byte[] bands,bool road,bool meteors,Color first,Color second){
             var old=wglGetCurrentContext();var prior=wglGetCurrentDC();
             if(!wglMakeCurrent(dc,ctx))throw new NotSupportedException("Graphics session");
             try{
@@ -207,6 +212,11 @@ namespace VoiceRoom {
                 active(Unit+1);glBindTexture(Tex,spectrum);
                 glTexSubImage2D(Tex,0,0,0,bands.Length,1,Red,Byte,bands);
                 value(clock,seconds);value(low,bass);value(loud,power);box(layout,width,height,cy,unit);
+                value(roadFlag,road?1:0);value(meteorFlag,meteors?1:0);
+                if(road||meteors){
+                    rgb(firstTint,first.R/255f,first.G/255f,first.B/255f);
+                    rgb(secondTint,second.R/255f,second.G/255f,second.B/255f);
+                }
                 glDrawArrays(4,0,3);
                 target.Lock();
                 try{
@@ -225,9 +235,9 @@ namespace VoiceRoom {
         }
         const string Fragment=@"#version 330
 #define TRACK @N@
-uniform float tm,bass,power,progress;
+uniform float tm,bass,power,showRoad,showMeteors;
 uniform sampler2D tex0,sp;
-uniform vec3 a,b,ink,sky;
+uniform vec3 a,b,ink,sky,overlayA,overlayB;
 uniform vec4 layoutPx;
 out vec4 frag;
 #define PI 3.14159265
@@ -260,27 +270,7 @@ void main(){
  float s=stars(p+vec2(t*.002,0.),42.,.84)+stars(p*2.02+vec2(0,t*.004),43.,.93)*.45;
  col+=mix(a,vec3(1),.67)*s*(.43+.47*haze);
  // Layered, audio-reactive night landscapes
- #if TRACK==1
- float road=y-.138;
- float scan=pulse(y+.0008*sin(t*.81),140.);
- if(road>0.){
-  float depth=1./(road+.033); float dx=pulse(x*depth,1.3)*(road+.033);
-  float dy=pulse(.46*depth+.66*t,1.)*pow(road+.033,2.);
-  vec3 neon=mix(a,b,sat(.42+1.4*x));
-  col=mix(sky*.6,neon*.14,.23+.47*glow(x,7.));
-  col+=neon*(band(dx,.0005)+band(dy,.00065))*.36*smoothstep(.0,.04,road);
-  col+=neon*.12*(glow(dx,300.)+glow(dy,150.));
-  col+=neon*glow(x,4.)*glow(road,10.)*.26;
- }
- col+=mix(a,b,sat(.52+x))*(band(road,.00038)*.85+glow(road,150.)*.36);
- for(int i=0;i<4;i++){
-  float q=abs(x)+.09*y-.25-float(i)*.148;
-  float side=abs(y+.018)-.035-.3*abs(x);
-  float dist=abs(q)+abs(side)*.62;
-  col+=mix(b,a,step(0.,x))*.095*glow(dist,33.);
-  col+=mix(b,a,step(0.,x))*.46*band(side,.00048)*smoothstep(.0,.11,.14-abs(q))*step(.24,abs(x));
- }
- #elif TRACK==2
+ #if TRACK==2
  float skyline=y-.117;
  for(int i=0;i<3;i++){
    float row=floor((x+float(i)*.07)*43.);
@@ -318,11 +308,6 @@ void main(){
  #elif TRACK==5
  float orbit=length(mat2(.92,-.39,.39,.92)*p*vec2(.78,3.45));
  col+=mix(b,ink,haze)*(.08*glow(orbit-.6,4.)+.45*band(orbit-.62,.0006)+.15*glow(orbit-.62,115.));
- for(int i=0;i<10;i++){
-  float z=float(i); float ray=mod(t*.05+z*.142,1.35)-.63;
-  float d=y+x*.42+z*.04-.20;
-  col+=mix(a,b,step(5.,z))*glow(d,490.)*step(x,ray)*glow(x-ray,12.)*.84;
- }
  col+=mix(ink,b,.4)*pow(cloud,4.)*.83;
  #elif TRACK==7
  for(int j=0;j<3;j++){
@@ -332,6 +317,41 @@ void main(){
   col+=ink*.40*band(w,.00054);
  }
  #endif
+ // Shared scene layers stay behind the disc, spectrum and lyric fade.
+ if(showRoad>.5){
+  float road=y-.138;
+  if(road>0.){
+   float distanceZ=road+.033,depth=1./distanceZ;
+   float dx=pulse(x*depth,1.3)*distanceZ;
+   float dy=pulse(.46*depth+.66*t,1.)*distanceZ*distanceZ;
+   vec3 neon=mix(overlayA,overlayB,sat(.42+1.4*x));
+   #if TRACK==1
+   col=mix(sky*.6,neon*.14,.23+.47*glow(x,7.));
+   #endif
+   col+=neon*(band(dx,.0005)+band(dy,.00065))*.36*smoothstep(.0,.04,road);
+   col+=neon*.12*(glow(dx,300.)+glow(dy,150.));
+   col+=neon*glow(x,4.)*glow(road,10.)*.26;
+  }
+  col+=mix(overlayA,overlayB,sat(.52+x))*(band(road,.00038)*.85+glow(road,150.)*.36);
+  for(int i=0;i<4;i++){
+   float q=abs(x)+.09*y-.25-float(i)*.148;
+   float side=abs(y+.018)-.035-.3*abs(x);
+   float dist=abs(q)+abs(side)*.62;
+   col+=mix(overlayB,overlayA,step(0.,x))*.095*glow(dist,33.);
+   col+=mix(overlayB,overlayA,step(0.,x))*.46*band(side,.00048)*smoothstep(.0,.11,.14-abs(q))*step(.24,abs(x));
+  }
+ }
+ if(showMeteors>.5){
+  // The ten parallel trails are .04 apart. At half that distance
+  // the next trail contributes less than 1/16000 of a color channel.
+  float lane=.20-y-x*.42;
+  float z=floor(lane*25.+.5);
+  float d=abs(z*.04-lane);
+  if(z>=0.&&z<10.&&d<.019){
+   float behind=mod(t*.05+z*.142,1.35)-.63-x;
+   if(behind>=0.)col+=mix(overlayA,overlayB,step(5.,z))*exp(-490.*d-12.*behind)*.84;
+  }
+ }
  // Celestial core, individually shaded and surrounded by a live spectrum
  vec3 edge=mix(a,b,.5+.5*sin(an+tm*.22));
  col+=edge*(.4+.22*bass)*glow(r-hole,46.);
@@ -339,6 +359,7 @@ void main(){
   float g=r/hole;
   vec3 core=mix(sky*.65,a*.29,pow(g,4.))+.018*cloud;
   #if TRACK==1
+   float scan=pulse(y+.0008*sin(t*.81),140.);
    core+=mix(a,b,sat(.5+4.*y))*(.8+.19*power)*smoothstep(.075,.11,scan)*smoothstep(-.13,.115,y);
    core*=.65+.35*smoothstep(.0,.3,scan);
    core+=mix(a,b,.6)*.12*glow(y,19.);

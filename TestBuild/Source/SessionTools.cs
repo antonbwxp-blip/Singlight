@@ -37,6 +37,13 @@ namespace VoiceRoom {
             "[body][attack]amix=inputs=2:normalize=0,atrim=start_sample="+(2400+lag)+
             ",asetpts=PTS-STARTPTS,alimiter=limit=0.98:attack=4:release=60:level=0:latency=1,";
     }
+    internal static byte[] LiveGuide(Project song){
+        // A video guide includes a three-second count-in. Live playback starts at zero.
+        var raw=song.Guide();
+        if(raw!=null&&Math.Abs(raw.Length-song.Duration*50-150)<2&&raw.Take(150).All(n=>n==0))
+            return raw.Skip(150).ToArray();
+        return raw;
+    }
     internal static byte[] Guide(byte[] raw,int shift){
         if(raw==null||shift==0)return raw;
         return raw.Select(v=>v==0?(byte)0:(byte)Math.Min(255,Math.Max(1,v+4*shift))).ToArray();
@@ -220,7 +227,6 @@ namespace VoiceRoom {
     }
     void NoteProject(Project p){
         if(p==null||String.IsNullOrEmpty(p.Folder))return;
-        if(!Preferences.Data.HasImportedHebrewSong&&HasHebrewVocals(p))NoteHebrewSong(Win);
         string file=p.PathFor("Song.singlight");
         Preferences.Data.RecentVideos=SongKey.Remember(Preferences.Data.RecentVideos,file);
         Preferences.Save();RefreshRecents(!Preferences.Data.RecentsInitialized);
@@ -409,6 +415,35 @@ namespace VoiceRoom {
             PlainFolder(home);Directory.Delete(home,false);
         }
     }
+    // Keep the warning and actions visible even when a project lists many files.
+    Window RemovalPrompt(string title,string detail,string warning,string action){
+        var dialog=new Window{Owner=Win,Title=title,WindowStyle=WindowStyle.ToolWindow,ShowInTaskbar=false,
+            WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,
+            FontFamily=Win.FontFamily,FontSize=14,UseLayoutRounding=true,SizeToContent=SizeToContent.Height,
+            Width=Math.Min(466,SystemParameters.WorkArea.Width-32),Background=StudioColors.Snapshot("Panel"),Foreground=StudioColors.Snapshot("Text")};
+        dialog.Resources.MergedDictionaries.Add(Win.Resources);
+        dialog.SourceInitialized+=delegate{ThemeCaption(dialog);};
+        var body=new StackPanel{Margin=new Thickness(22,20,22,20)};
+        dialog.Content=body;
+        var heading=new DockPanel{Margin=new Thickness(0,0,0,14)};
+        var icon=new TextBlock{Text="\uE74D",FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=17,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Foreground=StudioColors.Snapshot("Danger")};
+        heading.Children.Add(new Border{Background=StudioColors.Snapshot("DangerWash"),Width=34,Height=34,CornerRadius=new CornerRadius(10),Child=icon,Margin=new Thickness(0,0,12,0)});
+        heading.Children.Add(new TextBlock{Text=title,TextWrapping=TextWrapping.Wrap,FontSize=19,FontWeight=FontWeights.SemiBold});
+        body.Children.Add(heading);
+        var message=new TextBlock{Text=detail,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,5,0)};
+        body.Children.Add(new ScrollViewer{Content=message,MaxHeight=Math.Max(70,SystemParameters.WorkArea.Height-300),
+            HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        body.Children.Add(new TextBlock{Text=warning,TextWrapping=TextWrapping.Wrap,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,14,0,20)});
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
+        var cancel=new Button{Content="Cancel",IsCancel=true,IsDefault=true,MinWidth=94,Height=35,Background=StudioColors.Snapshot("Second"),Foreground=StudioColors.Snapshot("OnSecond")};
+        var accept=new Button{Content=action,MinWidth=94,Height=35,Margin=new Thickness(9,0,0,0),Background=StudioColors.Snapshot("DangerWash"),Foreground=StudioColors.Snapshot("Danger")};
+        cancel.Click+=delegate{dialog.DialogResult=false;};
+        accept.Click+=delegate{dialog.DialogResult=true;};
+        buttons.Children.Add(cancel);buttons.Children.Add(accept);body.Children.Add(buttons);
+        dialog.Loaded+=delegate{cancel.Focus();};
+        return dialog;
+    }
+    const string PermanentWarning="This skips the Recycle Bin and cannot be undone.";
     void DeleteProject(ListedProject item){
         try{
             var set=InspectProject(item);
@@ -416,9 +451,8 @@ namespace VoiceRoom {
             string scope=set.Whole?
                 "This deletes the entire folder, including recordings and any files you added. It contains "+set.Files.Length+" files and "+set.Dirs.Length+" subfolders.":
                 "This deletes the project and its associated files. Other files stay in place.\n\n"+String.Join("\n",set.Files);
-            string question="Are you sure you want to permanently delete “"+name+"”?\n\n"+set.Folder+"\n\n"+scope+
-                "\n\nThis skips the Recycle Bin and cannot be undone.";
-            if(MessageBox.Show(Win,question,"Delete project?",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            string question="Are you sure you want to permanently delete “"+name+"”?\n\n"+set.Folder+"\n\n"+scope;
+            if(RemovalPrompt("Delete project?",question,PermanentWarning,"Delete project").ShowDialog()!=true)return;
             DeleteConfirmed(item,set);
         }catch(Exception ex){Alert(ex);RefreshRecents(false);}
     }
@@ -610,7 +644,6 @@ namespace VoiceRoom {
         try{
             var entries=await Task.Run(()=>Existing(files,true,root,true));
             if(!OnProjects||version!=libraryVersion)return;
-            if(entries.Any(item=>item.Hebrew))NoteHebrewSong(Win);
             Label("ProjectEmpty").Text=entries.Count==0?"No saved projects yet. Create a karaoke track or open a saved project.":"";
             foreach(var item in entries){
                 if(!OnProjects||version!=libraryVersion)return;
@@ -778,8 +811,8 @@ namespace VoiceRoom {
             string detail=String.Join("\n",items.Take(10).Select(i=>"• "+i.Caption+" — "+i.Artist));
             if(items.Length>10)detail+="\n… and "+(items.Length-10)+" more";
             string question="Permanently delete "+items.Length+" projects?\n\n"+detail+
-                "\n\nThis removes "+sets.Sum(s=>s.Files.Length)+" files, including all recordings and added files in dedicated project folders. This skips the Recycle Bin and cannot be undone.";
-            if(MessageBox.Show(Win,question,"Delete selected projects?",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                "\n\nThis removes "+sets.Sum(s=>s.Files.Length)+" files, including all recordings and added files in dedicated project folders.";
+            if(RemovalPrompt("Delete selected projects?",question,PermanentWarning,"Delete projects").ShowDialog()!=true)return;
             for(;done<items.Length;done++)DeleteConfirmed(items[done],sets[done],false);
         }catch(Exception ex){MessageBox.Show(Win,done+" of "+items.Length+" projects deleted.\n\n"+ex.Message,"Delete projects",MessageBoxButton.OK,MessageBoxImage.Warning);}
         finally{if(done>0){RefreshRecents(false);RefreshProjects();}}
@@ -789,13 +822,14 @@ namespace VoiceRoom {
     sealed class ListedProject {
         internal string FileName,Caption,Artist,Duration,Audio,Latest;
         internal DateTime Modified;
-        internal bool Live,Draft,Hebrew;
+        internal bool Live,Draft;
         internal int Takes,Key;
         internal ImageSource Cover;
     }
     // Older projects can still be performed after their MP4s are removed.
     // Inspect the local stems without changing the original export settings.
     static bool PlayAsLyrics(Project song){
+        if(song.ReviewRequired)return false;
         if(song.Lines.Count==0&&(song.Draft==null||song.Draft.Count==0))return false;
         if(!song.NoVideo&&File.Exists(song.PathFor("Karaoke.mp4")))return false;
         if(song.LiveAudio)return true;
@@ -828,7 +862,6 @@ namespace VoiceRoom {
                 var song=Project.Open(path,true);
                 if(!File.Exists(song.PathFor("Karaoke.mp4"))&&!song.Pending&&!PlayAsLyrics(song))continue;
                 var entry=new ListedProject{FileName=path,Modified=File.GetLastWriteTimeUtc(path),Caption=song.Title??"Untitled",Artist=song.Artist??""};
-                entry.Hebrew=!Preferences.Data.HasImportedHebrewSong&&HasHebrewVocals(song);
                 if(library)ReadCard(entry,song);
                 output.Add(entry);
 
@@ -897,7 +930,6 @@ namespace VoiceRoom {
         ShowRecents(entries);
     }
     void ShowRecents(List<ListedProject> entries){
-        if(entries.Any(item=>item.Hebrew))NoteHebrewSong(Win);
         var list=Get<StackPanel>("RecentItems");list.Children.Clear();
         if(entries.Count==0)list.Children.Add(new TextBlock{Text="Your karaoke projects will appear here.",TextWrapping=TextWrapping.Wrap,FontSize=12,Foreground=lilac});
         // Group only the presentation. Every file remains in recents and
@@ -970,7 +1002,8 @@ namespace VoiceRoom {
         DockPanel.SetDock(more,Dock.Right);row.Children.Add(more);row.Children.Add(b);
         return row;
     }
-    async void OpenSession(string file){
+    async void OpenSession(string file){await LoadSessionAsync(file);}
+    async Task LoadSessionAsync(string file){
         if(Locked||ToolsOpen)return;
         try{
             var song=Project.Open(file,true);string movie=song.PathFor("Karaoke.mp4");

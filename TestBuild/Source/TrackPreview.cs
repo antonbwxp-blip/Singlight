@@ -185,6 +185,7 @@ namespace VoiceRoom {
     }
     void StopTrackPreview(bool reset){
         if(trackPreview!=null){
+            StopVocalMeter();
             trackTime=trackPreview.Seconds;
             trackPreview.Dispose();trackPreview=null;
             Btn("TrackPreview").Content="Preview";

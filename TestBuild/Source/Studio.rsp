@@ -24,6 +24,9 @@
 /resource:Hum.js,Hum.js
 /r:WindowsFormsIntegration.dll
 /resource:Maker.xaml,Maker.xaml
+/resource:Ripple.wav,Ripple.wav
+/resource:Bloom.wav,Bloom.wav
+/resource:Grove.wav,Grove.wav
 /resource:SpotiSaver.js,SpotiSaver.js
 /target:winexe
 /main:VoiceRoom.Program
@@ -63,6 +66,7 @@ Maker\Studio.cs
 Maker\Video.cs
 Maker\Setup.cs
 Pitch.cs
+VocalMeter.cs
 Links.cs
 YouTube.cs
 SongSearch.cs

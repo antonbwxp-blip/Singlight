@@ -167,7 +167,8 @@ namespace Singlight {
         var words=copy.Words;
         var original=baseline.Words.ToLookup(w=>w.Row);
         var levels=Energy(track,cancel);
-        var peaks=VocalAlignment.ForTrack(song,track,cancel,progress);
+        var phrases=new Dictionary<double,Line>();
+        var peaks=VocalAlignment.ForTrack(song,track,cancel,progress,levels,phrases);
         int count=locked.Length==0&&song.LyricSource!="Imported LRC"?VoiceRoom.ChorusTiming.Repair(copy,baseline,track,cancel):0;
         foreach(var row in words.GroupBy(w=>w.Row)){
             cancel.ThrowIfCancellationRequested();
@@ -176,6 +177,23 @@ namespace Singlight {
                 Math.Abs(w.Start-src[j].Start)>.001||Math.Abs(w.End-src[j].End)>.001).Any())continue;
             bool estimated=part.All(w=>w.Estimate);
             if(!estimated&&song.LyricSource=="Imported LRC")continue;
+            Line phrase;
+            if(estimated&&phrases.TryGetValue(src[0].Start,out phrase)&&Timing.Valid(phrase,part.Length)){
+                double span=phrase.B-phrase.A;
+                bool moved=false;
+                for(int j=0;j<part.Length;j++){
+                    double start=phrase.A+span*phrase.Marks[j];
+                    double end=j+1<part.Length?phrase.A+span*phrase.Marks[j+1]:phrase.B;
+                    if(phrase.Releases!=null&&phrase.Releases.Length==part.Length){
+                        double release=phrase.A+span*phrase.Releases[j];
+                        if(release>start&&release<end)end=release;
+                    }
+                    if(Math.Abs(start-part[j].Start)>.001||Math.Abs(end-part[j].End)>.001)moved=true;
+                    part[j].Start=start;part[j].End=end;
+                }
+                if(moved)count++;
+                continue;
+            }
             var text=part.Select(w=>w.Text).ToArray();
             var known=part.Select(w=>w.Start).Concat(new[]{part.Last().End}).ToArray();
             bool grid=VocalAlignment.Grid(known)&&song.Lines.Any(l=>l.Check=="Review"&&Math.Abs(l.A-known[0])<.002);

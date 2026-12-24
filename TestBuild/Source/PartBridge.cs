@@ -159,9 +159,7 @@ namespace VoiceRoom {
     }
     void ActivateParts(bool fromRecord){
         if(livePane==null){
-            livePane=new LiveLyricsPane(Win,SendParts,ExpandParts,RecordFromEditor);
-            livePane.EditCover=EditCover;
-            ((Button)livePane.View.FindName("StageGraphics")).Click+=ToggleGraphics;
+            livePane=new LiveLyricsPane(Win,ExpandParts,RecordFromEditor);
             LinkVolume((Slider)livePane.View.FindName("LiveMonitor"),Slide("Monitor"));
             LinkVolume((Slider)livePane.View.FindName("Volume"),Slide("PreviewVolume"));
             livePane.TakeForSong=()=>Have&&result!=null&&result.Mix!=null&&recordParts!=null&&
@@ -254,7 +252,7 @@ namespace VoiceRoom {
             full?Visibility.Collapsed:Visibility.Visible;
         wide.Visibility=Get<StackPanel>("FullActions").Visibility=full?Visibility.Visible:Visibility.Collapsed;
         var toggle=Btn("RecordFull");
-        toggle.Content=full?"\uE73F":"\uE740";
+        ((System.Windows.Shapes.Path)toggle.Content).Data=(System.Windows.Media.Geometry)Win.FindResource(full?"RestoreCorners":"ExpandCorners");
         toggle.ToolTip=full?"Exit full screen (Esc)":"Full screen (F11)";
         System.Windows.Automation.AutomationProperties.SetName(toggle,full?"Exit full screen":"Full screen lyrics");
         CoverScreen(full);
@@ -294,7 +292,7 @@ namespace VoiceRoom {
         if(save&&!Preferences.Save())Say("Could not save the recording lyric size. It will last for this session.");
     }
     void UseParts(PartRequest r,int key){
-        recordParts=r;recordDisplay=new LyricStage();
+        recordParts=r;recordDisplay=new LyricStage{RecordViewer=true};
         recordDisplay.BindPlayback(()=>Slide(Recording?"Monitor":"PreviewVolume"),delegate{
             if(!OnRecord||Locked||ToolsOpen||scrubbingTrack||!HasTrack)return;
             if(!ToggleEditedTake())ToggleTrackPreview();
@@ -305,11 +303,7 @@ namespace VoiceRoom {
         Get<Border>("AudioInsights").Visibility=Visibility.Collapsed;
         var card=Get<Border>("TimelineCard");card.Margin=new Thickness(0,6,0,0);
         backName=r.Song.Title+"   /   "+r.Score.Title;
-        originalGuide=r.Song.Guide();
-        // Projects made for video include a three-second countdown. Live
-        // playback starts at sample zero, so align only padded pitch guides.
-        if(originalGuide!=null&&Math.Abs(originalGuide.Length-r.Song.Duration*50-150)<2&&
-           originalGuide.Take(150).All(n=>n==0))originalGuide=originalGuide.Skip(150).ToArray();
+        originalGuide=SongKey.LiveGuide(r.Song);
         guide=SongKey.Guide(originalGuide,key);UpdateKeyHint();
         stripped=null;
         SetLiveMode(r);

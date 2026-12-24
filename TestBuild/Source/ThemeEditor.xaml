@@ -1,7 +1,10 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Customize theme" Width="378"
- SizeToContent="Height" ResizeMode="NoResize" WindowStyle="ToolWindow" WindowStartupLocation="Manual" ShowInTaskbar="False"
+ SizeToContent="Height" ResizeMode="NoResize" WindowStyle="None" xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework" WindowStartupLocation="Manual" ShowInTaskbar="False"
  Background="{DynamicResource SlPanel}" Foreground="{DynamicResource EditorLabel}" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
+ <shell:WindowChrome.WindowChrome>
+  <shell:WindowChrome CaptionHeight="34" CornerRadius="0" GlassFrameThickness="0" ResizeBorderThickness="0" UseAeroCaptionButtons="False"/>
+ </shell:WindowChrome.WindowChrome>
  <Window.Resources>
   <Style x:Key="tone" TargetType="Slider">
    <Setter Property="Height" Value="25"/><Setter Property="Cursor" Value="Hand"/>
@@ -22,8 +25,15 @@
    </Setter.Value></Setter>
   </Style>
  </Window.Resources>
- <Border Background="{DynamicResource SlPanel}" Padding="17,12,17,15">
+ <Border Background="{DynamicResource SlPanel}" BorderBrush="{DynamicResource SlEdge}" BorderThickness="1">
  <DockPanel>
+  <Grid DockPanel.Dock="Top" Height="34" Background="{DynamicResource SlTray}">
+   <TextBlock Text="Customize theme" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="16,0" Foreground="{DynamicResource EditorTitle}"/>
+   <Button x:Name="CloseEditor" Style="{DynamicResource CaptionButton}" shell:WindowChrome.IsHitTestVisibleInChrome="True"
+           HorizontalAlignment="Right" Height="34" Width="38" Background="{DynamicResource SlControl}" Foreground="{DynamicResource EditorTitle}"
+           ToolTip="Close without saving" AutomationProperties.Name="Close" Content="&#xE8BB;"/>
+  </Grid>
+  <DockPanel Margin="16,12,16,15">
   <Grid DockPanel.Dock="Bottom" Margin="0,12,0,0">
    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
    <Button x:Name="Cancel" Content="Cancel" IsCancel="True" Margin="0,0,4,0"/>
@@ -45,7 +55,7 @@
      <TextBlock x:Name="Scheme" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="17"/>
     </DockPanel>
     <TextBlock Text="Click a part of the studio to edit its color." FontSize="13" Margin="0,0,0,7" ToolTip="Click text to edit its lettering or the space around it to edit its background. Other parts using that color will change too."/>
-    <UniformGrid x:Name="Colors" Columns="13" Rows="2" Margin="-2,0,-2,10"/>
+    <UniformGrid x:Name="Colors" Columns="14" Rows="2" Margin="-2,0,-2,10"/>
     <ComboBox x:Name="Role" AutomationProperties.Name="Color to edit" MaxDropDownHeight="300" Margin="0,0,0,9"/>
     <Grid Margin="0,0,0,8">
      <Grid.ColumnDefinitions><ColumnDefinition Width="44"/><ColumnDefinition Width="102"/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -84,6 +94,7 @@
     </Border>
    </StackPanel>
   </ScrollViewer>
+  </DockPanel>
  </DockPanel>
  </Border>
 </Window>

@@ -18,12 +18,14 @@ namespace VoiceRoom {
     internal TakeComp.Lane Analysis;
     WeakReference checkedAgainst;
     internal PlaybackCheck Leakage;
-    internal void Inspect(PlaybackCheck.Reference reference){
+    bool inspectedWithSpeakers;
+    internal void Inspect(PlaybackCheck.Reference reference,bool speakers=false){
         if(reference==null||!Recorded)return;
-        if(checkedAgainst!=null&&checkedAgainst.Target==reference)return;
+        if(checkedAgainst!=null&&checkedAgainst.Target==reference&&inspectedWithSpeakers==speakers)return;
         // Compare on the capture clock. Editing a take's sync must never
         // change which mic samples were recorded from the monitor.
-        Leakage=PlaybackCheck.Scan(Raw??Read(0,Length),Start-Latency,reference);
+        Leakage=PlaybackCheck.Scan(Raw??Read(0,Length),Start-Latency,reference,speakers);
+        inspectedWithSpeakers=speakers;
         checkedAgainst=new WeakReference(reference);
     }
     internal bool Blocked(int from,int to){
@@ -251,8 +253,8 @@ namespace VoiceRoom {
         }
         return cue+direction*offset;
     }
-    internal static Selection Combine(KeptVocal current,IEnumerable<KeptVocal> prior,Arrangement arrangement,byte[] guide,PlaybackCheck.Reference reference=null){
-        current.Inspect(reference);
+    internal static Selection Combine(KeptVocal current,IEnumerable<KeptVocal> prior,Arrangement arrangement,byte[] guide,PlaybackCheck.Reference reference=null,bool speakers=false){
+        current.Inspect(reference,speakers);
         var pool=prior.Where(p=>p.Raw!=current.Raw&&p.Key==current.Key&&String.Equals(p.File,current.File,StringComparison.OrdinalIgnoreCase)).Select(p=>p.Analysis??(p.Analysis=new Lane(p))).ToList();
         var baseline=current.Analysis??(current.Analysis=new Lane(current));
         var answer=new Selection{Samples=current.Leakage!=null&&current.Leakage.Found?
@@ -283,7 +285,7 @@ namespace VoiceRoom {
                 if(quality<=score)continue;
                 int begin=Edge(baseline,item,a,Math.Min(left,a-start),-1);
                 int finish=Edge(baseline,item,b,Math.Min(right,stop-b),1);
-                take.Inspect(reference);
+                take.Inspect(reference,speakers);
                 if(take.Blocked(begin,finish))continue;
                 // Do not move a repair made on the current performance to a different voice.
                 if(current.Repairs.Any(e=>current.Origin+e.Start<finish&&current.Origin+e.End>begin))continue;
@@ -328,7 +330,7 @@ namespace VoiceRoom {
         var audio=recordParts.Audio;
         if(audio==null)return;
         var clean=await Task.Run(()=>{
-            take.Inspect(audio.PlaybackReference(take.Key));
+            take.Inspect(audio.PlaybackReference(take.Key),recordingWithSpeakers);
             return take.Leakage==null?take.Raw:take.Leakage.Protect(take.Raw);
         });
         if(activeTake==take&&source==take.Raw)protectedSource=clean;
@@ -336,7 +338,7 @@ namespace VoiceRoom {
     string PlaybackNotice{
         get{
             var t=activeTake;
-            if(!Have||Recording||t==null||t.Leakage==null||!t.Leakage.Found)return null;
+            if(recordingWithSpeakers||!Have||Recording||t==null||t.Leakage==null||!t.Leakage.Found)return null;
             var at=Math.Max(0,t.Origin+t.Leakage.Ranges.First().From);
             return "Playback detected in Take "+t.Number+" near "+Time(at/(double)Hz)+
                 ". Excluded from the mix. Check Best take or punch in with headphones. Original is unchanged.";
@@ -546,8 +548,7 @@ namespace VoiceRoom {
         if(items.Length==0)return;
         string which=item==null?"all "+items.Length+" takes for this song and key":(item.Recorded?"Take ":"Import ")+item.Number;
         string scope=items.Any(t=>t.Stored!=null)?"Delete "+which+" from this project, including the auto-saved audio and edits?":"Remove "+which+" from this session?";
-        if(MessageBox.Show(Win,scope+"\n\nThis cannot be undone. Original imports and exported files stay on disk.",
-            "Remove takes?",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes)
+        if(RemovalPrompt("Remove takes?",scope,"This cannot be undone. Original imports and exported files stay on disk.","Remove").ShowDialog()==true)
             RemoveSessionTakes(items);
     }
     void RemoveSessionTakes(KeptVocal[] items){
@@ -611,7 +612,7 @@ namespace VoiceRoom {
                 Working("Comparing");Say("Checking entrances, pitch, phrase coverage and clipping…");
                 var audio=recordParts.Audio;
                 var picked=await Task.Run(()=>TakeComp.Combine(raw,choices,arrangement,melody,
-                    audio==null?null:audio.PlaybackReference(raw.Key)));
+                    audio==null?null:audio.PlaybackReference(raw.Key),recordingWithSpeakers));
                 if(picked.Replaced==0){
                     bestUnchanged=picked.Checked>0;
                     if(PlaybackNotice!=null)Say(PlaybackNotice);else if(!automatic)Say(picked.Checked>0?"This take already has the strongest phrases.":"No complete Me phrases to compare in this recording.");

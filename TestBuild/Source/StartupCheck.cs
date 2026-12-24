@@ -37,6 +37,11 @@ namespace VoiceRoom {
     }
     internal static void Run(){
         var asm=Assembly.GetExecutingAssembly();
+        Check(FinishTone.MagicSounds.Distinct().Count()==3&&FinishTone.MagicSounds.Contains(FinishTone.DefaultMagic),"magic sound choices");
+        foreach(string choice in FinishTone.MagicSounds)using(var magic=FinishTone.Magic(choice))using(var sound=new System.Media.SoundPlayer(magic)){
+            sound.Load();
+            Check(magic.Length==705678,"magic reveal sound");
+        }
         var tone=FinishTone.Sunrise();
         Check(tone.Length==105884&&BitConverter.ToInt16(tone,44)==0&&BitConverter.ToInt16(tone,tone.Length-2)==0&&
             tone.Skip(44).Any(v=>v!=0),"Sunrise completion sound");
@@ -72,27 +77,36 @@ namespace VoiceRoom {
         Check(SongKey.Guide(new byte[]{0,120},-3).SequenceEqual(new byte[]{0,108}),"transposed guide");
         using(var stream=asm.GetManifestResourceStream("Maker.xaml")){
             var panel=(FrameworkElement)XamlReader.Load(stream);
-            Check(panel.FindName("LrcHelp")==null&&panel.FindName("Lrc")==null&&panel.FindName("SongOptions")!=null&&panel.FindName("ReadySound")==null&&panel.FindName("Sync")==null,"streamlined maker");
+            Check(panel.FindName("LrcHelp")==null&&panel.FindName("Lrc")==null&&panel.FindName("SongOptions")!=null&&panel.FindName("GlowPreview")==null&&panel.FindName("ReadySound")==null&&panel.FindName("Sync")==null,"streamlined maker");
             foreach(string name in new[]{"Theme","PreviewColors","ColorPreview","PreviewStage","ColorList","ColorsDone"})
                 Check(panel.FindName(name)!=null,name);
+            Check(panel.FindName("Options") is System.Windows.Controls.Grid&&panel.FindName("SetupCard") is System.Windows.Controls.Grid&&
+                panel.FindName("FindSongBar")!=null&&panel.FindName("SetupHelp")!=null&&panel.FindName("MakerFooter")!=null,"karaoke workspace");
             Check(panel.FindName("LightColors")!=null&&panel.FindName("DarkColors")!=null,"palette tabs");
             Check(Singlight.Video.Palettes.Count(c=>c.Paper)>=6&&Singlight.Video.Palette(null).Name=="Aurora","video palettes");
             Check(panel.FindName("VideoVersions")==null&&panel.FindName("CreateLive")==null,"live-only maker");
         }
         using(var parts=asm.GetManifestResourceStream("Parts.xaml")){
             var livePanel=(FrameworkElement)XamlReader.Load(parts);
-            Check(livePanel.FindName("StageGraphics") is System.Windows.Controls.Button,"Live lyrics graphics");
+            Check(livePanel.FindName("Sheet")!=null&&livePanel.FindName("PreviewPane")==null&&livePanel.FindName("Player")!=null,"Live lyrics sheet");
+            Check(livePanel.FindName("Expand")==null&&livePanel.FindName("Songs")!=null&&livePanel.FindName("StageGraphics")==null&&
+                livePanel.FindName("StageArt")==null&&livePanel.FindName("RecordMix")==null,"Live lyrics header");
             Check(livePanel.FindName("Mode")!=null&&livePanel.FindName("FinalMode")!=null&&livePanel.FindName("CreateVideo")==null&&livePanel.FindName("CalibrateTiming")!=null,"Live lyrics calibration");
         }
         using(var stream=asm.GetManifestResourceStream("Studio.xaml")){
             var window=(Window)XamlReader.Load(stream);
+            foreach(string name in new[]{"VoiceGain","Music"}){
+                var gain=(System.Windows.Controls.Slider)window.FindName(name);
+                Check(gain.Minimum==0&&gain.Maximum==200&&gain.TickFrequency==1,"centered mix slider "+name);
+            }
             Check(window.FindName("AppColors")!=null&&StudioColors.All.Length>=10,"studio colors");
-            var hebrew=window.FindName("HebrewTimingOptions") as FrameworkElement;
-            Check(hebrew!=null&&hebrew.Visibility==Visibility.Collapsed,"optional Hebrew timing settings start hidden");
-            foreach(string name in new[]{"RecordGraphics","GraphicsPopup","GraphicsCard","GraphicsScroll","CloseGraphics"})
+            Check(window.FindName("HebrewTimingOptions")==null&&window.FindName("HebrewDownload")==null,"no Hebrew download setting");
+            foreach(string name in new[]{"RecordGraphics","GraphicsPopup","GraphicsCard","GraphicsScroll","CloseGraphics","ShowVocalMeter","VocalMeterSide","SceneArtwork"})
                 Check(window.FindName(name)!=null,name);
-            foreach(string name in new[]{"ProjectsTab","ProjectsPane","ProjectCards","CardSize","DeleteSelected","ReadySound","SkipLongIntros","HebrewDownload","LyricFont","LyricEffect","MusicBackground","BackgroundOff","LayerCount","LetterOutline","ResetOutline","OutlineOptions","RecordTransport","ShowCueBall","SlideOnHeldNotes","BallOptions","BallSize","BallSample","DefaultBallSize","SettingsScroll","DeleteTheme","DeleteThemePanel","DeleteThemePrompt","CancelDeleteTheme","ConfirmDeleteTheme","SettingsButton","SettingsPopup","CloseSettings","SmallerFont","DefaultFont","LargerFont","Workspace","PageScroll","OpenCalibration","CalibratePanel","StartCalibration","TestResult","BackSettings","ClearCalibration"})
+            foreach(string name in new[]{"ProjectsTab","ProjectsPane","ProjectCards","CardSize","DeleteSelected","ReadySound","MagicSound","ListenMagic","GlowPreview","TransitionPreview","SkipLongIntros","LyricFont","LyricEffect","MusicBackground","BackgroundOff","LayerCount","LetterOutline","ResetOutline","OutlineOptions","RecordTransport","ShowCueBall","SlideOnHeldNotes","BallOptions","BallSize","BallSample","DefaultBallSize","SettingsScroll","DeleteTheme","DeleteThemePanel","DeleteThemePrompt","CancelDeleteTheme","ConfirmDeleteTheme","SettingsButton","SettingsPopup","CloseSettings","SmallerFont","DefaultFont","LargerFont","Workspace","PageScroll","OpenCalibration","CalibratePanel","StartCalibration","TestResult","BackSettings","ClearCalibration"})
                 Check(window.FindName(name)!=null,name);
+            var general=(System.Windows.Controls.StackPanel)window.FindName("GeneralSettings");
+            foreach(string action in new[]{"UpdateMenu","Feedback"})Check(general.IsAncestorOf((System.Windows.Controls.Button)window.FindName(action)),"Settings "+action);
             foreach(string name in new[]{"Feedback","Mic","KeyGroup","SessionWidthGrip","TrackFirst","MonitorLabel","Monitor","PreviewVolume","ProjectVolume","RecordFull","RecordFullView","FullActions","BackingMode","FinalMode","RecentItems","RecentGroup","RecoverProjects","BackingOriginal","BackingKey","SuggestKey","ProfileOn","DirectorStatus","LearnVoice","ForgetVoice","PhraseList","RackRows","EssentialsOn","SmartAI","UndoSmart","UseAdvice","AutoMic","CaptionVersion","BrandLogo","CreateVideo","TakeExports"})
                 Check(window.FindName(name)!=null,name);
             window.Close();

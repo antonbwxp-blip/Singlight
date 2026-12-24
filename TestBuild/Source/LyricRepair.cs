@@ -51,6 +51,34 @@ namespace Singlight {
         }
         return null;
     }
+    // Count across timed rows: a single decoder loop may be split into
+    // many short lines. Never penalize a chorus for repeating elsewhere.
+    internal static IEnumerable<Tuple<int,int>> VocalLoops(List<Line> lines){
+        var bad=new bool[lines.Count];
+        int first=0,last=0,run=0;string prior=null;
+        Action finish=()=>{
+            if(run>=16&&(run>=40||run>3*(lines[last].B-lines[first].A)))
+                for(int j=first;j<=last;j++)bad[j]=true;
+            run=0;prior=null;
+        };
+        for(int i=0;i<lines.Count;i++){
+            var line=lines[i];
+            if(line==null||line.Check=="Edited"||line.Check=="Restored"){finish();continue;}
+            if(run>0&&line.A-lines[last].B>1)finish();
+            if(Regex.IsMatch(line.Text??"",@"(?i)(\p{L})\1{11,}"))bad[i]=true;
+            foreach(var token in Words(line.Text??"",0)){
+                if(token.Key!=prior){finish();first=i;prior=token.Key;}
+                last=i;run++;
+            }
+        }
+        finish();
+        for(int i=0;i<bad.Length;i++){
+            if(!bad[i])continue;
+            int start=i;
+            while(i+1<bad.Length&&bad[i+1]&&lines[i+1].A-lines[i].B<=1)i++;
+            yield return Tuple.Create(start,i);
+        }
+    }
     internal static bool Filler(string text){
         return Regex.IsMatch(text??"",@"(?i)\b(thanks? (you )?for watching|thank you for watching|please like and subscribe|subtitles by|hope you enjoyed this video)\b|^\s*the end[.! ]*$");
     }

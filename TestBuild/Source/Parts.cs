@@ -121,6 +121,21 @@ namespace VoiceRoom {
         for(int i=left;i<=right;i++){Words[i].Role=RoleFor(role);Words[i].Manual=true;}
         return right-left+1;
     }
+    internal bool DeleteWords(int first,int last){
+        if(first<0||last<first||last>=Words.Length||last-first+1==Words.Length)return false;
+        // Leave the removed interval empty. Timings and source row IDs stay stable.
+        if(last+1<Words.Length){
+            var next=Words[last+1];
+            if(first==0)next.BreakBefore=false;
+            else if(!next.BreakBefore){
+                for(int i=first;i<=last;i++)if(Words[i].BreakBefore){
+                    next.BreakBefore=true;next.BreakEdited=true;break;
+                }
+            }
+        }
+        Words=Words.Take(first).Concat(Words.Skip(last+1)).ToArray();
+        return true;
+    }
     internal int Edit(int index,string text,double start,double end,double duration){
         if(String.IsNullOrWhiteSpace(text)||text.Length>180)throw new ArgumentException("Enter a word or a short phrase.");
         if(!(start>=0&&end>start+.01&&end<=duration+.00001)||

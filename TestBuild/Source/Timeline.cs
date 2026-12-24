@@ -434,7 +434,8 @@ namespace VoiceRoom {
             double x=Math.Max(0,WaveX(start-origin));
             double right=Math.Min(wave.ActualWidth,WaveX(end-origin));
             var line=new Border{Height=4,Width=Math.Max(1.5,right-x-1),CornerRadius=new CornerRadius(2),
-                Background=LyricStage.SingerInk(role),ToolTip=(role==PartRole.Me?"Me":"Second singer")+"  ·  "+text};
+                ToolTip=(role==PartRole.Me?"Me":"Second singer")+"  ·  "+text};
+            line.SetResourceReference(Border.BackgroundProperty,LyricStage.SingerKey(role));
             Canvas.SetLeft(line,x);Canvas.SetTop(line,height-5);wave.Children.Add(line);
         };
         if(!WordsVisible&&recordParts!=null&&recordParts.Score!=null){

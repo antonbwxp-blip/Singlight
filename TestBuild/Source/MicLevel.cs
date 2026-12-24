@@ -156,7 +156,30 @@ namespace VoiceRoom {
  }
  internal partial class Studio {
     string micWarning;
+    bool recordingWithSpeakers;
     void InitMic(){
+        var speakers=Get<CheckBox>("RecordingWithSpeakers");
+        speakers.IsChecked=recordingWithSpeakers=Preferences.ReadSpeakers();
+        speakers.Click+=async delegate{
+            if(Locked||ToolsOpen){speakers.IsChecked=recordingWithSpeakers;return;}
+            recordingWithSpeakers=speakers.IsChecked==true;
+            bool persisted=Preferences.SaveSpeakers(recordingWithSpeakers);
+            if(Have&&recordParts!=null&&activeTake!=null&&activeTake.Recorded){
+                int wanted=selected;
+                double at=VideoPosition(play==null?position:play.Seconds);
+                bool compare=BestActive;
+                protectedSource=composite=null;bestUnchanged=false;dirty=true;
+                try{
+                    await Render();
+                    if(compare&&CanCompare())await CombineTakes(true);
+                    Choose(wanted);
+                    position=Math.Max(0,Math.Min(seconds,at-VideoPosition(0)));ShowPosition();
+                    if(stage!=null)stage.ShowFrame(VideoPosition(position));
+                }catch(Exception ex){Recover(ex);}
+                finally{busy=false;Refresh();}
+            }else RefreshMic(true);
+            if(!persisted)Say("Speaker setting changed for this session only.");
+        };
         var skip=Get<CheckBox>("SkipLongIntros");
         skip.IsChecked=Preferences.Data.SkipLongIntros;
         skip.Click+=delegate{
@@ -173,6 +196,7 @@ namespace VoiceRoom {
         };
     }
     void RefreshMic(bool idle){
+        Get<CheckBox>("RecordingWithSpeakers").IsEnabled=idle&&!ToolsOpen;
         Get<CheckBox>("SkipLongIntros").IsEnabled=idle;
         var box=Get<CheckBox>("AutoMic");box.IsEnabled=idle;
         var note=Label("InputInfo");

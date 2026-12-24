@@ -164,10 +164,9 @@ namespace VoiceRoom {
     }
  }
  internal sealed partial class LiveLyricsPane {
-    internal Action<Project> EditCover;
     internal void UpdateCover(Project song){
         if(!SongKey.SameFile(CurrentFile,song.PathFor("Song.singlight")))return;
-        stage.Artwork(song);Status("Cover art updated.");
+        Status("Cover art updated.");
     }
  }
  internal sealed partial class KaraokePane {

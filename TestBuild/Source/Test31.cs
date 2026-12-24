@@ -199,6 +199,24 @@ namespace VoiceRoom {
         Check(missing.Samples.Skip(r).Take(3*r).All(v=>v==0),"leave a gap without a clean take");
         var fixedTake=TakeComp.Combine(leaked,new[]{clean},arr,null,reference);
         Check(fixedTake.Replaced==1&&Math.Abs(fixedTake.Samples[2*r+30])>1e-5&&captured.SequenceEqual(before),"replace playback without changing raw");
+        var room=new float[n];var direct=new float[n];
+        for(int i=0;i<n;i++){
+            direct[i]=song[2*i]*.34f;
+            room[i]=direct[i]+.43f*dry[i];
+        }
+        var singer=new KeptVocal{Recorded=true,Raw=room,File="song"};
+        singer.Inspect(reference);
+        Check(singer.Leakage.Found,"mixed speaker fixture triggers normal playback guard");
+        singer.Inspect(reference,true);
+        Check(!singer.Leakage.Found&&singer.Leakage.Protect(room).SequenceEqual(room),"keep singer over speaker bleed");
+        var kept=TakeComp.Combine(singer,new KeptVocal[0],arr,null,reference,true);
+        Check(kept.Samples.SequenceEqual(room),"Best take keeps the speaker recording");
+        singer.Inspect(reference);
+        Check(singer.Leakage.Found,"switching back rechecks the same input");
+        Array.Copy(room,2*r,direct,2*r,r);
+        var guard=PlaybackCheck.Scan(direct,0,reference,true);
+        Check(guard.Overlaps(r,r+1)&&guard.Overlaps(4*r,4*r+1)&&!guard.Overlaps(2*r+r/4,3*r-r/4),"block direct copies without bridging a sung phrase");
+        Console.WriteLine("PASS speaker bleed, direct copies, separate phrases, Best take and mode switching");
         Console.WriteLine("PASS recorded playback, matching pitch, clean replacement, silent fallback and raw preservation");
     }
     static void EntranceChecks(){
@@ -262,16 +280,6 @@ namespace VoiceRoom {
         Console.WriteLine("PASS punch-in clock, lead-in, crossfades, silent rollback, early and late joins");
     }
     static void OptionalHebrewChecks(){
-        var song=new Singlight.Project{Title="שלום",Artist="מלאכים",DetectedLanguages=new[]{"en"}};
-        song.Lines.Add(new Singlight.Line(0,1,"Good evening"));
-        Check(!Studio.HasHebrewVocals(null)&&!Studio.HasHebrewVocals(song),"Hebrew title alone leaves settings hidden");
-        Check(Studio.HasHebrewVocals(null,new[]{"en","he"}),"mixed Hebrew import");
-        song.DetectedLanguages=new[]{"he"};
-        Check(Studio.HasHebrewVocals(song),"Hebrew project saved with language metadata");
-        song.DetectedLanguages=null;
-        song.Lines.Add(new Singlight.Line(1,2,"הלילה"));
-        Check(Studio.HasHebrewVocals(song),"legacy Hebrew lyrics");
-        Console.WriteLine("PASS conditional Hebrew settings for new, multilingual and existing projects");
         string prior=Singlight.Studio.Home;
         var root=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"SinglightTiming-"+Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(root);
@@ -282,14 +290,13 @@ namespace VoiceRoom {
             Action<Singlight.Studio,string> incomplete=(j,path)=>{
                 requests++;System.IO.File.WriteAllBytes(path,new byte[]{0,1,2});
             };
-            Check(Singlight.HebrewTiming.Resolve(job,root,false,incomplete)==null&&requests==0,"Hebrew timing opt out");
             bool rejected=false;
-            try{Singlight.HebrewTiming.Resolve(job,root,true,incomplete);}
+            try{Singlight.HebrewTiming.Resolve(job,root,incomplete);}
             catch(System.IO.InvalidDataException){rejected=true;}
             Check(rejected&&requests==1&&System.IO.Directory.GetFiles(root).Length==0,"incomplete model rejected and cleaned up");
             using(var cancel=new CancellationTokenSource()){
                 job.Cancel=cancel.Token;bool aborted=false;
-                try{Singlight.HebrewTiming.Resolve(job,root,true,(j,path)=>{incomplete(j,path);cancel.Cancel();});}
+                try{Singlight.HebrewTiming.Resolve(job,root,(j,path)=>{incomplete(j,path);cancel.Cancel();});}
                 catch(OperationCanceledException){aborted=true;}
                 Check(aborted&&System.IO.Directory.GetFiles(root).Length==0,"cancel clears partial Hebrew timing file");
             }
@@ -297,7 +304,7 @@ namespace VoiceRoom {
             Singlight.Studio.Home=prior;
             System.IO.Directory.Delete(root);
         }
-        Console.WriteLine("PASS optional Hebrew timing opt-out, invalid transfer and cancellation");
+        Console.WriteLine("PASS automatic Hebrew timing download, invalid transfer and cancellation");
     }
     static void QuietEndingChecks(){
         double gate;
@@ -347,6 +354,48 @@ namespace VoiceRoom {
             }
         }finally{Preferences.Data.HideVideoBranding=old;}
         Console.WriteLine("PASS export logo preference and QR end card at HD, Full HD and 4K");
+    }
+    static void StanzaChecks(){
+        var song=new Singlight.Project{Duration=83,LyricSource="Test + recorded vocals",ParagraphTimes=new[]{3.0}};
+        string[] rows={"One more step forward","Walk beside the river","Wait for the light","All the birds are flying home"};
+        for(int pass=0;pass<2;pass++)for(int k=0;k<rows.Length;k++){
+            double t=20+pass*40+k*4;
+            int n=rows[k].Split(' ').Length;
+            song.Lines.Add(new Singlight.Line(t,t+3.5,rows[k]){
+                Check="Aligned",Marks=Enumerable.Range(0,n).Select(x=>x/(double)n).ToArray()
+            });
+        }
+        var first=song.Lines[0];first.A=3;first.B=8;first.EstimatedMarks=true;first.Check="Review";
+        var last=song.Lines[3];last.B=33.9;last.Marks=new[]{0,.25,.50,.88,.92,.96};
+        var heard=new System.Collections.Generic.List<Singlight.VocalAlignment.Peak>();
+        foreach(int k in new[]{0,3}){
+            var words=rows[k].ToUpperInvariant().Split(' ');
+            for(int j=0;j<words.Length;j++){
+                double at=20+k*4+3.5*j/words.Length+.07;
+                foreach(char c in words[j]+"|"){
+                    heard.Add(new Singlight.VocalAlignment.Peak{Time=at,Letter=c,Confidence=.9});
+                    at+=.064;
+                }
+            }
+        }
+        var levels=Enumerable.Repeat(.1,4200).ToArray();
+        Func<int> repair=()=>Singlight.VocalAlignment.RepairStanzas(song,heard.ToArray(),levels,CancellationToken.None);
+        first.Check="Edited";last.Check="Restored";
+        Check(repair()==0&&first.A==3&&last.B==33.9,"manual stanza timings protected");
+        first.Check="Review";last.Check="Aligned";
+        song.LyricSource="Imported LRC";Check(repair()==0,"imported stanza timings protected");
+        song.LyricSource="Test + recorded vocals";
+        var backup=heard.ToArray();heard.Clear();
+        Check(repair()==0,"no evidence for moving repeated lines");
+        heard.AddRange(backup);
+        song.Lines[1].A+=1.1;
+        Check(repair()==0,"conflicting neighboring timestamps");
+        song.Lines[1].A-=1.1;
+        heard.AddRange(backup.Where(p=>p.Time<24).Select(p=>new Singlight.VocalAlignment.Peak{Time=p.Time-17,Letter=p.Letter,Confidence=p.Confidence}));
+        Check(repair()==1&&first.A==3&&last.B==35.5&&last.Marks.Last()<.9,"respect an audible pickup and extend a squeezed ending");
+        heard.RemoveRange(backup.Length,heard.Count-backup.Length);
+        Check(repair()==1&&Math.Abs(first.A-20)<.001&&song.ParagraphTimes[0]==20&&repair()==0,"repair an early stanza once");
+        Console.WriteLine("PASS repeated stanza anchors, compressed tails, protected edits and intentional pauses");
     }
     static void VocalRepeatChecks(){
         var song=new Singlight.Project{Duration=28,LyricSource="Catalog + recorded vocals"};
@@ -455,18 +504,156 @@ namespace VoiceRoom {
         Check(SongReveal.TotalMs==4150&&SongReveal.Fade(0,exit)==0&&SongReveal.Fade(400,exit)==.5&&
             SongReveal.Fade(800,exit)==1&&SongReveal.Fade(exit,exit)==1&&SongReveal.Fade(3625,exit)==.5&&
             SongReveal.Fade(4150,exit)==0&&SongReveal.Fade(3900,4000)==1,"slow reveal, opaque handoff and complete fade");
-        var v=new System.Windows.Media.DrawingVisual();
-        using(var dc=v.RenderOpen())SongReveal.Draw(dc,920,580,2.30,0);
-        var frame=new System.Windows.Media.Imaging.RenderTargetBitmap(920,580,96,96,System.Windows.Media.PixelFormats.Pbgra32);
-        frame.Render(v);
-        int[] pixels=new int[920*580];frame.CopyPixels(pixels,920*4,0);
-        Check(pixels[0]==-1&&pixels[290*920+460]!=-1&&pixels.All(c=>(c>>24)==-1),"white field and waveform");
+        foreach(var look in StudioColors.All){
+            var v=new System.Windows.Media.DrawingVisual();
+            var reveal=new SongReveal(role=>look.Colors[role]);
+            using(var dc=v.RenderOpen())reveal.Draw(dc,460,290,2.30,0);
+            var frame=new System.Windows.Media.Imaging.RenderTargetBitmap(460,290,96,96,System.Windows.Media.PixelFormats.Pbgra32);
+            frame.Render(v);
+            int[] pixels=new int[460*290];frame.CopyPixels(pixels,460*4,0);
+            var panel=look.Colors["Panel"];
+            int background=(255<<24)|(panel.R<<16)|(panel.G<<8)|panel.B;
+            Check(pixels[0]==background&&pixels[145*460+230]!=pixels[145*460+233]&&pixels.All(c=>(c>>24)==-1),
+                "opaque themed reveal and visible waveform "+look.Item.Name);
+        }
         Console.WriteLine("PASS new song reveal, opaque editor handoff and delayed audio");
     }
+    static void MeterMotionChecks(){
+        var onset=new VocalMeter.PitchTrend();
+        Check(double.IsNaN(onset.Add(7))&&onset.Add(9)==8,"acquire a steady pitch in two buffers");
+        for(int i=0;i<5;i++)onset.Add(0);
+        double first=onset.Add(12),pointer=0,rate=0;
+        for(int i=0;i<5;i++)pointer=VocalMeter.Advance(pointer,first,ref rate,.02);
+        Check(first>=9&&pointer>6&&pointer<=12,"respond to a small change within 100 ms");
+        var sweep=new VocalMeter.PitchTrend();
+        double last=0;
+        for(int cents=1;cents<=600;cents++){
+            double offset=VocalMeter.DisplayOffset(cents);
+            Check(offset>last&&offset<=180&&VocalMeter.DisplayOffset(-cents)==-offset,"symmetric meter headroom");
+            if(cents<=25)Check(offset==cents,"fine pitch sensitivity");
+            if(cents==200)Check(offset<100,"two semitones within half travel");
+            last=offset;
+        }
+        for(int i=0;i<6;i++)sweep.Add(475);
+        Check(sweep.Add(475)==475,"trend preserves large pitch errors");
+        Console.WriteLine("PASS meter headroom through six semitones with unchanged center");
+        var fine=new VocalMeter.PitchTrend();
+        for(int i=0;i<5;i++)fine.Add(0);
+        double cursor=0,velocity=0;
+        foreach(double cents in new double[]{4,-4,2,-2,0}){
+            for(int i=0;i<12;i++){
+                double goal=fine.Add(cents);
+                for(int frame=0;frame<4;frame++)
+                    cursor=VocalMeter.Advance(cursor,goal,ref velocity,.01);
+            }
+            Check(Math.Abs(cursor-cents)<.55,"small centered nudge "+cents);
+        }
+        Console.WriteLine("PASS steady center and smooth two- and four-cent changes in both directions");
+        var trend=new VocalMeter.PitchTrend();
+        foreach(double x in new double[]{0,1,-1,0,0})trend.Add(x);
+        foreach(double x in new double[]{200,200,0,0,0,-200,-200,0,0,0,200,-200,200,-200,200,-200,0,0,0,0,0})
+            Check(trend.Add(x)==0,"ignore burst or alternating pitch spikes");
+        for(int i=0;i<6;i++)trend.Add(145);
+        Check(trend.Add(145)==145,"sustained high");
+        Check(trend.Add(double.NaN)==145&&trend.Add(double.NaN)==145,"bridge short gap");
+        for(int i=0;i<3;i++)Check(trend.Add(double.NaN)==145,"steady across consonants");
+        Check(double.IsNaN(trend.Add(double.NaN)),"clear on rest");
+        Check(double.IsNaN(trend.Add(180))&&double.IsNaN(trend.Add(-90)),"wait for stable onset");
+        for(int i=0;i<6;i++)trend.Add(-90);
+        Check(trend.Add(-90)==-90,"sustained low");
+        foreach(int fps in new[]{30,60,120,144}){
+            double speed=0,pos=-200;
+            for(int i=0;i<fps*3;i++){
+                var next=VocalMeter.Advance(pos,200,ref speed,1.0/fps);
+                Check(next>=pos&&next<=200&&next-pos<=275.0/fps+.25,"bounded meter movement");
+                pos=next;
+            }
+            Check(pos==200&&speed==0,"settled pointer");
+            Check(VocalMeter.Advance(pos,-200,ref speed,.5)>=191,"delayed frame");
+            speed=0;pos=0;
+            double peak=0;
+            for(int i=0;i<fps*2;i++){
+                double wavering=(i*8/fps)%2==0?42:-42;
+                pos=VocalMeter.Advance(pos,wavering,ref speed,1.0/fps);
+                if(i>=fps)peak=Math.Max(peak,Math.Abs(pos));
+            }
+            Check(peak<13,"reduce fast reversals");
+            for(int i=0;i<fps/2;i++)pos=VocalMeter.Advance(pos,42,ref speed,1.0/fps);
+            Check(pos>39,"track a sustained change");
+        }
+        Console.WriteLine("PASS vocal meter spike rejection, sustained changes and smooth movement at 30 to 144 Hz");
+    }
+    static void VocalMeterChecks(){
+        MeterMotionChecks();
+        Check(PitchWindow.Error(440,69)==0&&PitchWindow.Error(220,69)==0,"pitch center and octaves");
+        Check(PitchWindow.Error(440,68.5)==50&&PitchWindow.Error(440,69.5)==-50,"high and low");
+        Check(double.IsNaN(PitchWindow.Error(0,69))&&double.IsNaN(PitchWindow.Error(440,0)),"no pitch or reference");
+        byte[] raw=new byte[200];for(int i=150;i<200;i++)raw[i]=164;
+        raw[180]=0;
+        var song=new Singlight.Project{Duration=1,PitchGuide=Convert.ToBase64String(raw)};
+        var guide=SongKey.LiveGuide(song);
+        Check(guide.Length==50&&PitchWindow.Target(guide,0)==69&&PitchWindow.Target(guide,.6)==0,"count-in and rests");
+        Check(PitchWindow.Target(SongKey.Guide(guide,2),.5)==71&&PitchWindow.Target(guide,1.5)==0,"live transposition and end");
+        var gap=new byte[]{164,0,0,166};
+        Check(Math.Abs(PitchWindow.Bridge(gap,.02)-69-1.0/6)<.001,"bridge a brief pitch dropout");
+        gap[3]=170;
+        Check(PitchWindow.Bridge(gap,.02)==0&&PitchWindow.Bridge(new byte[]{164,0,0},.02)==0&&
+            PitchWindow.Bridge(new byte[]{164,0,0,0,0,0,0,0,164},.08)==0,"do not bridge note changes or rests");
+        foreach(int rate in new[]{44100,48000}){
+            var window=new PitchWindow();double cents;
+            int n=rate/10;
+            var block=new byte[2*n];
+            window.Write(block,block.Length,rate,0);
+            Check(window.Read(0,guide,null,0,out cents)&&double.IsNaN(cents),"quiet input");
+            Check(!window.Read(0,guide,null,0,out cents),"no repeated frame");
+            // Numeric detector fixture. No audio is played or saved.
+            for(int j=0;j<n;j++){
+                short v=(short)(12000*Math.Sin(j*2*Math.PI*440/rate));
+                block[2*j]=(byte)v;block[2*j+1]=(byte)(v>>8);
+            }
+            window.Write(block,block.Length,rate,n);
+            Check(window.Read(0,guide,null,0,out cents)&&Math.Abs(cents)<5,"pitch estimate "+rate+" Hz, "+cents);
+            window.Write(block,block.Length,rate,2*n);
+            Check(window.Read(0,SongKey.Guide(guide,-1),null,0,out cents)&&Math.Abs(cents-100)<5,"shifted estimate");
+            window.Write(block,block.Length,rate,3*n);
+            Check(window.Read(-.5,guide,null,0,out cents)&&double.IsNaN(cents),"before song begins");
+            if(rate==48000){
+                var take=new float[n];
+                for(int i=0;i<n;i++)take[i]=BitConverter.ToInt16(block,2*i)/32768f;
+                var mix=new Result{From=240,To=n-240,Shift=9600,MixFrom=9840};
+                Check(Math.Abs(window.Review(take,mix,.25,guide,null,0))<5,"mastered playback aligned dry vocal");
+                Check(Math.Abs(window.Review(take,mix,.25,SongKey.Guide(guide,1),null,0)+100)<5,"mastered playback flat");
+                Check(double.IsNaN(window.Review(take,mix,.225-0.002,guide,null,0))&&
+                      double.IsNaN(window.Review(take,mix,.28,guide,null,0)),"respect both trim edges");
+                mix.Shift=-480;
+                Check(Math.Abs(window.Review(take,mix,.04,SongKey.Guide(guide,-1),null,0)-100)<5,"latency corrected playback sharp");
+                Check(double.IsNaN(window.Review(take,mix,.04,null,null,0)),"no target for playback");
+                Console.WriteLine("PASS mastered mix meter timing, trim, pitch direction and rests");
+                var stem=new PartAudio{Lead=new float[n*2]};
+                for(int i=0;i<n;i++)stem.Lead[2*i]=stem.Lead[2*i+1]=BitConverter.ToInt16(block,2*i)/32768f;
+                window.Write(block,block.Length,rate,4*n);
+                Check(window.Read(-.43,null,stem,1,out cents)&&Math.Abs(cents+100)<5,"transposed vocal stem without guide");
+                window.Write(block,block.Length,rate,5*n);
+                Check(window.Read(-.53,new byte[50],stem,-1,out cents)&&Math.Abs(cents-100)<5,"stem fills a gap in a present guide");
+                window.Write(block,block.Length,rate,6*n);
+                Check(window.Read(-.63,guide,stem,-1,out cents)&&Math.Abs(cents)<5,"valid guide takes priority");
+            }
+            for(int j=0;j<n;j++){
+                short v=(short)(BitConverter.ToInt16(block,2*j)/150);
+                block[2*j]=(byte)v;block[2*j+1]=(byte)(v>>8);
+            }
+            window.Write(block,block.Length,rate,7*n);
+            Check(window.Read(0,guide,null,0,out cents)&&Math.Abs(cents)<5,"soft voiced input "+rate);
+        }
+        Console.WriteLine("PASS meter onset, soft voices, missing guide notes and real rests");
+        Console.WriteLine("PASS vocal meter, high, low, octaves, rests, transposition, 44.1 and 48 kHz");
+    }
     internal static void Run(){
+        VocalMeterChecks();
         EstimateChecks();
         SongRevealChecks();
         VocalRepeatChecks();
+        StanzaChecks();
         ConnectedWordChecks();
         QuietEndingChecks();
         ExportBrandChecks();

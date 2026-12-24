@@ -267,8 +267,6 @@ namespace VoiceRoom {
     }
     void LanguageLabel(string[] result,bool listening=false){
         languagePreview=result;
-        if(!listening&&!Preferences.Data.HasImportedHebrewSong&&Studio.HasHebrewVocals(Song,result))
-            Studio.NoteHebrewSong(owner);
         var box=Choice("Language");
         var items=(string[])box.ItemsSource;
         var names=(result??new string[0]).Select(LanguageName).Where(n=>!String.IsNullOrEmpty(n)).Distinct();
@@ -308,7 +306,9 @@ namespace VoiceRoom {
     public KaraokePane(Window window,Func<Project,bool,Task> transfer){
         owner=window;send=transfer;
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Maker.xaml"))View=(Grid)XamlReader.Load(stream);
-        ((ContentControl)owner.FindName("VideoMaker")).Content=View;
+        var makerHost=(ContentControl)owner.FindName("VideoMaker");
+        makerHost.Content=View;
+        makerHost.SizeChanged+=delegate{ArrangeMaker(makerHost);};
         openProject=(Button)owner.FindName("LoadProject");
         openProject.Click+=delegate{Open(Choose("Singlight projects|*.singlight"));};
         destination=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"Singlight");
@@ -343,7 +343,7 @@ namespace VoiceRoom {
 
         Bind("Watch",()=>{
             if(Song!=null&&Song.Pending){
-                if(Song.TranscriptPreview&&onlineLyrics&&recovery==null)Recover(Song);
+                if((Song.TranscriptPreview||Song.ReviewRequired)&&onlineLyrics&&recovery==null)Recover(Song);
                 else Edit(true);
             }else PreviewSong();
         });
@@ -390,9 +390,9 @@ namespace VoiceRoom {
         };
         owner.ContentRendered+=delegate{rendered=true;Activate();};
         owner.Activated+=delegate{Activate();};
-        Get<Grid>("CreationArea").SizeChanged+=delegate{SizeMessageStrip();};
+        Get<Grid>("SetupCard").SizeChanged+=delegate{ArrangeSongOptions();};
         Label("Encouragement").RenderTransform=swipe;
-        Bind("GlowPreview",()=>{if(!Busy)RenderLight(!lightTime.IsRunning);});
+        View.IsVisibleChanged+=delegate{if(!View.IsVisible)EndGlowPreview();};
         motion.Tick+=delegate{MoveGlow();};timer.Tick+=delegate{
             UpdateEstimate();
             if(playing&&Player.Status("mode")!="playing")Stop();
@@ -408,7 +408,7 @@ namespace VoiceRoom {
     }
     void Say(string text){Label("Status").ToolTip=Label("Status").Text=text;}
     public void RecordLater(){
-        Say("Video ready. Your recording session is still open. Choose Record with Video when you're ready.");
+        Say("Project ready. Your current session is still open. Open the new song from Projects when ready.");
     }
     void LinkNote(string text){Label("LinkNote").ToolTip=Label("LinkNote").Text=text;}
     void UpdateLink(){
@@ -422,11 +422,12 @@ namespace VoiceRoom {
         if(disposed||!rendered||!View.IsVisible||!owner.IsActive)return;
         owner.Dispatcher.BeginInvoke(DispatcherPriority.Background,(Action)(()=>{
             if(disposed||!View.IsVisible||!owner.IsActive)return;
+            if(glowPreview)return;
             if(reviewPending){PreviewSong();return;}
             Detect();
         }));
     }
-    bool MayDetect{get{return auto.IsChecked==true&&rendered&&!disposed&&!dialog&&!revealing&&owner.IsActive&&owner.WindowState!=WindowState.Minimized&&View.IsVisible&&View.IsEnabled&&!Busy&&active==null&&!playing;}}
+    bool MayDetect{get{return auto.IsChecked==true&&rendered&&!disposed&&!dialog&&!revealing&&!glowPreview&&owner.IsActive&&owner.WindowState!=WindowState.Minimized&&View.IsVisible&&View.IsEnabled&&!Busy&&active==null&&!playing;}}
     void ReadOnce(uint n,Func<string> read,Func<uint> current){
         if(sequence==n)return;
         try{
@@ -765,20 +766,6 @@ namespace VoiceRoom {
     bool swipingOut;
     string shownPhase;
     int interlude;
-    void SizeMessageStrip(){
-        if(!Busy)return;
-        var area=Get<Grid>("CreationArea");
-        var card=Get<Grid>("SetupCard");
-        var options=Get<Viewbox>("Options");
-        // The centered cards share spare height with the message below.
-        double height=Math.Min(options.MaxHeight,area.ActualWidth*card.Height/card.Width);
-        double room=area.ActualHeight-20-height;
-        var strip=Get<Grid>("MessageStrip");
-        strip.Height=Math.Max(42,room/3);
-        // Match the gap above the text, including the Viewbox bottom margin.
-        strip.Margin=new Thickness(0,0,0,Math.Max(0,(room-strip.Height+16)/3));
-        Label("Encouragement").FontSize=Math.Min(26,18+Math.Max(0,room)/42);
-    }
     void SwipeMessage(double now){
         if(estimate==null||!Busy||task.IsCancellationRequested)return;
         var text=Label("Encouragement");
@@ -799,7 +786,7 @@ namespace VoiceRoom {
     // WPF animates the transform independently of the slower background timer.
     double SwipeDistance(TextBlock text){
         text.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
-        // The centered controls stop at 1270 units. VideoMaker spans the full
+        // The centered workspace has a maximum width. VideoMaker spans the full
         // window in the same layout units, including the user's UI zoom.
         var host=(ContentControl)owner.FindName("VideoMaker");
         return (host.ActualWidth+text.DesiredSize.Width)*.5+2;
@@ -908,9 +895,8 @@ namespace VoiceRoom {
         }
         sky.WritePixels(new Int32Rect(0,0,GW,GH),shades,GW*4,0);
     }
-    void InitSky(Grid field,Color color){
-
-        tint=color;skyField=field;
+    void InitSky(Grid field){
+        skyField=field;
         if(sky==null){
             // Stratify each 4x4 tile, with a fixed random permutation.
             // Only the fractional part of each channel is dithered.
@@ -949,39 +935,95 @@ namespace VoiceRoom {
     readonly RotateTransform spin=new RotateTransform();
     
     void MoveGlow(){
+        if(glowPreview&&lightTime.Elapsed.TotalSeconds>=6){EndGlowPreview();return;}
         if(!lightTime.IsRunning||disposed||!View.IsVisible||owner.WindowState==WindowState.Minimized)return;
         SwipeMessage(lightTime.Elapsed.TotalSeconds);
         double t=lightTime.Elapsed.TotalSeconds*.78;
+        var halo=Get<System.Windows.Shapes.Rectangle>("DiscLight");
+        var accent=StudioColors.Get("Accent").Color;
+        if(halo.Fill==null||tint!=accent){
+            tint=accent;
+            halo.Fill=DiscBloom(tint);
+        }
+        skyGlow=StudioColors.Get("Second").Color;
         SizeSky(false);PaintSky(t*1.65);
         spin.Angle=(t*102)%360;
-        Get<FrameworkElement>("DiscLight").Opacity=.84+.16*Math.Cos(spin.Angle*Math.PI/90);
+        halo.Opacity=.84+.16*Math.Cos(spin.Angle*Math.PI/90);
+    }
+    bool glowPreview;
+    internal bool CanPreviewEffects{get{return !disposed&&!Busy&&!revealing&&!playing&&active==null&&!dialog;}}
+    internal void PreviewGlow(){
+        if(!CanPreviewEffects)return;
+        glowPreview=true;
+        RenderLight(true);
+    }
+    void EndGlowPreview(){
+        if(!glowPreview)return;
+        glowPreview=false;
+        if(!Busy&&!disposed)RenderLight(false);
+    }
+    internal async Task PreviewTransition(){
+        if(!CanPreviewEffects)return;
+        EndGlowPreview();
+        revealing=true;
+        try{
+            FinishTone.Play(true);
+            await SongReveal.Play(owner,(Grid)owner.FindName("StudioSurface"),()=>Task.FromResult(true));
+        }finally{revealing=false;}
     }
     void RenderLight(bool active){
+        if(Busy)glowPreview=false;
         var field=(Grid)owner.FindName("MakerLight");
-        var halo=Get<System.Windows.Shapes.Rectangle>("DiscLight");
         var ring=Get<System.Windows.Shapes.Ellipse>("Orbit");
         motion.Stop();lightTime.Reset();
         bool creating=active&&Busy;
-        Show("GlowPreview",!creating);Show("TimeLeft",creating);
+        Show("TimeLeft",creating);
         Show("MessageStrip",creating);Show("ProjectActions",!creating);
         shownPhase=null;interlude=0;swipingOut=false;
         swipe.BeginAnimation(TranslateTransform.XProperty,null);
         Label("Encouragement").Text="";
-        if(creating)SizeMessageStrip();
-        else{estimate=null;Label("TimeLeft").Text="";}
-        Btn("GlowPreview").Content=active&&!Busy?"Stop glow":"Preview glow";
+        if(!creating){estimate=null;Label("TimeLeft").Text="";}
         field.Opacity=active?1:0;
         Show("DiscLight",active);Show("Orbit",active);
         if(!active)return;
-        var palette=Singlight.Video.Palette(SelectedVideoColors);
-        skyGlow=MediaColor(palette.Glow);
-        var accent=palette.Accent;
-        var color=Color.FromRgb(accent.R,accent.G,accent.B);
-        InitSky(field,color);
-        halo.Fill=DiscBloom(color);
-        ring.Stroke=new SolidColorBrush(color);ring.RenderTransform=spin;
+        InitSky(field);
+        ring.Stroke=StudioColors.Get("Accent");ring.RenderTransform=spin;
         motion.Interval=TimeSpan.FromMilliseconds(Busy?42:33);
         lightTime.Start();MoveGlow();motion.Start();
+    }
+    void ArrangeSongOptions(){
+        var options=Get<System.Windows.Controls.Primitives.UniformGrid>("SongOptions");
+        bool compact=Song!=null||Get<Grid>("SetupCard").ActualHeight<295;
+        options.Columns=compact?2:1;
+        options.Height=compact?82:Math.Min(198,168+Math.Max(0,Get<Grid>("SetupCard").ActualHeight-373)*.6);
+    }
+    void ArrangeMaker(ContentControl host){
+        LayoutMaker(View,host.ActualWidth,host.ActualHeight,Busy);
+    }
+    // Size both stages from the same viewport. Only the card scales, so
+    // the message strip keeps its own clock, travel distance and clearance.
+    internal static void LayoutMaker(Grid view,double width,double height,bool busy){
+        var rows=view.RowDefinitions;
+        double available=Math.Max(460,height-view.Margin.Top-view.Margin.Bottom);
+        double room=Math.Min(1,Math.Max(0,Math.Min((width-1180)/750,(available-686)/360)));
+        double scale=1+.15*room;
+        double inset=28+10*room;
+        view.MaxWidth=(1040+100*room)*scale;
+        view.MaxHeight=busy?available:(642+62*room)*scale;
+        var card=(Grid)view.FindName("MakerPanel");
+        var previous=card.LayoutTransform as ScaleTransform;
+        if(previous==null||previous.ScaleX!=scale)card.LayoutTransform=new ScaleTransform(scale,scale);
+        ((Border)view.FindName("FindSongBar")).Padding=new Thickness(inset,18+7*room,inset,13+5*room);
+        ((Grid)view.FindName("Options")).Margin=new Thickness(inset,20+9*room,inset,20+9*room);
+        ((Grid)view.FindName("SetupCard")).ColumnDefinitions[1].Width=new GridLength(40+14*room);
+        ((Grid)view.FindName("SetupFields")).RowDefinitions[0].Height=new GridLength(38+6*room);
+        ((Viewbox)view.FindName("MakerDisc")).MaxHeight=185+28*room;
+        ((Border)view.FindName("FooterInset")).Padding=new Thickness(inset,16+6*room,inset,18+6*room);
+        double panel=Math.Min((538+50*room)*scale,Math.Max(354,available-156));
+        double above=Math.Max(0,Math.Min((available-panel)*.5,available-panel-156));
+        rows[0].Height=new GridLength(busy?above:0);
+        rows[1].Height=busy?new GridLength(panel):new GridLength(1,GridUnitType.Star);
+        rows[2].Height=new GridLength(busy?available-panel-above:0);
     }
     void State(){
         bool has=Song!=null,web=active!=null,idle=!web&&!Busy;
@@ -989,37 +1031,43 @@ namespace VoiceRoom {
         Show("Options",!web&&!showingColors);Show("WebPane",web);Show("MakerFooter",!web);
 
         openProject.IsEnabled=address.IsEnabled=Btn("Paste").IsEnabled=idle;
-        Get<Viewbox>("Options").IsEnabled=!Busy;
+        Get<Grid>("Options").IsEnabled=!Busy;
         Btn("Change").IsEnabled=idle&&!has;
+        Show("FindSongBar",!Busy);
+        Show("Change",!has&&!Busy);
+        Get<ProgressBar>("Progress").Tag=SystemParameters.ClientAreaAnimation?"Animate":null;
+        Show("Progress",Busy);
+        Label("Destination").MaxWidth=has||Busy?470:360;
         Btn("Preview").IsEnabled=path!=null&&idle;
         Btn("Choose").Content=has?"Change song":"Choose audio";
         bool guided=has&&Song.Pending&&Song.TimingPreview!=null;
         bool transcript=guided&&Song.TranscriptPreview;
         bool opening=has&&!Song.Pending&&!OutputChange;
         Btn("Go").Content=Busy?"Cancel conversion":recovery!=null?"Cancel lookup":
-            opening?"Open live lyrics":has&&Song.Pending&&!guided?(onlineLyrics?"Retry lyrics":"Edit lyrics"):"Create live lyrics";
+            opening?"Open live lyrics":has&&Song.ReviewRequired?(onlineLyrics?"Retry lyrics":"Edit lyrics"):has&&Song.Pending&&!guided?(onlineLyrics?"Retry lyrics":"Edit lyrics"):"Create live lyrics";
         Btn("Go").IsEnabled=!web&&path!=null;
         Choice("Quality").IsEnabled=!has;Choice("Language").IsEnabled=!has;
-        Get<Grid>("SetupCard").Height=has?451:370;
-        var options=Get<System.Windows.Controls.Primitives.UniformGrid>("SongOptions");
-        options.Columns=has?2:1;
-        options.Height=has?79:246;
+        ArrangeMaker((ContentControl)owner.FindName("VideoMaker"));
+        Show("SetupHelp",!has);
+        Show("Preview",path!=null);
+        ArrangeSongOptions();
         Show("LyricTitle",has);
         Show("Summary",has);ShowCleanup();
         foreach(var item in new[]{"Edit","Watch","Listen","OpenFolder"}){Show(item,has&&!web);Btn(item).IsEnabled=idle;}
         bool held=has&&Song.Pending,canReview=held&&Song.Draft.Exists(Singlight.Editor.Reviewable);
+        if(held&&Song.ReviewRequired)Show("Watch",false);
         Btn("Watch").Content=transcript&&onlineLyrics&&recovery==null?"Check online":canReview?"Review draft":"Preview song";
-        Btn("Watch").IsEnabled=idle&&has&&(!held||canReview);
+        Btn("Watch").IsEnabled=idle&&has&&(!held||canReview||onlineLyrics&&Song.ReviewRequired);
         Show("Send",false);Btn("Send").IsEnabled=false;
         Label("Destination").ToolTip=Label("Destination").Text=web?Singlight.Downloads.Imports():has?Song.Folder:destination;
         Label("LyricTitle").Foreground=Studio.BrushFor(held&&!Busy?"Danger":"Text");
-        Label("LyricTitle").Text=held?(Busy||recovery!=null?"Checking lyrics...":transcript?(Song.PartialTranscript?"Partial draft available.":"Detected words ready."):guided?"Estimated timing ready.":"Lyrics unconfirmed."):has?Song.Lines.Count+" timed lines":"";
+        Label("LyricTitle").Text=held?(Busy||recovery!=null?"Checking lyrics...":Song.ReviewRequired?"Lyrics not matched":transcript?(Song.PartialTranscript?"Partial draft available.":"Detected words ready."):guided?"Estimated timing ready.":"Lyrics unconfirmed."):has?Song.Lines.Count+(Song.Lines.Count==1?" timed line":" timed lines"):"";
         if(has){
             Choice("Quality").SelectedIndex=Song.UsingUltra?2:Song.EnhancedRemoval||Song.VocalMode==1?1:0;
             if(!playing)Btn("Listen").Content=Song.ACappella?"A cappella":Song.KeepVocals?"Full mix":"Backing MP3";
             Label("SongTitle").Text=Song.Title;Label("Details").Text=Song.Artist+"   ·   "+Pipeline.Clock(Song.Duration);
             Label("Source").Text=Song.KeepVocals?"With vocals":path==Song.Original?"Original":"Instrumental";
-            Label("Summary").Text=recovery!=null?(transcript?"Checking online. Preview or edit the detected words now to stop the lookup.":"Comparing online lyrics with your saved vocal timing."):guided?Song.Report:held?
+            Label("Summary").Text=recovery!=null?(transcript?"Checking online. Preview or edit the detected words now to stop the lookup.":"Comparing online lyrics with your saved vocal timing."):held&&Song.VerificationIssue!=null?Song.VerificationIssue:guided?Song.Report:held?
                 (Busy?"Checking the lyrics against your saved timing.":(Song.Report??"Lyrics could not be verified.")+"\n"+
                     (canReview?"Review the draft to correct the detected words.":"Choose Edit lyrics to add the words manually.")):
                 Song.Report??"Edit lyrics to check timing and choose the singer for each line.";
@@ -1083,7 +1131,8 @@ namespace VoiceRoom {
             keyScan=detected>=0?Task.FromResult(detected):Task.Run(()=>MusicalKey.FromFile(keySource));
             if(song!=null&&song.Pending){
                 bool available=Singlight.Lyrics.OfferTranscript(song);
-                if(available)Progress(0,"Draft ready. Preview the words or open Edit lyrics.");
+                if(song.VerificationIssue!=null)Progress(0,song.VerificationIssue);
+                else if(available)Progress(0,"Draft ready. Preview the words or open Edit lyrics.");
                 else if(!onlineLyrics)Progress(0,"Online lookup is off. Choose Edit lyrics to add the words.");
                 if(onlineLyrics&&!String.IsNullOrWhiteSpace(song.Title)&&(available||song.Duration>=15)&&
                    !song.Draft.Exists(l=>l!=null&&(l.Check=="Edited"||l.Check=="Restored")))Recover(song);
@@ -1117,6 +1166,7 @@ namespace VoiceRoom {
                 Pipeline.Check(work);
                 original.Lines=work.Lines;original.LyricSource=work.LyricSource;original.Draft=null;
                 original.TimingPreview=null;original.TranscriptPreview=original.PartialTranscript=false;
+                original.VerificationIssue=null;original.VocalReview=false;
                 original.Report=work.Report;stale=true;
                 Progress(0,"Lyrics recovered. Preview the song or open Live lyrics.");
             }else{
@@ -1124,8 +1174,9 @@ namespace VoiceRoom {
                     original.TimingPreview=work.TimingPreview;original.TranscriptPreview=work.TranscriptPreview;
                     original.PartialTranscript=work.PartialTranscript;original.WordAgreement=work.WordAgreement;
                 }
+                original.VerificationIssue=work.VerificationIssue;original.VocalReview=work.VocalReview;
                 original.Report=work.Report;
-                Progress(0,original.TranscriptPreview?"Ready to sing with detected words.":
+                Progress(0,original.ReviewRequired?original.VerificationIssue??"Lyrics not matched.":original.TranscriptPreview?"Ready to sing with detected words.":
                     original.TimingPreview!=null?"Ready to sing with estimated timing.":"Draft retained. Choose Edit lyrics to review it.");
             }
         }catch(OperationCanceledException){}
@@ -1180,6 +1231,9 @@ namespace VoiceRoom {
             Stop();if(LiveOpen!=null)LiveOpen(Song.PathFor("Song.singlight"));return;
         }
         bool repackage=OutputChange;
+        if(!acceptPreview&&Song!=null&&Song.ReviewRequired&&recovery==null){
+            if(onlineLyrics)Recover(Song);else Edit(true);return;
+        }
         bool readyDraft=!acceptPreview&&Song!=null&&Song.Pending&&Song.TimingPreview!=null;
         if(recovery!=null){CancelRecovery();Progress(0,"Lookup stopped. Your draft is unchanged.");State();return;}
         if(!acceptPreview&&!readyDraft&&Song!=null&&Song.Pending&&!onlineLyrics){Edit(true);return;}
@@ -1187,7 +1241,10 @@ namespace VoiceRoom {
             if(!Singlight.Setup.Ready())return;
             if(Song!=null){
                 if(acceptPreview){Singlight.Lyrics.AcceptTimingPreview(Song);stale=true;}
-                else if(readyDraft){if(Singlight.Lyrics.PrepareAutomatic(Song,false))Singlight.AutoSync.Align(Song);stale=true;}
+                else if(readyDraft){
+                    if(!Singlight.Lyrics.PrepareAutomatic(Song,false)){State();Edit(true);return;}
+                    Singlight.AutoSync.Align(Song);stale=true;
+                }
             }
         }catch(Exception ex){Warn(ex.Message);return;}
         Stop();
@@ -1239,7 +1296,9 @@ namespace VoiceRoom {
                 job.Song.Save();
             });
             token.ThrowIfCancellationRequested();
-            if(job.Song.Lines.Count==0&&(job.Song.Draft==null||job.Song.Draft.Count==0)){
+            if(job.Song.Pending){
+                stale=true;Progress(100,"Audio saved. "+(job.Song.VerificationIssue??"Choose Edit lyrics to add words."));
+            }else if(job.Song.Lines.Count==0&&(job.Song.Draft==null||job.Song.Draft.Count==0)){
                 stale=true;Progress(100,"Audio saved. Choose Edit lyrics to add words before opening Live lyrics.");
             }else{
                 success=true;stale=true;
@@ -1263,17 +1322,17 @@ namespace VoiceRoom {
             task.Dispose();task=null;
             revealing=success&&analyze&&!exiting&&!disposed&&View.IsVisible&&RevealCreated!=null&&
                 !job.Song.Pending&&job.Song.Lines.Count>0;
-            // Keep the conversion artwork visible until the white fade covers it.
+            // Keep the conversion artwork visible until the transition covers it.
             if(!revealing){RenderLight(false);State();}
         }
         if(exiting){exiting=false;owner.Close();return;}
         if(disposed||!success)return;
-        if(!Preferences.Data.MuteCompletion&&CompletedSound!=null)CompletedSound();
         var file=job.Song.PathFor("Song.singlight");
         Preferences.Data.RecentVideos=SongKey.Remember(Preferences.Data.RecentVideos,file);Preferences.Save();
+        if(!Preferences.Data.MuteCompletion&&CompletedSound!=null)CompletedSound();
         if(revealing){
             try{await RevealCreated(file);}
-            catch(Exception ex){if(!disposed)Warn("Your project is saved. Choose Open live lyrics to try again.\n\n"+ex.Message);}
+            catch(Exception ex){if(!disposed)Warn("Your project is saved. Open it from Projects to try again.\n\n"+ex.Message);}
             finally{revealing=false;if(!disposed){RenderLight(false);State();}}
         }else if(LiveOpen!=null)LiveOpen(file);
     }
@@ -1294,17 +1353,17 @@ namespace VoiceRoom {
         File.WriteAllText(lrc,"[00:00.65]A little light in the room\n[00:03.20]A little rhythm in my shoes\n[00:06.00]Sing along tonight\n[00:09.50]Take it from the top");
         Start();
         if(!Busy)throw new Exception("Conversion did not start");
-        if(!Label("TimeLeft").IsVisible||!Label("Encouragement").IsVisible||Btn("GlowPreview").IsVisible)
+        if(!Label("TimeLeft").IsVisible||!Label("Encouragement").IsVisible)
             throw new Exception("Missing conversion estimate or encouragement");
         owner.UpdateLayout();
         var text=Label("Encouragement");var time=Label("TimeLeft");
-        var cards=Get<Grid>("SetupCard");var footer=Get<Grid>("MakerFooter");
+        var footer=Get<Grid>("MakerFooter");
         var host=(ContentControl)owner.FindName("VideoMaker");
         if(Get<Grid>("MessageStrip").ClipToBounds||SwipeDistance(text)<(host.ActualWidth+text.ActualWidth)*.5)
             throw new Exception("Encouragement must travel beyond both window edges");
-        var bottom=cards.TranslatePoint(new Point(0,cards.ActualHeight),View);
+        var bottom=footer.TranslatePoint(new Point(0,footer.ActualHeight),View);
         var origin=text.TranslatePoint(new Point(),View);
-        if(origin.Y<bottom.Y||origin.Y+text.ActualHeight>footer.TranslatePoint(new Point(),View).Y||
+        if(origin.Y<bottom.Y||origin.Y+text.ActualHeight>View.ActualHeight+1||
            time.TranslatePoint(new Point(time.ActualWidth,0),View).X>Btn("Go").TranslatePoint(new Point(),View).X||
            Get<Viewbox>("ProjectActions").IsVisible)throw new Exception("Creation message or time overlaps the controls");
         var timing=new CreationEstimate(true,true);
@@ -1327,7 +1386,7 @@ namespace VoiceRoom {
         if(!Get<FrameworkElement>("DiscLight").IsVisible)throw new Exception("Missing glow");
         CheckUI.Shot(owner,"glow.png");
         for(int i=0;i<2400&&Busy;i++)await Task.Delay(100);
-        if(Label("TimeLeft").IsVisible||Label("Encouragement").IsVisible||!Btn("GlowPreview").IsVisible)
+        if(Label("TimeLeft").IsVisible||Label("Encouragement").IsVisible)
             throw new Exception("Conversion labels left visible");
         if(motion.IsEnabled||Get<FrameworkElement>("Orbit").Visibility!=Visibility.Collapsed||((Grid)owner.FindName("MakerLight")).Opacity!=0||Get<FrameworkElement>("DiscLight").Visibility!=Visibility.Collapsed)throw new Exception("Glow after completion");
         if(Busy||CanSend||Song==null||Song.Lines.Count==0||File.Exists(Song.PathFor("Karaoke.mp4")))
@@ -1370,7 +1429,9 @@ namespace VoiceRoom {
         Finish(null);
         address.Text="";ReadOnce(121,()=>"https://music.youtube.com/watch?v=ghijklmnopq",()=>121);
         if(active!=null)throw new Exception("Duplicate YouTube link");
+        double cardLimit=View.MaxHeight;
         ReadOnce(13,()=>"spotify:track:4uLU6hMCjMI75M1A2tKUQE",()=>13);
+        if(View.MaxHeight!=cardLimit)throw new Exception("MP3 import resized the workspace");
         if(active==null||Label("Domain").Text!="spotisaver.net"||!Get<Grid>("WebPane").IsVisible||address.Text!=active.Source||Btn("Paste").IsEnabled)throw new Exception("Spotify import failed");
         if(Get<ContentControl>("BrowserSlot").IsVisible||!Get<ProgressBar>("ImportBar").IsIndeterminate||!Get<StackPanel>("DirectPane").IsVisible)throw new Exception("Import UI");
         ImportDetails(true);if(!Get<ContentControl>("BrowserSlot").IsVisible)throw new Exception("Import fallback");
@@ -1387,7 +1448,7 @@ namespace VoiceRoom {
         string downloaded=Path.GetFullPath("check.mp3");
         if(!Singlight.BrowserRules.ValidMP3(downloaded))throw new Exception("Test audio missing");
         Finish(downloaded);
-        if(path!=downloaded||!Btn("Go").IsEnabled||!Get<Viewbox>("Options").IsVisible)throw new Exception("Auto-load after download");
+        if(path!=downloaded||!Btn("Go").IsEnabled||!Get<Grid>("Options").IsVisible)throw new Exception("Auto-load after download");
         address.Text="";simulated=false;
         Console.WriteLine("YouTube direct routing, Spotify clipboard, manual paste, MP3 loading and duplicate suppression passed.");
     }

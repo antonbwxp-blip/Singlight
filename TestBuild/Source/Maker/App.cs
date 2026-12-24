@@ -182,10 +182,24 @@ namespace Singlight {
   void Add(Line l){
    var row=grid.Rows[grid.Rows.Add(Studio.Clock(l.A),Studio.Clock(l.B),l.Text,voices[Math.Max(0,Math.Min(2,l.Singer-1))],l.Check??"")];
    row.Tag=l.Detected;timing[row]=l;
-   if(!String.IsNullOrEmpty(l.Detected))row.Cells[2].ToolTipText="Detected: "+l.Detected+" (right-click to restore)";
+   if(!String.IsNullOrEmpty(l.Detected))row.Cells[2].ToolTipText="Detected: "+l.Detected+" (right-click for options)";
+  }
+  readonly Stack<Tuple<DataGridViewRow,int>> deletedLines=new Stack<Tuple<DataGridViewRow,int>>();
+  void DeleteLine(DataGridViewRow row){
+   if(row==null||row.DataGridView!=grid||grid.Rows.Count<=1||!grid.EndEdit())return;
+   int index=row.Index;
+   grid.Rows.Remove(row);
+   deletedLines.Push(Tuple.Create(row,index));
+  }
+  void UndoLine(){
+   if(deletedLines.Count==0||!grid.EndEdit())return;
+   var item=deletedLines.Peek();
+   int index=Math.Min(grid.Rows.Count,item.Item2);
+   grid.Rows.Insert(index,item.Item1);
+   deletedLines.Pop();grid.CurrentCell=item.Item1.Cells[2];grid.Focus();
   }
   bool filling;
-  void Refill(List<Line> list){filling=true;try{timing.Clear();grid.Rows.Clear();foreach(var l in list)Add(l);}finally{filling=false;}}
+  void Refill(List<Line> list){deletedLines.Clear();filling=true;try{timing.Clear();grid.Rows.Clear();foreach(var l in list)Add(l);}finally{filling=false;}}
   int Selected(){if(grid.CurrentCell==null)throw new Exception("Select a line first.");return grid.CurrentCell.RowIndex;}
   void Play(){
    grid.EndEdit();var row=grid.Rows[Selected()].Cells;
@@ -247,7 +261,7 @@ namespace Singlight {
   }
   void Save(){
    var list=ReadGrid();p.Report=reviewing?"Lyrics accepted in the editor. Preview the timing before rendering.":report.Text;
-   p.TimingPreview=null;p.TranscriptPreview=p.PartialTranscript=false;p.Draft=null;p.LyricSource="Editor";p.Lines=list;p.Title=title.Text.Trim();p.Artist=artist.Text.Trim();p.Save();changed=false;DialogResult=DialogResult.OK;Close();
+   p.TimingPreview=null;p.TranscriptPreview=p.PartialTranscript=false;p.Draft=null;p.VocalReview=false;p.VerificationIssue=null;p.LyricSource="Editor";p.Lines=list;p.Title=title.Text.Trim();p.Artist=artist.Text.Trim();p.Save();changed=false;DialogResult=DialogResult.OK;Close();
   }
   bool reviewing;
   internal static bool Reviewable(Line l){
@@ -277,15 +291,42 @@ namespace Singlight {
     if(e.ColumnIndex==4&&(Convert.ToString(e.Value)=="Review"||Convert.ToString(e.Value)=="Gap"))e.CellStyle.ForeColor=VoiceColor(3);
    };
    grid.CurrentCellDirtyStateChanged+=(o,e)=>{if(grid.IsCurrentCellDirty&&grid.CurrentCell.ColumnIndex==3)grid.CommitEdit(DataGridViewDataErrorContexts.Commit);};
+   var menu=new ContextMenuStrip{BackColor=card,ForeColor=paper,ShowImageMargin=false,Font=Face(14)};
+   var remove=menu.Items.Add("Delete line");
+   var restore=menu.Items.Add("Restore original");
+   var undelete=menu.Items.Add("Undo delete");
+   DataGridViewRow clicked=null;
+   remove.Click+=delegate{DeleteLine(clicked);};
+   restore.Click+=delegate{
+    if(clicked==null||clicked.DataGridView!=grid||!(clicked.Tag is string))return;
+    clicked.Cells[2].Value=clicked.Tag;clicked.Cells[4].Value="Restored";
+   };
+   undelete.Click+=delegate{UndoLine();};
+   Disposed+=delegate{menu.Dispose();};
+   grid.KeyDown+=(o,e)=>{
+    if(e.KeyData==(Keys.Control|Keys.Z)&&!grid.IsCurrentCellInEditMode&&deletedLines.Count>0){
+     UndoLine();e.SuppressKeyPress=true;
+    }
+   };
    grid.CellMouseClick+=(o,e)=>{
-    if(e.Button!=MouseButtons.Right||e.RowIndex<0||e.ColumnIndex!=2)return;
-    var row=grid.Rows[e.RowIndex];if(row.Tag is string){row.Cells[2].Value=row.Tag;row.Cells[4].Value="Restored";}
+    if(e.Button!=MouseButtons.Right||e.RowIndex<0||e.ColumnIndex<0||!grid.EndEdit())return;
+    clicked=grid.Rows[e.RowIndex];
+    grid.CurrentCell=clicked.Cells[2];
+    remove.Enabled=grid.Rows.Count>1;
+    restore.Visible=clicked.Tag is string;
+    undelete.Visible=deletedLines.Count>0;
+    menu.Show(grid,grid.PointToClient(Cursor.Position));
    };
    foreach(DataGridViewColumn col in grid.Columns)col.SortMode=DataGridViewColumnSortMode.NotSortable;
    Controls.Add(grid);
-   reviewing=reviewDraft&&p.Pending&&p.Draft.Exists(Reviewable);
+   // Retain the speech anchors for alignment, but never prefill a new
+   // failed lookup with guessed text. Keep manually edited drafts intact.
+   bool anchorsOnly=p.VerificationIssue!=null&&p.Pending&&
+       !p.Draft.Any(l=>l!=null&&(l.Check=="Edited"||l.Check=="Restored"));
+   var reviewLines=anchorsOnly?new List<Line>():p.TimingPreview??p.Draft;
+   reviewing=reviewDraft&&p.Pending&&reviewLines.Exists(Reviewable);
    if(reviewing){
-    Refill(p.Draft.Where(Reviewable).Select(l=>new Line(l.A,l.B,l.Text){Singer=l.Singer,Marks=l.Marks,Check="Review"}).ToList());
+    Refill(reviewLines.Where(Reviewable).Select(l=>new Line(l.A,l.B,l.Text){Singer=l.Singer,Marks=l.Marks,Check="Review"}).ToList());
    }else Refill(p.Lines);
    grid.CellValueChanged+=(o,e)=>{if(filling)return;changed=true;if(e.RowIndex<0)return;
     if(e.ColumnIndex==3)grid.InvalidateRow(e.RowIndex);
@@ -297,7 +338,7 @@ namespace Singlight {
    Btn("All A",312,446,74,30,()=>{
     grid.EndEdit();foreach(DataGridViewRow row in grid.Rows)row.Cells[3].Value="A";
    });
-   Lab("Right-click a correction to restore the original.",401,446,352,30,14,grey);
+   Lab("Right-click a line to delete or restore it.",401,446,352,30,14,grey);
    undo=Btn("Undo lookup",759,446,140,31,Restore);undo.Enabled=false;
    Btn("Play line",26,486,102,36,Play);Btn("Stop",136,486,69,36,Player.Stop);
    Btn("+ Line",218,486,85,36,()=>{
@@ -307,7 +348,7 @@ namespace Singlight {
     if(stop-t<.15&&i>0){t=(Studio.Parse(Convert.ToString(grid.Rows[i-1].Cells[0].Value))+stop)/2;grid.Rows[i-1].Cells[1].Value=Studio.Clock(t);}
     grid.Rows.Insert(i,Studio.Clock(t),Studio.Clock(Math.Min(t+3,stop)),"","A","");grid.CurrentCell=grid.Rows[i].Cells[2];grid.BeginEdit(true);
    });
-   Btn("Remove",311,486,93,36,()=>grid.Rows.RemoveAt(Selected()));
+   Btn("Remove",311,486,93,36,()=>DeleteLine(grid.CurrentRow));
    Btn("Import LRC",413,486,120,36,()=>{string f=Choose("Timed lyrics|*.lrc");if(f!=null)Refill(Studio.Import(f,p.Duration));});
    Lab("Shift all",567,486,70,36,14,grey);
    Action<double> shift=d=>{
@@ -324,7 +365,8 @@ namespace Singlight {
    if(p.Lines.Any(x=>x.Check=="Gap"))report.Text="Part of the vocal was unclear. Use copied lyrics to restore missing phrases or check the times manually.";
    if(hasSheet&&p.LyricSource==null&&p.Lines.All(x=>x.Check!="Synced")&&p.Lines.All(x=>x.Check!="Aligned"))report.Text="A timing guide is available. Choose Load from label to get the words, then review the estimated times.";
    Btn("Preview song",26,593,134,37,()=>{Player.Stop();using(var preview=new SongPreview(p,ReadGrid(),false))preview.ShowDialog(this);});
-   if(reviewing)report.Text="Unverified words from your recording. Correct the lyrics and check the timing before saving.";
+   if(anchorsOnly)report.Text=p.VerificationIssue;
+   else if(reviewing)report.Text="Unverified words from your recording. Correct the lyrics and check the timing before saving.";
    Btn("Cancel",575,541,100,42,Close);Btn(reviewing?"Accept and save lyrics":"Save lyrics",685,541,214,42,Save,true);
    FormClosing+=(o,e)=>{if(checking)e.Cancel=true;};
    FormClosing+=(o,e)=>{Player.Stop();if(changed&&DialogResult!=DialogResult.OK)e.Cancel=MessageBox.Show(this,"Discard unsaved lyric changes?","Singlight",MessageBoxButtons.YesNo)!=DialogResult.Yes;};

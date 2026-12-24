@@ -32,13 +32,17 @@ namespace VoiceRoom {
             PendingInk=source.PendingInk;
             Item=new PaletteItem(name,Colors["Canvas"],Colors["Accent"],Colors["Second"],Colors["Coral"]);
         }
-        internal Look(string name,string tones,string pending=null,string accentText=null,string leadIn=null){
+        internal Look(string name,string tones,string pending=null,string accentText=null,string leadIn=null,
+            string recordPaper=null,string recordLogo=null,string playedInk=null){
             if(pending!=null)PendingInk=(Color)ColorConverter.ConvertFromString("#"+pending);
             var keys=Roles.Split(' ');var values=tones.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
             if(keys.Length!=values.Length)throw new ArgumentException(name);
             for(int i=0;i<keys.Length;i++)Colors[keys[i]]=(Color)ColorConverter.ConvertFromString("#"+values[i]);
+            Colors["RecordPaper"]=recordPaper!=null?(Color)ColorConverter.ConvertFromString("#"+recordPaper):LabelPaper(Colors["Accent"],Colors["Second"],Colors["Panel"].R>145);
+            Colors["RecordLogo"]=recordLogo!=null?(Color)ColorConverter.ConvertFromString("#"+recordLogo):LabelLogo(Colors["RecordPaper"]);
             // Deep fills can use lighter ink for small labels and icons.
             Colors["AccentText"]=accentText==null?Colors["Accent"]:(Color)ColorConverter.ConvertFromString("#"+accentText);
+            Colors["PlayedInk"]=playedInk!=null?(Color)ColorConverter.ConvertFromString("#"+playedInk):PlayedColor(Colors["AccentText"],Colors["Panel"]);
             Colors["LeadIn"]=leadIn==null?(Colors["Panel"].R>145?Color.FromRgb(64,64,64):Color.FromRgb(208,208,208)):
                 (Color)ColorConverter.ConvertFromString("#"+leadIn);
             Item=new PaletteItem(name,Colors["Canvas"],Colors["Accent"],Colors["Second"],Colors["Coral"]);
@@ -47,11 +51,12 @@ namespace VoiceRoom {
     // Used only to restore custom copies saved before Black was retired.
     internal static readonly Look LegacyBlack=new Look("Black","000000 060101 020000 0C0202 100302 3C120F 240A08 210907 75241F  B60C1C B20C1B  6A211C DC383C 100303  B10C1C 000000 050101 A83C32  461512 D3363A D03539 220A08",pending:"C60A1C",accentText:"B60C1C",leadIn:"6A0A0B");
     internal static readonly Look[] All={
+        new Look("Mono White","E8E8E8 FCFCFC E0E0E0 E7E7E7 BCBCBC D4D4D4 E6E6E6 B4B4B4 B8B8B8 525252 7F7F7F 818181 E8E8E8 D2D2D2 1F1313 E8E8E8 D6D6D6 959595 D9D9D9 944848 777777 E3E3E3",
+            pending:"A2A2A2",accentText:"9B9B9B",leadIn:"616161",recordPaper:"C1BFBF",recordLogo:"A39FA6",playedInk:"545454"),
         new Look("Studio",  "101118 1B1D29 12141E 242633 30313F 404154 343747 404155 626681  F6F3F0 B9BDD2  80DEB6 122D26 253B37  D3C8FF 241E34 3D3955 BAAAF8  FF896F 291A20 FFAE9F 382633"),
         new Look("Dark Red","1A0000 180404 0A0A0A 1C0505 210604 3C120F 240A08 45130F 75241F  FA7B70 B20C1B  811B14 2E0809 100303  B10C1C 000000 050101 A83C32  461512 D3363A D03539 220A08",pending:"C60A1C",accentText:"B60C1C",leadIn:"6A0A0B"),
         new Look("Mono Black","000000 0E0E0E 050505 171717 242424 444444 303030 404040 888888  A5A5A5 8E8E8E  2E2E2E 101010 242424  C9C9C9 080808 191919 EEEEEE  999999 000000 FFFFFF 353535",pending:"969696",accentText:"FFFFFF",leadIn:"D0D0D0"),
         new Look("Cool Gray","242629 2E3135 202225 383C41 44484E 656A71 50555B 64696F A0A6AD F3F5F7 C9CED4 FAFCFF 202327 41484F C2C7CC 16191D 383C41 E1E5E9 ADB5BD 111417 F5F7FA 4D5055","9FA5AC"),
-        new Look("Mono White","E3E3E3 E3E3E3 E3E3E3 E1E1E1 DDDDDD C8C8C8 D5D5D5 A0A0A0 A4A4A4 484848 5E5E5E A1A1A1 E3E3E3 E0E0E0 666666 E3E3E3 DFDFDF 7A7A7A CECECE 4A4A4A 555555 DBDBDB",pending:"7C7C7C",accentText:"545454",leadIn:"393939"),
         new Look("Daylight","D4E0ED E4EDF7 DCE7F2 CEDBEA CAD8E7 ACBFD6 C4D3E4 BECEE1 5E7289  15273E 435974  006765 FFFFFF D5EBEC  5142A6 FFFFFF E2E4F8 6755BA  C63F37 FFFFFF A32A38 EFE1E8"),
         new Look("Lagoon",  "0B132B 16243D 0D1931 1C304D 243E5E 426184 314765 425F7C 688AAA  F3F9FF B2C8E2  5FDED5 09292D 163D46  94C8FF 092344 253F64 75B6FB  FFB989 362410 FFA494 482938"),
         new Look("Mulberry","1B1023 2B1933 211328 382039 472D4C 6C486F 543455 674167 98759F  FFF3FA D6BCCD  F4A7C3 391529 51273D  F8D6A3 301B26 4D3440 F1BD8A  FF917B 3A1422 FFB499 512535"),
@@ -74,10 +79,24 @@ namespace VoiceRoom {
         new Look("Marigold","EAD799 F7EBC4 F1E1AF E5D190 E1CD89 C6AC56 DCC67F D7C075 776829  35270C 5F5025  804200 FFFFFF F7DC98  174F70 FFFFFF DEE4D2 23668B  A42A34 FFFFFF 922235 F7D8C1"),
         new Look("Blueberry","CED7F2 E2E9FA D8E0F6 C6D0EF C1CCEC 96A8DA B8C5E9 B0BEE5 516493  19254E 394F7D  293EA1 FFFFFF D4DCFA  8B285E FFFFFF E8DBF1 A03C74  B33242 FFFFFF 981F39 EDDDEC"),
         new Look("Rosewood","E4CEC2 F4E4DA ECD9CE DFC6B9 DBC0B3 BF9585 D6B8AA D0AFA1 7C5446  3C1F1B 6C4038  87302B FFFFFF F5D7CD  14574C FFFFFF DBE2D7 246B5F  A92A45 FFFFFF 93203B F1D6D5"),
-        new Look("Silver Sage","CADCD3 E1ECE6 D6E4DD C2D5CC BDD1C7 92ADA1 B4CAC0 ACC3B8 4C6B5D  142F2A 3F5A51  215345 FFFFFF CCE4D9  523A77 FFFFFF DCDDE7 705294  A0332F FFFFFF 922634 EBDED9")
+        new Look("Silver Sage","CADCD3 E1ECE6 D6E4DD C2D5CC BDD1C7 92ADA1 B4CAC0 ACC3B8 4C6B5D  142F2A 3F5A51  215345 FFFFFF CCE4D9  523A77 FFFFFF DCDDE7 705294  A0332F FFFFFF 922634 EBDED9"),
+        new Look("Neon Road","07101E 0D1E30 091726 12293D 19344B 365874 254158 34536D 5688A1  E9FDFF B0CFDE  42F9E7 042524 103F43  FF9387 351416 4D2933 FF8276  FF5748 270908 FFAB9D 502136"),
+        new Look("Midnight City","0E0925 1B1439 130D2F 261B49 352559 604B89 493468 504076 8769AC  F8F4FF C9BDE9  FFC376 291627 4C3240  F496CF 350D29 50254E EB68BC  AB94FF 1F103C FFA9AD 51213C"),
+        new Look("Solar Eclipse","14090E 251017 1B0C10 34171B 48231F 7E4333 5D2B26 713E31 B46340  FFF4E9 E4BFAA  FFAC52 321203 552A17  FF9064 300D08 59211B FF8F39  FF5632 290907 FFA68D 551D18"),
+        new Look("Golden Peaks","10172B 19223B 131B31 212D48 2F3B56 545D77 414A64 555D74 8B93A4  FFF8E8 C8CDDE  FFDC72 2E2107 473B28  FF9667 311307 503132 FA903E  FF7454 310F07 FFAE98 512C36"),
+        new Look("Meteor Orbit","100825 201239 170D2E 2D194D 3A235F 674397 4C3272 62428A 936CC1  F9F5FF D4C1EF  64EEFF 062335 12394E  F68BCE 370D29 54224C BA96FF  EA60BA 320C29 FFA0B4 54203D"),
+        new Look("Frozen Peaks","060E1A 101E32 0A1626 172941 223854 405D80 2D4664 3E5777 7195B7  F1FAFF BCD0E9  A0EDFF 0A2736 1D4056  B2BDF6 161C3D 2A345A 8A96CE  79AADE 091A34 FFAEBE 47293A"),
+        new Look("Aurora Tide","06111D 0B222C 081923 103039 193E48 35616C 234953 325C68 59929F  ECFFF8 B2D9D5  75FFB0 082C21 114735  CF9DFF 230C3A 392654 20DDB2  BB7DFF 210B39 FFA4B4 492537")
     };
     static readonly Dictionary<string,SolidColorBrush> Live=new Dictionary<string,SolidColorBrush>();
-    static Look current=All[0];
+    internal const string DefaultName="Mono White";
+    static Look current=All.First(x=>x.Item.Name==DefaultName);
+    internal static bool Customized(string role){
+        var name=current.Item.Name;
+        var basis=All.FirstOrDefault(x=>x.Item.Name==name)??ThemePalette.CustomBase(name);
+        if(role=="PendingInk")return basis!=null&&current.PendingInk!=basis.PendingInk;
+        return basis!=null&&current.Colors[role]!=basis.Colors[role];
+    }
     internal static Color? PendingInk{get{return current.PendingInk;}}
     internal static System.Drawing.Color Drawing(string role){
         var c=current.Colors[role];
@@ -90,58 +109,109 @@ namespace VoiceRoom {
         if(!Live.TryGetValue(role,out value))Live[role]=value=new SolidColorBrush(current.Colors[role]);
         return value;
     }
-    static readonly Dictionary<Brush,string> resourceRoles=new Dictionary<Brush,string>();
+    // The compositor may still be drawing the previous palette. Publish
+    // frozen brushes in a single dictionary swap, never recolor those brushes.
+    static ResourceDictionary palette;
+    internal static SolidColorBrush Snapshot(string role){
+        return palette==null?PaletteItem.Solid(current.Colors[role]):(SolidColorBrush)palette["Sl"+role];
+    }
     internal static string BrushRole(Brush brush){
         if(brush==null)return null;
-        string role;
-        if(resourceRoles.TryGetValue(brush,out role))return role;
+        if(palette!=null)foreach(string role in current.Colors.Keys)
+            if(ReferenceEquals(palette["Sl"+role],brush))return role;
         foreach(var pair in Live)if(ReferenceEquals(pair.Value,brush))return pair.Key;
         return null;
+    }
+    internal static Color Blend(Color a,Color b,double t){
+        return Color.FromRgb((byte)Math.Round(a.R+(b.R-a.R)*t),
+            (byte)Math.Round(a.G+(b.G-a.G)*t),(byte)Math.Round(a.B+(b.B-a.B)*t));
+    }
+    internal static Color PlayedColor(Color singer,Color paper){
+        bool light=paper.R*.299+paper.G*.587+paper.B*.114>144;
+        return Blend(singer,light?Colors.Black:Colors.White,.72);
+    }
+    internal static Color LabelPaper(Color a,Color b,bool light){
+        return Blend(Blend(a,b,.32),light?Colors.White:Color.FromRgb(12,11,20),light?.49:.28);
+    }
+    internal static Color LabelInk(Color paper){
+        return paper.R*.299+paper.G*.587+paper.B*.114>144?Color.FromRgb(29,26,33):Color.FromRgb(252,248,240);
+    }
+    internal static Color LabelLogo(Color paper){return Blend(LabelInk(paper),paper,.23);}
+    static void VinylColors(ResourceDictionary resources,Look look){
+        var colors=look.Colors;
+        var panel=colors["Panel"];
+        var accent=colors["Accent"];
+        var second=colors["Second"];
+        var middle=Blend(panel,Blend(accent,second,.35),.48);
+        bool light=(middle.R*299+middle.G*587+middle.B*114)>=145000;
+        var ink=light?Colors.Black:Colors.White;
+        var gradient=new LinearGradientBrush{StartPoint=new Point(0,1),EndPoint=new Point(1,0)};
+        gradient.GradientStops.Add(new GradientStop(Blend(panel,accent,.88),0));
+        gradient.GradientStops.Add(new GradientStop(middle,.4));
+        gradient.GradientStops.Add(new GradientStop(Blend(panel,second,.32),.78));
+        gradient.GradientStops.Add(new GradientStop(Blend(panel,colors["Canvas"],.65),1));
+        gradient.Freeze();
+        resources["SlVinylSky"]=gradient;
+        resources["SlVinylHill"]=PaletteItem.Solid(Blend(colors["Canvas"],second,.30));
+        resources["SlVinylWaves"]=PaletteItem.Solid(Blend(ink,accent,.42));
+        resources["SlVinylInk"]=PaletteItem.Solid(Blend(ink,middle,.16));
+        resources["SlVinylChip"]=PaletteItem.Solid(Color.FromArgb(64,ink.R,ink.G,ink.B));
     }
     internal static bool Apply(Look look){
         var prior=current;
         current=look;
         bool lyrics=prior.PendingInk!=look.PendingInk;
-        var resources=Application.Current.Resources;
-        // Keep DynamicResource references intact. Replacing each resource walks
-        // both windows even when only one color in the palette actually changed.
+        var resources=Application.Current.Resources.MergedDictionaries;
+        var next=new ResourceDictionary();
         foreach(var pair in look.Colors){
-            var brush=Get(pair.Key);
-            if(brush.Color!=pair.Value)brush.Color=pair.Value;
             string key="Sl"+pair.Key;
-            if(!resources.Contains(key)){
-                // WPF freezes shared application resources. A one-way binding
-                // leaves the source mutable and preserves the role's identity.
-                var resource=new SolidColorBrush();
-                System.Windows.Data.BindingOperations.SetBinding(resource,SolidColorBrush.ColorProperty,
-                    new System.Windows.Data.Binding("Color"){Source=brush,Mode=System.Windows.Data.BindingMode.OneWay});
-                resourceRoles.Add(resource,pair.Key);
-                resources[key]=resource;
-            }
+            var old=palette==null?null:palette[key] as SolidColorBrush;
+            next[key]=old!=null&&old.Color==pair.Value?old:PaletteItem.Solid(pair.Value);
+            SolidColorBrush brush;
+            if(Live.TryGetValue(pair.Key,out brush)&&brush.Color!=pair.Value)brush.Color=pair.Value;
             if(prior.Colors[pair.Key]==pair.Value)continue;
             switch(pair.Key){
             case "Panel":case "Text":case "Accent":case "Second":
-            case "AccentWash":case "SecondWash":case "LeadIn":lyrics=true;break;
+            case "AccentWash":case "SecondWash":case "LeadIn":case "RecordLogo":case "RecordPaper":case "PlayedInk":lyrics=true;break;
             }
         }
+        VinylColors(next,look);
+        // Word blocks use translucent versions of the two role colors.
+        foreach(string key in new[]{"SlAccent","SlSecond"}){
+            var color=((SolidColorBrush)next[key]).Color;
+            foreach(int alpha in new[]{15,38,60}){
+                var tint=new SolidColorBrush(color){Opacity=alpha*.01};tint.Freeze();
+                next[key+alpha]=tint;
+            }
+        }
+        int index=palette==null?-1:resources.IndexOf(palette);
+        palette=next;
+        if(index<0)resources.Add(next);else resources[index]=next;
         if(prior.Colors["Canvas"]!=look.Colors["Canvas"]||prior.Colors["Text"]!=look.Colors["Text"])
             foreach(Window w in Application.Current.Windows)Studio.ThemeCaption(w);
         return lyrics;
     }
  }
  internal partial class Studio {
+    void RefreshPalette(){
+        if(recordDisplay!=null)recordDisplay.PreviewPalette(false);
+    }
     void PreviewAppearance(StudioColors.Look look){
         StudioColors.Apply(look);
-        if(livePane!=null)livePane.ThemeChanged();
-        if(recordDisplay!=null)recordDisplay.ThemeChanged();
+        RefreshPalette();
     }
     void InitAppearance(){
         ThemePalette.PreserveCustomNames(Preferences.Data);
         var picker=Pick("AppColors");
-        var saved=Preferences.Data.Appearance;
+        // On upgrade, remember the regular theme before matching a saved scene.
+        var prefs=Preferences.Data;
+        if(ConcertScene.Index(prefs.MusicScene)>0&&prefs.StudioAppearance==null)
+            prefs.Appearance=prefs.ThemeForScene(prefs.MusicScene);
+        var saved=prefs.Appearance;
         if(saved=="White")saved="Mono White";
         var schemes=ThemePalette.Schemes();
-        int index=Math.Max(0,Array.FindIndex(schemes,x=>x.Item.Name==saved));
+        int index=Array.FindIndex(schemes,x=>x.Item.Name==saved);
+        if(index<0)index=Array.FindIndex(schemes,x=>x.Item.Name==StudioColors.DefaultName);
         var remove=Btn("DeleteTheme");
         var confirm=Get<System.Windows.Controls.Border>("DeleteThemePanel");
         string pending=null;
@@ -202,8 +272,8 @@ namespace VoiceRoom {
             var editor=new ThemeEditor(Win,preset,ThemePalette.Saved(preset),look=>{
                 if(!StudioColors.Apply(look))return;
                 if(recordDisplay!=null&&recordDisplay.IsVisible)recordDisplay.PreviewPalette();
-                if(livePane!=null)livePane.PreviewPalette();
             });
+            editor.RecordPreview=recordDisplay;
             editor.Show(savedChanges=>{
                 if(savedChanges){
                     schemes=ThemePalette.Schemes();

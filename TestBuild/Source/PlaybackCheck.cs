@@ -53,7 +53,7 @@ namespace VoiceRoom {
     sealed class Matcher {
         readonly VoiceMask fft=new VoiceMask();
         readonly double[] x=new double[N],xi=new double[N],y=new double[N],yi=new double[N],power=new double[N+1];
-        internal int Lag(float[] samples,int start,float[] reference,int at){
+        internal int Lag(float[] samples,int start,float[] reference,int at,bool speakers){
             double energy=0,last=0,level=0;
             for(int i=0;i<Window;i++){
                 double sum=0;
@@ -75,7 +75,10 @@ namespace VoiceRoom {
                 xi[i]=x[i]*yi[i]-xi[i]*y[i];x[i]=re;
             }
             fft.Fft(x,xi,true);
-            double best=.32,floor=0;int lag=-1;
+            // With speakers a little of the song is expected in every mic frame.
+            // Only consider near-copies, where the reference explains over 85%
+            // of the waveform energy. Never subtract the reference from the mic.
+            double best=speakers?.925:.32,floor=0;int lag=-1;
             for(int i=0;i<=2*Pad;i++){
                 double p=power[i+Window]-power[i];
                 if(p<Window*1e-7)continue;
@@ -85,14 +88,15 @@ namespace VoiceRoom {
             return best*best*(2*Pad+1)>7*floor?lag:-1;
         }
     }
-    internal static PlaybackCheck Scan(float[] samples,int origin,Reference reference){
+    internal static PlaybackCheck Scan(float[] samples,int origin,Reference reference,bool speakers=false){
         var found=new PlaybackCheck();
         if(reference==null)return found;
         var match=new Matcher();
-        const int step=Window*Dec,history=9,margin=R/15;
+        const int step=Window*Dec;
+        int history=speakers?3:9,margin=speakers?0:R/15;
         var lag=Enumerable.Repeat(-1,history).ToArray();
         for(int k=0,t=0;t+Window*Dec<=samples.Length;t+=step,k++){
-            int offset=match.Lag(samples,t,reference.Wave,(origin+t)/Dec);
+            int offset=match.Lag(samples,t,reference.Wave,(origin+t)/Dec,speakers);
             lag[k%history]=offset;
             if(offset<0)continue;
             int first=k,hits=1;
@@ -103,9 +107,11 @@ namespace VoiceRoom {
             if(hits<3)continue;
             int start=Math.Max(0,first*step-margin);
             int stop=Math.Min(samples.Length,t+Window*Dec+margin);
-            if(samples.Length-stop<R)stop=samples.Length;
+            // Never bridge a sung interval or extend a detection to the end
+            // of a take when the singer is monitoring on speakers.
+            if(!speakers&&samples.Length-stop<R)stop=samples.Length;
             var list=found.ranges;
-            if(list.Count>0&&list[list.Count-1].To+2*R>=start){
+            if(list.Count>0&&list[list.Count-1].To+(speakers?0:2*R)>=start){
                 start=Math.Min(start,list[list.Count-1].From);
                 list.RemoveAt(list.Count-1);
             }

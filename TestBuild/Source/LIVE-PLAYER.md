@@ -14,7 +14,7 @@ Online lyric matching and duet detection run automatically. Singlight uses the r
 
 ## Choose your part
 
-Click a word to jump to its start. Playback continues if the song is playing and stays paused otherwise. Drag across several lines or Shift-click to extend a selection. Drag to the top or bottom of the list to scroll. Click a section heading to select a section. Click a timestamp to hear that line. Double-click a word to edit its spelling or timing.
+Click a word to jump to its start. Playback continues if the song is playing and stays paused otherwise. Drag across several lines or Shift-click to extend a selection. Drag to the top or bottom of the list to scroll. Double-click a word to edit its spelling or timing.
 
 - **Me** (1) plays the instrumental while you sing.
 - **Backing** (2) keeps the recorded vocals with the music. On a shared track you hear the original mix for that part, including voices that overlap. Projects with separate backing vocals use the backing singer and music.
@@ -33,7 +33,7 @@ Click **Auto recognize** in **Who sings?** to listen for different voices on thi
 
 Unclear phrases keep their existing assignment. If you already assigned every word, you can review how many words would change before deciding whether to apply the result. Use **Undo** to restore your previous arrangement.
 
-**My arrangement** plays the parts you assigned. The other dropdown options let you listen to reference mixes. Lead only and Backing only are estimates when voices share a track. **Record** and **Use in Record** always take your arrangement from the editor.
+**My arrangement** plays the parts you assigned. The other dropdown options let you listen to reference mixes. Lead only and Backing only are estimates when voices share a track. **Record** takes your arrangement from the editor.
 
 ## Adjust the display
 

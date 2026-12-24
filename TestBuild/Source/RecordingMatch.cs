@@ -75,7 +75,13 @@ namespace Singlight {
         }
         if(!result.Clock)Compare(trial,body,name,false,true);
         Studio.Check(trial);
-        if(!FullText(trial,body)||trial.Lines.Count!=rows.Length||trial.Lines.Any(l=>l.B-l.A>12))return null;
+        if(!FullText(trial,body)||trial.Lines.Count!=rows.Length||trial.Lines.Any(l=>l.B-l.A>12)||SkipsVocals(p,trial.Lines))return null;
+        // Alignment contributes only timing. Preserve source punctuation and
+        // spelling even when a recognized word has the same normalized key.
+        for(int i=0;i<rows.Length;i++){
+            if(WordSequence(trial.Lines[i].Text)!=WordSequence(rows[i]))return null;
+            trial.Lines[i].Text=rows[i];
+        }
         int strong=trial.Lines.Count(l=>l.Check=="Synced"||l.Check=="Aligned");
         if(strong<Math.Max(3,rows.Length*.38))return null;
         result.Lines=trial.Lines;

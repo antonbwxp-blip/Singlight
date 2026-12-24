@@ -156,6 +156,7 @@ namespace VoiceRoom {
         var popup=Get<Popup>("SettingsPopup");
         var bar=Get<ProgressBar>("TestProgress");
         var token=new CancellationTokenSource();
+        StopVocalMeter();
         calibration=token;
         try{
             FinishTone.Stop();maker.Stop();

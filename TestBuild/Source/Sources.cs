@@ -208,7 +208,7 @@ namespace Singlight {
                     timed.Add(new Line(l.A,l.B,String.Join(" ",words,next,n)){Marks=l.Marks,Singer=l.Singer,Check=l.Check});
                     next+=n;
                 }
-                if(timed.Count!=trial.Lines.Count||next!=words.Length)continue;
+                if(timed.Count!=trial.Lines.Count||next!=words.Length||SkipsVocals(p,timed))continue;
                 try{Studio.Check(new Project{Duration=p.Duration,Lines=timed});}catch{continue;}
                 p.Lines=timed;
                 p.LyricSource=String.Join(" + ",group.Select(x=>x.Name));
@@ -221,8 +221,154 @@ namespace Singlight {
         return Task.Run(()=>{try{return read();}catch(Exception){return null;}});
     }
     static string Done(Task<string> t){return t.Status==TaskStatus.RanToCompletion?t.Result:null;}
-    // Only the ordinary first requests depend on metadata alone. Keep this
-    // work per conversion: no disk cache, audio, draft or mutable project.
+    // A source can match both choruses and still omit a verse. When a
+    // fallback alignment leaves a long gap, check both the local pitch
+    // and the presence of distinct vocal phrases inside the gap.
+    internal static bool SkipsVocals(Project recording,List<Line> candidate){
+        var heard=recording.Draft??recording.Lines;
+        if(heard==null||heard.Count<3||candidate.Count<2)return false;
+        var notes=recording.Guide();
+        if(notes==null||Math.Abs(notes.Length-150-recording.Duration*50)>55)return false;
+        for(int i=0;i<=candidate.Count;i++){
+            double a=i==0?0:candidate[i-1].B,b=i==candidate.Count?recording.Duration:candidate[i].A;
+            if(b-a<10)continue;
+            int frames=0;
+            for(int j=150+(int)((a+.5)*50);j<Math.Min(notes.Length,150+(int)((b-.5)*50));j++)
+                if(notes[j]!=0&&++frames>=200)break;
+            if(frames<200)continue;
+            int phrases=0;double end=a+.5;
+            foreach(var line in heard){
+                if(line==null||line.A<end||line.A>b-1||line.B-line.A<.2||line.B>b+.4)continue;
+                if(++phrases>=3)return true;
+                end=line.A+.65;
+            }
+        }
+        return false;
+    }
+    // Catalog words are authoritative only for a matching edition. The pitch
+    // guide checks the timing independently of the speech recognizer.
+    // A held note or a guitar leaking into the vocal can look like a
+    // missing verse. Use only the density of speech sounds for this test.
+    internal static bool SparseSounds(VocalAlignment.Peak[] peaks,double a,double b){
+        if(peaks==null||peaks.Length<40||b-a<.3)return false;
+        int sounds=0,breaks=0;
+        foreach(var x in peaks){
+            if(x.Time<a)continue;
+            if(x.Time>=b)break;
+            if(x.Confidence<.25)continue;
+            if(x.Letter=='|')breaks++;else sounds++;
+        }
+        // Normalize sparse boundary detections for longer sustained tones.
+        double seconds=b-a;
+        return sounds<=Math.Min(8,Math.Max(1,seconds))&&breaks<=Math.Min(4,Math.Max(1,seconds*.5));
+    }
+    internal static bool UnsupportedExtra(List<Line> longer,List<Line> shorter,VocalAlignment.Peak[] peaks){
+        if(peaks==null||peaks.Length<longer.Count*5)return false;
+        var a=WordSequence(String.Join(" ",longer.Select(l=>l.Text))).Split(' ');
+        var b=WordSequence(String.Join(" ",shorter.Select(l=>l.Text))).Split(' ');
+        if(a.Length<=b.Length||b.Length<a.Length*.94)return false;
+        int j=0;
+        foreach(var word in a)if(j<b.Length&&word==b[j])j++;
+        if(j!=b.Length)return false;
+        // Only penalize a cue unique to this edition. A shared scream or
+        // backing passage with unclear articulation should not decide a tie.
+        return longer.Any(l=>Words(l.Text,0).Count()>=5&&l.B-l.A>=2&&
+            !shorter.Any(x=>x.A<l.B-.6&&x.B>l.A+.6)&&SparseSounds(peaks,l.A+.08,l.B-.12));
+    }
+    // Some synced editions spell a short backing response differently.
+    // Compare only for selection. Keep the winning sheet, including its
+    // original responses and timestamps, intact.
+    static readonly Regex BackingCue=new Regex(
+        @"\(\s*(?:oh+|ah+|ooh+|yeah|yes)(?:[\s,-]+(?:oh+|ah+|ooh+)){0,2}[!.,]?\s*\)",
+        RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+    internal static bool SameLead(List<Line> a,List<Line> b){
+        if(a.Count!=b.Count||a.Count<5)return false;
+        int differences=0;
+        var offsets=new List<double>();
+        for(int i=0;i<a.Count;i++){
+            double offset=Math.Abs(a[i].A-b[i].A);
+            if(offset>1.25)return false;
+            offsets.Add(offset);
+            if(WordSequence(a[i].Text)==WordSequence(b[i].Text))continue;
+            if(++differences>Math.Min(4,Math.Max(1,a.Count/10)))return false;
+            string x=BackingCue.Replace(a[i].Text," "),y=BackingCue.Replace(b[i].Text," ");
+            if(Words(x,0).Count()<3||WordSequence(x)!=WordSequence(y))return false;
+        }
+        offsets.Sort();
+        return differences>0&&offsets[offsets.Count/2]<=.65;
+    }
+    internal static Project ExactClock(Project p,Record[] hits,Func<List<Line>,VocalAlignment.Peak[]> measure=null){
+        if(String.IsNullOrWhiteSpace(p.Artist)||String.IsNullOrWhiteSpace(p.Title)||
+           p.Duration<15||Profile(p)!=null||IsHurricane(p)||IsEverlastingAcoustic(p)||
+           (p.Draft??p.Lines).Any(l=>l!=null&&(l.Check=="Edited"||l.Check=="Restored")))return null;
+        var notes=p.Guide();
+        if(notes==null||Math.Abs(notes.Length-150-p.Duration*50)>55)return null;
+        var voiced=new int[notes.Length+1];
+        for(int i=150;i<notes.Length;i++)voiced[i+1]=voiced[i]+(notes[i]==0?0:1);
+        Func<double,int> at=t=>voiced[Math.Min(notes.Length,Math.Max(150,150+(int)Math.Round(t*50)))];
+        int total=voiced.Last();
+        if(total<100)return null;
+        Project best=null;
+        bool tried=false;
+        VocalAlignment.Peak[] peaks=null;
+        Action<List<Line>> check=rows=>{
+            if(tried||measure==null)return;
+            tried=true;peaks=measure(rows);
+        };
+        foreach(var r in Candidates(p,hits).Where(x=>Same(x.artistName,p.Artist)&&
+            Same(CatalogTitle(x.artistName,x.trackName),CatalogTitle(p.Artist,p.Title))&&
+            Math.Abs(x.duration.Value-p.Duration)<=2.1&&!String.IsNullOrWhiteSpace(x.syncedLyrics)&&
+            x.syncedLyrics.Length<=100000).Take(8)){
+            List<Line> rows;
+            try{
+                rows=Studio.ImportText(r.syncedLyrics,p.Duration+1);
+                if(rows.Count<5||rows.Count>700||rows[0].A>p.Duration*.35||rows.Last().A<p.Duration*.55||
+                   rows.Any(l=>l.A>=p.Duration-.1||l.Text.Length>180||Filler(l.Text)||SectionCue(l.Text)||
+                      !Words(l.Text,0).Any()||Words(l.Text,0).Count()>=Math.Max(5,9*(l.B-l.A))))continue;
+                foreach(var l in rows){l.B=Math.Min(l.B,p.Duration);l.Check="Synced";}
+                Studio.Check(new Project{Duration=p.Duration,Lines=rows});
+            }catch(Exception ex){if(ex is OutOfMemoryException||ex is OperationCanceledException)throw;continue;}
+            // Check entries in every third, and reject sheets that skip a
+            // substantial stretch of the vocal even if the chorus lines fit.
+            int present=0,uncovered=0;
+            var thirds=new int[3];
+            double end=0;bool missing=false;
+            for(int i=0;i<rows.Count;i++){
+                var l=rows[i];
+                double start=Math.Max(0,l.A-.45);
+                if(start>end){
+                    int gap=at(start)-at(end);
+                    if(gap>200){
+                        check(rows);
+                        if(!SparseSounds(peaks,end,start))missing=true;
+                    }
+                    uncovered+=gap;
+                }
+                end=Math.Min(l.A+7.5,i+1<rows.Count?rows[i+1].A:p.Duration);
+                if(at(Math.Min(end,l.A+1.5))-at(start)>=5){present++;thirds[3*i/rows.Count]++;}
+            }
+            int tail=total-at(end);
+            if(missing||tail>200||uncovered+tail>total*.12||present<rows.Count*.70||thirds.Any(n=>n==0))continue;
+            var body=String.Join("\n",rows.Select(l=>l.Text));
+            if(best!=null){
+                if(WordSequence(body)==WordSequence(best.Reference)||SameLead(best.Lines,rows))continue;
+                check(rows);
+                // Never merge editions, count duplicate catalog IDs as votes,
+                // or fill a disputed passage with recognition output.
+                bool oldWeak=UnsupportedExtra(best.Lines,rows,peaks),newWeak=UnsupportedExtra(rows,best.Lines,peaks);
+                if(oldWeak==newWeak)return null;
+                if(newWeak)continue;
+            }
+            best=new Project{Duration=p.Duration,Lines=rows,Reference=body,LyricSource="LRCLIB #"+r.id,
+                Report="Synced lyrics matched by artist, title, duration and vocal timing."};
+        }
+        return best;
+    }
+    static void UseSheet(Project p,Project sheet){
+        p.Lines=sheet.Lines;p.LyricSource=sheet.LyricSource;p.Report=sheet.Report;
+        p.Draft=p.TimingPreview=null;p.TranscriptPreview=p.PartialTranscript=p.VocalReview=false;
+        p.VerificationIssue=null;
+    }
     internal sealed class EarlyLookup:IDisposable {
         readonly CancellationTokenSource limit;
         readonly string firstUrl;
@@ -234,7 +380,17 @@ namespace Singlight {
             var ct=limit.Token;
             firstUrl=url;
             first=Task.Run(()=>{
-                try{return FetchLyrics(url,ct);}
+                try{
+                    try{return FetchLyrics(url,ct);}
+                    catch(WebException ex){
+                        // Retry only transient transport errors. Leave refusals
+                        // and rate limits to the existing provider policy.
+                        if(ex.Status!=WebExceptionStatus.Timeout&&ex.Status!=WebExceptionStatus.ConnectFailure&&
+                           ex.Status!=WebExceptionStatus.ConnectionClosed&&ex.Status!=WebExceptionStatus.ReceiveFailure)throw;
+                        if(ct.WaitHandle.WaitOne(900))ct.ThrowIfCancellationRequested();
+                        return FetchLyrics(url,ct);
+                    }
+                }
                 catch(Exception e){error=e;return null;}
             });
             PlainText=TryRead(()=>Plain(tags,ct));
@@ -249,6 +405,12 @@ namespace Singlight {
             var tags=new Project{Artist=song.Artist,Title=song.Title};
             string url=Queries(tags).FirstOrDefault();
             return url==null?null:new EarlyLookup(tags,url,cancel);
+        }
+        internal bool TryTimed(Project song,CancellationToken ct,Func<List<Line>,VocalAlignment.Peak[]> measure){
+            if(!first.Wait(3500,ct)||error!=null)return false;
+            var edition=ExactClock(song,first.Result,measure);
+            if(edition==null)return false;
+            UseSheet(song,edition);return true;
         }
         internal Record[] Read(string url,CancellationToken ct){
             if(url!=firstUrl)return FetchLyrics(url,ct);
@@ -519,9 +681,10 @@ namespace Singlight {
             var catalog=CloneDraft(p);
             var label=TryRead(()=>hurricane?GetHurricaneReference(ct):acoustic?GetAcousticReference(ct):hebrew?HebrewSource(p,ct,FetchText):sheet==null?null:Publisher(sheet,ct));
             var israel=TryRead(()=>hebrew?IsraelSource(p,ct,FetchText):null);
-            string raw=null;
+            string raw=null;Project exact=null;
             var search=TryRead(()=>hurricane?HurricaneCatalog(catalog,ct):hebrew?HebrewCatalog(catalog,ct,FetchLyrics):Lookup(catalog,ct,(url,token)=>{
                 var hits=early==null?FetchLyrics(url,token):early.Read(url,token);
+                if(sheet==null&&exact==null)exact=ExactClock(catalog,hits);
                 if(raw==null&&sheet==null)raw=ExactSheet(catalog,hits);
                 foreach(var hit in Candidates(p,hits).Take(2)){
                     VoiceRoom.SingerCredits.Capture(p.Artist,p.Title,hit.plainLyrics);
@@ -546,6 +709,9 @@ namespace Singlight {
                     foreach(var task in remaining.Where(t=>t.IsCompleted).ToArray()){
                         remaining.Remove(task);
                         string body=Done(task);
+                        if(task==search&&exact!=null){
+                            UseSheet(p,exact);return p.Report;
+                        }
                         if(task==search&&raw!=null){
                             LyricReplies.Keep(ref replies.CatalogText,raw);
                             if(String.IsNullOrWhiteSpace(catalog.Reference))catalog.Reference=raw;
@@ -597,61 +763,65 @@ namespace Singlight {
         }
         return null;
     }
+    // A preview is not evidence of a match. Retain the reason across project
+    // saves, even when the in-memory preview is rebuilt from the draft.
+    internal static void RequireVerification(Project p,bool found){
+        if(!p.Pending)return;
+        p.VocalReview=true;
+        p.VerificationIssue=found?"Lyrics found, but the words or timing could not be verified against this recording.":
+            "No matching lyrics yet. Retry the lookup or import a timed LRC.";
+        p.Report=p.VerificationIssue;
+    }
     internal static bool PrepareAutomatic(Project p,bool review){
         if(review||!p.Pending)return false;
+        if(p.VerificationIssue!=null){p.VocalReview=true;p.Report=p.VerificationIssue;return false;}
         if(p.TimingPreview==null&&!OfferTranscript(p))return false;
-        bool audio=p.TranscriptPreview,partial=p.PartialTranscript;
-        string comparison=p.WordAgreement;
+        if(p.TranscriptPreview){
+            p.VocalReview=true;
+            p.Report=p.VerificationIssue??"Lyrics unavailable. Retry the lookup or import a timed LRC.";
+            return false;
+        }
         Studio.Check(new Project{Duration=p.Duration,Lines=p.TimingPreview});
         p.Lines=p.TimingPreview;p.TimingPreview=null;p.Draft=null;
-        p.LyricSource=audio?"Automatic transcription":"Automatic studio timing";
-        p.Report=audio?(comparison!=null?comparison:
-            "Automatic transcription. Some words may be inaccurate."):"Automatic lyrics with estimated timing.";
-        if(partial)p.Report+=" Some sections may be missing.";
+        p.VocalReview=false;p.LyricSource="Automatic studio timing";
+        p.Report="Automatic lyrics with estimated timing.";
         p.TranscriptPreview=p.PartialTranscript=false;
         return true;
     }
-    internal static void Resolve(Project p,CancellationToken ct,string video,Action<string> progress=null,Func<string> listenAgain=null,EarlyLookup early=null){
-        p.WordAgreement=null;
+    internal static void Resolve(Project p,CancellationToken ct,string video,Action<string> progress=null,EarlyLookup early=null){
+        p.WordAgreement=null;p.VerificationIssue=null;
         var replies=new LyricReplies{Early=early};
         ResolveWithRetries(p,ct,video,progress,CheckOnce,replies);
         ct.ThrowIfCancellationRequested();
-        if(p.Pending&&p.TimingPreview==null&&OfferTranscript(p)&&!replies.TimingMismatch&&
+        bool extraFound=false;
+        if(p.Pending&&!replies.TimingMismatch&&
            Profile(p)==null&&!IsHurricane(p)&&!IsEverlastingAcoustic(p)){
-            // Try the editor's additional sources before releasing unverified speech.
+            // Retry with the editor's other sources. Never publish a vocal draft.
             if(!HebrewTitle(p)&&p.Draft!=null&&p.Draft.Count>=4&&!String.IsNullOrWhiteSpace(p.Artist)&&!String.IsNullOrWhiteSpace(p.Title)){
                 using(var extra=CancellationTokenSource.CreateLinkedTokenSource(ct)){
                     extra.CancelAfter(9500);
                     try{
                         var data=new VoiceRoom.SingerCredits.Evidence();
                         CheckSheets(p,extra.Token,data.Add);
+                        extraFound=data.Bodies.Any();
                         var recovered=data.Recover(new Project{Title=p.Title,Artist=p.Artist,Hash=p.Hash,
                             Duration=p.Duration,PitchGuide=p.PitchGuide,Lines=p.Draft},extra.Token);
                         ct.ThrowIfCancellationRequested();
                         if(recovered!=null){
-                            p.Lines=recovered.Lines;p.LyricSource=recovered.LyricSource;p.Report=recovered.Report;
-                            p.Draft=p.TimingPreview=null;p.TranscriptPreview=p.PartialTranscript=false;
+                            UseSheet(p,recovered);
                             return;
                         }
                     }catch(Exception){ct.ThrowIfCancellationRequested();}
                 }
             }
-            string second=null;
-            if(listenAgain!=null){
-                ct.ThrowIfCancellationRequested();
-                try{second=listenAgain();}catch(Exception){ct.ThrowIfCancellationRequested();}
-            }
             ct.ThrowIfCancellationRequested();
-            try{RefineDraft(p,ct,replies.Extra,replies.GeniusText,replies.PlainText,video,
-                replies.CatalogText??(replies.Catalog==null?null:replies.Catalog.Reference),replies.Label,replies.IsraelText,second);
-                var match=CompareReading(p,replies.Extra,replies.GeniusText,replies.PlainText,video,
-                    replies.CatalogText,replies.Label,replies.IsraelText);
-                p.WordAgreement=match;
-                if(match!=null)p.Report=match;
-            }
-            catch(OperationCanceledException){throw;}
-            catch(Exception){ct.ThrowIfCancellationRequested();}
         }
+        if(p.Pending){
+            bool found=extraFound||replies.TimingMismatch||replies.PreviewClock!=null||replies.Catalog!=null||
+                (p.TimingPreview!=null&&!p.TranscriptPreview)||new[]{replies.Extra,replies.GeniusText,replies.PlainText,
+                replies.CatalogText,replies.Label,replies.IsraelText,video}.Any(t=>!String.IsNullOrWhiteSpace(t));
+            RequireVerification(p,found);
+        }else p.VocalReview=false;
     }
     static void ResolveWithRetries(Project p,CancellationToken ct,string video,Action<string> progress,
         Func<Project,CancellationToken,string,LyricReplies,int,string> lookup,LyricReplies collected=null){

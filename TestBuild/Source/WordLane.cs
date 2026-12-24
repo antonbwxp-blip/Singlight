@@ -270,36 +270,40 @@ namespace VoiceRoom {
             double x=LaneX(word.Start),end=LaneX(word.End);
             double x1=Math.Max(0,x),x2=Math.Min(width,end),w=Math.Max(1,x2-x1-1);
             bool active=wordId==i,small=overview||end-x<24;
-            var color=LyricStage.SingerInk(word.Role);
-            var tint=color.Clone();tint.Opacity=active?.38:small?.6:.15;
-            var block=new Border{Tag=i,Width=w,Height=23,CornerRadius=new CornerRadius(small?2:5),Background=tint,
-                BorderBrush=color,BorderThickness=new Thickness(active?1:0,active?1:0,active?1:0,small?0:2),
+            string key=LyricStage.SingerKey(word.Role);
+            var block=new Border{Tag=i,Width=w,Height=23,CornerRadius=new CornerRadius(small?2:5),
+                BorderThickness=new Thickness(active?1:0,active?1:0,active?1:0,small?0:2),
                 Cursor=small?Cursors.Hand:Cursors.SizeAll,ClipToBounds=true,
                 ToolTip=word.Text+"   "+FineTime(word.Start)+" – "+FineTime(word.End)+"\n"+
                     (small?"Click to zoom in":"Drag to move · Drag either edge to resize · Hold Shift to skip snapping")};
+            block.SetResourceReference(Border.BackgroundProperty,key+(active?38:small?60:15));
+            block.SetResourceReference(Border.BorderBrushProperty,key);
             if(w>=Math.Min(55,9+word.Text.Length*7))block.Child=new TextBlock{Text=word.Text,FontWeight=FontWeights.SemiBold,FontSize=13,
-                Foreground=small?BrushFor("Text"):color,HorizontalAlignment=HorizontalAlignment.Center,
+                HorizontalAlignment=HorizontalAlignment.Center,
                 VerticalAlignment=VerticalAlignment.Center,FlowDirection=LyricStage.Flow(word.Text),
                 IsHitTestVisible=false,TextTrimming=TextTrimming.CharacterEllipsis};
+            if(block.Child!=null)((TextBlock)block.Child).SetResourceReference(TextBlock.ForegroundProperty,small?"SlText":key);
             Canvas.SetLeft(block,x1);Canvas.SetTop(block,1);lane.Children.Add(block);
             if(!overview){
-                if(x>=0)BoundaryLine(x,color,active);
+                if(x>=0)BoundaryLine(x,key,active);
                 if(active||i+1==score.Words.Length||score.Words[i+1].Start>word.End+.001)
-                    BoundaryLine(end,color,active);
+                    BoundaryLine(end,key,active);
             }
         }
         laneCursor=new Line{Y1=0,Y2=height-1,Stroke=coral,StrokeThickness=1.6,IsHitTestVisible=false};
         lane.Children.Add(laneCursor);WordCursor(Have&&trackPreview==null?VideoPosition(position):trackTime);
     }
-    void BoundaryLine(double x,Brush color,bool active){
+    void BoundaryLine(double x,string key,bool active){
         if(x<0||x>lane.ActualWidth)return;
-        lane.Children.Add(new Line{X1=x,X2=x,Y1=23,Y2=lane.ActualHeight-2,Stroke=color,Opacity=active?1:.47,
-            StrokeThickness=active?2:1,IsHitTestVisible=false});
+        var line=new Line{X1=x,X2=x,Y1=23,Y2=lane.ActualHeight-2,Opacity=active?1:.47,
+            StrokeThickness=active?2:1,IsHitTestVisible=false};
+        line.SetResourceReference(Line.StrokeProperty,key);lane.Children.Add(line);
     }
     void Guide(double t,bool attack){
         double x=LaneX(t);if(x<0||x>lane.ActualWidth)return;
-        lane.Children.Add(new Line{X1=x,X2=x,Y1=attack?26:lane.ActualHeight-9,Y2=attack?35:lane.ActualHeight-1,Stroke=attack?mint:lilac,
-            StrokeThickness=2,IsHitTestVisible=false});
+        var line=new Line{X1=x,X2=x,Y1=attack?26:lane.ActualHeight-9,Y2=attack?35:lane.ActualHeight-1,
+            StrokeThickness=2,IsHitTestVisible=false};
+        line.SetResourceReference(Line.StrokeProperty,attack?"SlAccentText":"SlSecond");lane.Children.Add(line);
     }
     int wordId=-1,wordEdge;
     bool wordPan,lastLaneVisible,lastLaneTake;

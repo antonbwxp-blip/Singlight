@@ -44,7 +44,7 @@ namespace VoiceRoom {
         return (parts.Length==2?60*int.Parse(parts[0]):0)+Double.Parse(parts.Last(),CultureInfo.InvariantCulture);
     }
     void Edit(){
-        if(L!=R)return;
+        if(L<0||L!=R)return;
         Pause();PartWord w=A.Words[L];TextBox word=null,start=null,end=null;var copy=A.Copy();int n=1;
         if(!Dialog("Edit word and timing","Apply",panel=>{
             word=Field(panel,"Word or short phrase",w.Text);word.FlowDirection=LyricStage.Flow(w.Text);word.MaxLength=180;
@@ -54,27 +54,6 @@ namespace VoiceRoom {
             word.Loaded+=delegate{word.Focus();word.SelectAll();};
         },()=>{n=copy.Edit(L,word.Text,Seconds(start.Text),Seconds(end.Text),project.Duration);return null;}))return;
         Remember();int first=L;book.Active=copy;anchor=first;tip=first+n-1;RefreshParts();Change(true);Seek(A.Words[first].Start,false);
-    }
-    void InitPreviewSize(){
-        ActionOn("StageSmaller",()=>PreviewSize(stage.DisplayPercent-10,true));
-        ActionOn("StageLarger",()=>PreviewSize(stage.DisplayPercent+10,true));
-        // Keep per-song overrides accessible without another toolbar button.
-        var menu=new ContextMenu();
-        var appearance=new MenuItem{Header="Song appearance…"};
-        menu.Opened+=delegate{appearance.IsEnabled=book!=null&&!loading&&!inTake;};
-        appearance.Click+=delegate{
-            if(book==null||loading||inTake)return;
-            try{Appearance();}catch(Exception e){Status(e.Message);}
-        };
-        menu.Items.Add(appearance);
-        B("StageSmaller").ContextMenu=B("StageLarger").ContextMenu=menu;
-        PreviewSize(Preferences.Data.LiveLyricPercent,false);
-    }
-    void PreviewSize(int percent,bool save){
-        percent=LyricStage.SizeButtons(B("StageSmaller"),B("StageLarger"),percent);
-        Preferences.Data.LiveLyricPercent=percent;
-        stage.SetScale(percent);
-        if(save)StoreLayout();
     }
     internal bool CanStyle{get{return book!=null&&!loading&&!inTake;}}
     internal static Arrangement EditStyle(Window owner,Arrangement current,Action<Arrangement> refresh){
@@ -110,12 +89,10 @@ namespace VoiceRoom {
     internal void Appearance(){
         if(!CanStyle)return;
         var original=A;
-        try{
-            var copy=EditStyle(Win,original,v=>{stage.Reset(v,DisplayMode);stage.Paint(now);});
-            if(copy!=null&&CanStyle&&A==original){
-                Remember();CopyStyle(A,copy);Change();ThemeChanged();
-            }
-        }finally{if(book!=null){stage.Reset(A,DisplayMode);stage.Paint(now);}}
+        var copy=EditStyle(Win,original,delegate{});
+        if(copy!=null&&CanStyle&&A==original){
+            Remember();CopyStyle(A,copy);Change();ThemeChanged();
+        }
     }
     internal static void SaveStyle(PartBook target,PartRequest request,Arrangement style){
         if(target==null||!WordTiming.Same(target.Active,request.Score))
@@ -132,7 +109,7 @@ namespace VoiceRoom {
         SaveStyle(book,request,style);
         undo.Add(before);if(undo.Count>50)undo.RemoveAt(0);redo.Clear();
         dirty=false;saveLater.Stop();Info("Saved","Saved");
-        stage.Reset(A,DisplayMode);ThemeChanged();State();
+        ThemeChanged();State();
     }
  }
 }
