@@ -1047,8 +1047,14 @@ using System.Threading;
         string exact=String.Join("\n",draft.TimingPreview.Select(l=>l.Text));
         check(CompareReading(draft,exact)!=null&&CompareReading(draft,exact+" extra")==null,"complete word sequence");
         check(!PrepareAutomatic(draft,true)&&draft.Pending,"opt-in review preserves draft");
-        check(PrepareAutomatic(draft,false)&&!draft.Pending&&draft.Lines[6].Text.Contains("stone ")&&
-            draft.Lines[6].Marks[1]==.24&&!draft.Report.Contains("accepted"),"automatic corrected render");
+        check(!PrepareAutomatic(draft,false)&&draft.Pending&&draft.VocalReview&&draft.TranscriptPreview,
+            "partial transcript cannot supply automatic lyrics");
+        // A complete external sheet can use the corrected timing without relying on transcription.
+        var verified=CloneDraft(p);
+        verified.Lines[6].Text=rows[6].Replace("stone6","stone");
+        var timed=new Project{Duration=p.Duration,Draft=draft.Draft,TimingPreview=verified.Lines};
+        check(PrepareAutomatic(timed,false)&&!timed.Pending&&timed.Lines[6].Text.Contains("stone ")&&
+            timed.Lines[6].Marks[1]==.24&&!timed.Report.Contains("accepted"),"automatic corrected render");
         var emptyDraft=new Project{Duration=60,Draft=new System.Collections.Generic.List<Line>()};
         check(!PrepareAutomatic(emptyDraft,false)&&emptyDraft.Pending,"no invented lyrics");
         Console.WriteLine("PASS automatic lyrics, optional preview, word order and no usable audio");
