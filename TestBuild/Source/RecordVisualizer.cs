@@ -539,7 +539,7 @@ namespace VoiceRoom {
     static readonly BitmapSource Vinyl=Grooves();
     static readonly Rect Face=new Rect(-100,-100,200,200);
     static readonly Rect Light=new Rect(-185,-185,370,370);
-    static readonly Geometry Label=new EllipseGeometry(Center,80,80);
+    readonly Geometry Label=new EllipseGeometry(Center,80,80);
     static readonly Pen Bezel=Stroke(Color.FromArgb(150,239,243,255),.64);
     static readonly Pen Hole=Stroke(Color.FromArgb(190,197,197,210),.65);
     static readonly Pen Highlight=Stroke(Color.FromArgb(164,255,255,255),.85);

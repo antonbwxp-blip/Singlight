@@ -56,14 +56,25 @@ namespace VoiceRoom {
         if(!Preferences.Save())Status("This layout is available until you close Singlight. Windows could not save your settings.");
     }
     void WordSize(int requested,bool save){
-        int size=Math.Max(12,Math.Min(40,requested));
+        const int maxSize=60;
+        int size=Math.Max(12,Math.Min(maxSize,requested));
         if(size==wordSize)return;
         wordSize=size;
         B("WordsSize").Content=size.ToString();
-        B("WordsDown").IsEnabled=size>12;B("WordsUp").IsEnabled=size<40;
+        B("WordsDown").IsEnabled=size>12;B("WordsUp").IsEnabled=size<maxSize;
         ApplySheetType();
         Preferences.Data.LiveWordSize=size;
         if(save)StoreLayout();
+    }
+    // At large sizes the font supplies most of the leading itself.
+    double LargeType{get{return Math.Max(0,wordSize-36)/24.0;}}
+    Thickness WordPadding(){
+        double inset=1-LargeType;
+        return new Thickness(4,3*inset,4,4*inset);
+    }
+    Thickness LineMargin(bool paragraph){
+        double inset=2*(1-LargeType);
+        return new Thickness(0,inset+(paragraph?26+20*LargeType:0),0,inset);
     }
     void ApplySheetType(){
         var scroll=UI<ScrollViewer>("Scroll");
@@ -76,10 +87,16 @@ namespace VoiceRoom {
                 if(y+chip.ActualHeight>0){top=chip;break;}
             }
         }
-        UI<StackPanel>("Rows").MaxWidth=28*wordSize;
+        var rows=UI<StackPanel>("Rows");
+        // Center the measured lines together while keeping their reading direction.
+        rows.HorizontalAlignment=HorizontalAlignment.Center;
+        rows.MaxWidth=Math.Min(28*wordSize,Math.Max(720,20*wordSize));
         if(book==null||chips.Count==0)return;
+        foreach(WrapPanel row in rows.Children)row.Margin=LineMargin(Equals(row.Tag,true));
         var face=SheetFace;
+        var padding=WordPadding();
         foreach(var chip in chips){
+            chip.Padding=padding;
             var text=(TextBlock)chip.Child;
             text.FontFamily=face;text.FontWeight=sheetFont.Weight;text.FontSize=wordSize;
         }
@@ -96,7 +113,8 @@ namespace VoiceRoom {
         reviewing=false;B("PreviewTake").Content="Play mastered mix";inTake=reserved;tracking=listening;
         if(listening)CrashReports.Mark(Activity.RecordingLyrics);
         else if(!reserved)CrashReports.Mark(Activity.LiveLyrics);
-        B("RecordHere").Content=listening?"■   Stop":reserved?"Please wait":"●   Record";
+        B("RecordHere").Tag=listening?"Recording":null;
+        B("RecordHere").Content=listening?"Recording":reserved?"Please wait":"Record";
         B("RecordHere").ToolTip=listening?"Stop and review the take (Ctrl + R)":"Record your voice while listening to Record with (Ctrl + R)";
         UI<ProgressBar>("LiveInput").Visibility=listening?Visibility.Visible:Visibility.Collapsed;
         State();Status(message);

@@ -268,7 +268,7 @@
    </Grid>
   </Border>
  </Grid>
- <Border x:Name="SearchMenu" Grid.RowSpan="3" Panel.ZIndex="40" Visibility="Collapsed" VerticalAlignment="Top" Margin="28,104,260,0" Padding="6" Background="{DynamicResource SlPanel}" BorderBrush="{DynamicResource SlEdge}" BorderThickness="1" CornerRadius="12">
+ <Border x:Name="SearchMenu" Grid.RowSpan="3" Panel.ZIndex="40" Visibility="Collapsed" VerticalAlignment="Top" Margin="28,104,260,0" Style="{DynamicResource PickerMenu}" Padding="5">
   <ListBox x:Name="SongSuggestions" AutomationProperties.Name="Song suggestions" Focusable="False" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" MaxHeight="354">
    <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
     <Setter Property="Focusable" Value="False"/><Setter Property="Cursor" Value="Hand"/>

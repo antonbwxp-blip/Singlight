@@ -253,7 +253,7 @@ namespace VoiceRoom {
         double factor=Math.Max(1,Math.Max(1080/width,753/height));
         grid.Width=Math.Max(1036,width*factor-36);grid.Height=Math.Max(729,height*factor-16);
         // The editor card has 16 units of padding and a one-unit border on each side.
-        UI<Grid>("Player").Width=Math.Max(1260,grid.Width-34);
+        UI<Grid>("Player").Width=Math.Max(1312,grid.Width-34);
     }
     void Keys(object sender,KeyEventArgs e){
         if(!shown||ended||!View.IsEnabled||e.Handled||e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase)return;
@@ -578,6 +578,100 @@ namespace VoiceRoom {
     }
     // Render a separate stage on the WPF dispatcher. Frame time comes from the
     // audio sample index, so a slow encoder cannot drop frames or shift lyrics.
+    // Each STA owns its WPF visual tree, GL context and one transfer buffer.
+    // Advance every clock tick, but rasterize only this worker's frames.
+    sealed class MovieStage {
+        readonly LyricStage screen;
+        readonly FrameworkElement composition;
+        readonly OutputWindow spectrum;
+        readonly byte[] samples=new byte[Audio.Rate/30*4];
+        readonly int origin;
+        internal MovieStage(Project song,Arrangement score,int mode,int zoom,VideoStyle style,bool branded,int density,Rect rect,int origin){
+            this.origin=origin;
+            spectrum=new OutputWindow(2,origin*2);
+            screen=new LyricStage{LiveControls=true,CornerRadius=new CornerRadius(0)};
+            screen.PrepareExport(style,density);screen.Artwork(song,640*density);screen.SetScale(zoom);screen.Reset(score,mode);
+            composition=screen;
+            if(branded){
+                var layers=new Grid();
+                layers.Children.Add(screen);layers.Children.Add(VideoBrand.Badge());
+                composition=layers;
+            }
+            composition.Measure(rect.Size);composition.Arrange(rect);composition.UpdateLayout();
+        }
+        internal void Advance(Stream pcm,int pos,System.Windows.Media.Imaging.RenderTargetBitmap frame){
+            int count=pcm.Read(samples,0,samples.Length);
+            spectrum.Write(samples,count);
+            screen.Paint((origin+pos)/(double)Audio.Rate,null,spectrum);
+            if(frame==null)return;
+            screen.UpdateLayout();
+            frame.Clear();frame.Render(composition);
+        }
+    }
+    sealed class MovieWorker {
+        internal readonly AutoResetEvent Ready=new AutoResetEvent(false),Free=new AutoResetEvent(false);
+        internal Thread Thread;
+        internal byte[] Pixels;
+        internal Exception Error;
+    }
+    sealed class MovieWorkerFailure:Exception {
+        internal MovieWorkerFailure(Exception cause):base("Parallel rendering failed",cause){}
+    }
+    static byte[] RenderMovie(Func<MovieStage> create,int workers,string raw,int frames,int width,int height,
+        Stream output,CancellationToken token,Action<int> progress){
+        const int step=Audio.Rate/30;
+        var pool=new List<MovieWorker>();
+        bool stopping=false;
+        try{
+            for(int i=0;i<workers;i++){
+                int lane=i;
+                var w=new MovieWorker();
+                w.Thread=new Thread(()=>{
+                    try{
+                        StudioColors.RenderingMovie=true;
+                        var stage=create();
+                        var frame=new System.Windows.Media.Imaging.RenderTargetBitmap(width,height,192,192,PixelFormats.Pbgra32);
+                        w.Pixels=new byte[width*height*4];
+                        using(var pcm=File.OpenRead(raw)){
+                            for(int pos=0;pos<frames;pos+=step){
+                                if(Volatile.Read(ref stopping)||token.IsCancellationRequested)return;
+                                bool draw=(pos/step)%workers==lane;
+                                stage.Advance(pcm,pos,draw?frame:null);
+                                if(!draw)continue;
+                                frame.CopyPixels(w.Pixels,width*4,0);
+                                w.Ready.Set();
+                                w.Free.WaitOne();
+                            }
+                        }
+                    }catch(Exception e){w.Error=e;}
+                    finally{
+                        w.Ready.Set();
+                        Dispatcher.CurrentDispatcher.InvokeShutdown();
+                    }
+                }){IsBackground=true,Name="Singlight UHD "+lane};
+                w.Thread.SetApartmentState(ApartmentState.STA);
+                w.Thread.Start();pool.Add(w);
+            }
+            byte[] last=null;
+            for(int pos=0;pos<frames;pos+=step){
+                var w=pool[(pos/step)%workers];
+                w.Ready.WaitOne();
+                token.ThrowIfCancellationRequested();
+                if(w.Error!=null)throw new MovieWorkerFailure(w.Error);
+                last=w.Pixels;
+                output.Write(last,0,last.Length);
+                w.Free.Set();
+                if(pos%(step*6)==0)progress(pos/step);
+            }
+            return last;
+        }finally{
+            Volatile.Write(ref stopping,true);
+            foreach(var w in pool)w.Free.Set();
+            foreach(var w in pool){
+                w.Thread.Join();w.Ready.Dispose();w.Free.Dispose();
+            }
+        }
+    }
     internal static async Task ExportLive(Project song,Arrangement score,PartAudio source,int mode,int zoom,
         string path,bool replace,CancellationToken token,Action<double> progress,Result take=null,int? visualMode=null,Studio.VideoResolution resolution=null,VideoStyle style=VideoStyle.Karaoke,bool branded=false,Action<string> encoderChanged=null,
         Func<int,int,CancellationToken,string> probe=null){
@@ -618,26 +712,19 @@ namespace VoiceRoom {
             var cpu="libx264 -preset veryfast -crf 17"+(density==2?" -threads:v "+Math.Min(8,Environment.ProcessorCount):"");
             double highest=0;
             Action<double> report=value=>progress(highest=Math.Max(highest,value));
+            // Bound GPU contexts and memory, and leave cores available to the encoder.
+            int workers=density==2&&Environment.Is64BitProcess&&frames>=step*12?Math.Min(4,Environment.ProcessorCount/2):1;
             for(;;){
               token.ThrowIfCancellationRequested();
               if(encoderChanged!=null)encoderChanged(CodecName(hardware));
               report(0);
               bool encoderFailed=false;
               try{
-                var screen=new LyricStage{LiveControls=true,CornerRadius=new CornerRadius(0)};
-                screen.PrepareExport(style,density);screen.Artwork(song,640*density);screen.SetScale(zoom);screen.Reset(score,visualMode??(recorded==null?mode:0));
                 var rect=new Rect(0,0,width/density,height/density);
-                FrameworkElement composition=screen;
-                if(branded){
-                    var layers=new Grid();
-                    layers.Children.Add(screen);layers.Children.Add(VideoBrand.Badge());
-                    composition=layers;
-                }
-                composition.Measure(rect.Size);composition.Arrange(rect);composition.UpdateLayout();
-                var frame=new System.Windows.Media.Imaging.RenderTargetBitmap(width,height,96*density,96*density,PixelFormats.Pbgra32);
-                var pixels=new byte[width*height*4];
-                var samples=new byte[step*4];
-                var spectrum=new OutputWindow(2,origin*2);
+                Func<MovieStage> create=()=>new MovieStage(song,score,visualMode??(recorded==null?mode:0),zoom,style,branded,density,rect,origin);
+                var stage=workers>1?null:create();
+                var frame=workers>1&&!branded?null:new System.Windows.Media.Imaging.RenderTargetBitmap(width,height,96*density,96*density,PixelFormats.Pbgra32);
+                byte[] pixels=workers>1?null:new byte[width*height*4];
                 string args="-nostdin -hide_banner -loglevel error -f rawvideo -pix_fmt bgra -s "+width+"x"+height+" -framerate 30 -i pipe:0 "+
                     "-f s16le -ar 48000 -ac 2 -i "+Singlight.Studio.Q(raw)+
                     (branded?" -vf tpad=stop_mode=clone:stop="+(fps*VideoBrand.HoldSeconds-1)+
@@ -646,26 +733,32 @@ namespace VoiceRoom {
                     " -pix_fmt yuv420p -c:a aac -b:a 256k -movflags +faststart -n "+Singlight.Studio.Q(video);
                 var start=new System.Diagnostics.ProcessStartInfo(Audio.Ffmpeg,args){
                     UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true};
-                using(var pcm=File.OpenRead(raw))
+                using(var pcm=workers>1?null:File.OpenRead(raw))
                 using(var enc=System.Diagnostics.Process.Start(start)){
                     var errors=enc.StandardError.ReadToEndAsync();
+                    Task writing=null;
                     using(token.Register(()=>{try{if(!enc.HasExited)enc.Kill();}catch(InvalidOperationException){}})){
                         try{
                             var output=enc.StandardInput.BaseStream;
                             double totalFrames=Math.Ceiling(frames/(double)step)+(branded?VideoBrand.FadeFrames+1:0);
-                            for(int pos=0;pos<frames;pos+=step){
+                            if(workers>1){
+                                IProgress<int> updates=new Progress<int>(index=>report(index/totalFrames));
+                                pixels=await Task.Run(()=>RenderMovie(create,workers,raw,frames,width,height,output,token,updates.Report),token);
+                            }else for(int pos=0;pos<frames;pos+=step){
                                 token.ThrowIfCancellationRequested();
-                                int count=pcm.Read(samples,0,samples.Length);
-                                spectrum.Write(samples,count);
-                                screen.Paint((origin+pos)/(double)Audio.Rate,null,spectrum);
-                                screen.UpdateLayout();
-                                frame.Clear();frame.Render(composition);frame.CopyPixels(pixels,width*4,0);
-                                await output.WriteAsync(pixels,0,pixels.Length,token);
+                                stage.Advance(pcm,pos,frame);
+                                // Only CopyPixels overwrites the shared transfer buffer.
+                                if(writing!=null)await writing;
+                                token.ThrowIfCancellationRequested();
+                                frame.CopyPixels(pixels,width*4,0);
+                                if(density==2)writing=Task.Run(()=>output.Write(pixels,0,pixels.Length),token);
+                                else await output.WriteAsync(pixels,0,pixels.Length,token);
                                 if(pos%(step*6)==0){
                                     report((pos/step)/totalFrames);
                                     await Dispatcher.Yield(DispatcherPriority.Background);
                                 }
                             }
+                            if(writing!=null)await writing;
                             // Only the silent tail dissolves. Retain the last song frame
                             // and let FFmpeg repeat the final crisp QR frame for the hold.
                             if(branded){
@@ -714,10 +807,18 @@ namespace VoiceRoom {
                             // file handles to be closed even if HasExited just changed.
                             if(!enc.HasExited)try{enc.Kill();}catch(InvalidOperationException){}
                             enc.WaitForExit();
+                            // A render error can leave one pipe write pending. Drain it after
+                            // shutdown without masking the original exception.
+                            if(writing!=null)try{writing.Wait();}catch(AggregateException){}
                         }
                     }
                 }
                 break;
+              }catch(MovieWorkerFailure ex){
+                token.ThrowIfCancellationRequested();
+                System.Diagnostics.Trace.WriteLine(ex);
+                workers=1;
+                File.Delete(video);
               }catch(IOException){
                 token.ThrowIfCancellationRequested();
                 if(!encoderFailed||hardware==null)throw;
@@ -977,11 +1078,12 @@ namespace VoiceRoom {
         foreach(var line in A.Rows()){
             var start=line.First();
             var direction=LyricStage.Flow(String.Join(" ",line.Select(w=>w.Text)));
-            var wrap=new WrapPanel{FlowDirection=direction,Margin=new Thickness(0,count>0&&start.BreakBefore?28:2,0,2)};
+            bool paragraph=count>0&&start.BreakBefore;
+            var wrap=new WrapPanel{FlowDirection=direction,Tag=paragraph,Margin=LineMargin(paragraph)};
             foreach(var w in line){
                 int id=count++;
                 var chip=new ThemePicker.LyricWord{InkRole=SheetInk(w.Role),Background=Brushes.Transparent,Child=new TextBlock{Text=w.Text,FontFamily=editorFace,FontWeight=sheetFont.Weight,FontSize=wordSize},
-                    Margin=new Thickness(0,1,1,1),Padding=new Thickness(4,3,4,4),Cursor=Cursors.Hand,CornerRadius=new CornerRadius(6),BorderThickness=new Thickness(0,0,0,2),
+                    Margin=new Thickness(0,1,1,1),Padding=WordPadding(),Cursor=Cursors.Hand,CornerRadius=new CornerRadius(6),BorderThickness=new Thickness(0,0,0,2),
                     ToolTip=RoleName(w.Role)};
                 ((TextBlock)chip.Child).SetResourceReference(TextBlock.ForegroundProperty,"Sl"+chip.InkRole);
                 ((TextBlock)chip.Child).SizeChanged+=WordResized;
@@ -1017,6 +1119,31 @@ namespace VoiceRoom {
     void WordResized(object sender,SizeChangedEventArgs e){
         var text=(TextBlock)sender;
         if(text.Foreground==wordFill)SizeWordFill(text);
+    }
+    internal string PickSheetInk(UIElement root,Point point){
+        if(book==null||chips.Count==0||!View.IsVisible||!root.IsAncestorOf(View))return null;
+        var menu=UI<Border>("CorrectionMenu");
+        if(menu.IsVisible&&new Rect(menu.RenderSize).Contains(root.TranslatePoint(point,menu)))return null;
+        var scroll=UI<ScrollViewer>("Scroll");
+        if(!scroll.IsVisible||!new Rect(scroll.RenderSize).Contains(root.TranslatePoint(point,scroll)))return null;
+        var rows=UI<StackPanel>("Rows");
+        var p=root.TranslatePoint(point,rows);
+        if(!new Rect(rows.RenderSize).Contains(p))return null;
+        // Other lines can still be waiting for layout while this line is visible.
+        foreach(WrapPanel line in rows.Children){
+            var local=rows.TranslatePoint(p,line);
+            if(local.Y<0||local.Y>line.ActualHeight)continue;
+            foreach(ThemePicker.LyricWord word in line.Children){
+                var box=new Rect(word.RenderSize);
+                box.Inflate(1,1);
+                if(box.Contains(line.TranslatePoint(local,word)))return word.PickInk(root,point);
+            }
+        }
+        return null;
+    }
+    internal void RefreshWordInk(){
+        // The active gradient holds color values, unlike the other words' live brushes.
+        if(current>=0)PaintChip(current);
     }
     void PaintChip(int i){
         if(i<0||i>=chips.Count||book==null||i>=A.Words.Length)return;
@@ -1282,6 +1409,10 @@ namespace VoiceRoom {
         if(speaker.Ended){
             string error=speaker.Error;Pause();
             if(error!=null){Save();Status("Playback paused. "+error+" Press Play to retry.");return;}
+            if(shown&&!inTake&&!scrub&&audio!=null&&View.IsEnabled&&
+                UI<System.Windows.Controls.Primitives.ToggleButton>("LiveLoop").IsChecked==true){
+                Play(0);return;
+            }
             now=reviewing?Math.Min(now,project.Duration):project.Duration;
             reviewing=false;B("PreviewTake").Content="Play mastered mix";
         }else now=speaker.Seconds+playbackOffset;

@@ -38,7 +38,7 @@ namespace Singlight {
         // A native spelling is often printed in parentheses after a Latin name.
         clean=Regex.Replace(clean,@"(?i)([a-z])\s*\(([א-תа-яё][^()]{0,100})\)","$1 / $2");
         clean=Regex.Replace(clean,@"(?i)([א-תа-яё])\s*\(([a-z][^()]{0,100})\)","$1 / $2");
-        foreach(string part in Regex.Split(clean,@"(?i)\s*[,;/&、，]\s*|\s+(?:feat\.?|ft\.?|featuring|x|עם|ו|и)\s+").Take(12)){
+        foreach(string part in Regex.Split(clean,@"(?i)\s*[,;/&、，]\s*|\s+(?:feat\.?|ft\.?|featuring|x|\+|עם|ו|и)\s+").Take(12)){
             string name=Regex.Replace(part,@"\s+"," ").Trim();
             if(name.Length>160||Key(name)=="")continue;
             // Hebrew prefixes the conjunction to the next name. Avoid

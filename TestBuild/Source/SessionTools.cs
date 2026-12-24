@@ -417,15 +417,26 @@ namespace VoiceRoom {
     }
     // Keep the warning and actions visible even when a project lists many files.
     Window RemovalPrompt(string title,string detail,string warning,string action){
-        var dialog=new Window{Owner=Win,Title=title,WindowStyle=WindowStyle.ToolWindow,ShowInTaskbar=false,
+        var dialog=new Window{Owner=Win,Title=title,WindowStyle=WindowStyle.None,AllowsTransparency=true,ShowInTaskbar=false,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,
             FontFamily=Win.FontFamily,FontSize=14,UseLayoutRounding=true,SizeToContent=SizeToContent.Height,
-            Width=Math.Min(466,SystemParameters.WorkArea.Width-32),Background=StudioColors.Snapshot("Panel"),Foreground=StudioColors.Snapshot("Text")};
+            Width=Math.Min(498,SystemParameters.WorkArea.Width-12),Background=Brushes.Transparent,Foreground=StudioColors.Snapshot("Text")};
         dialog.Resources.MergedDictionaries.Add(Win.Resources);
-        dialog.SourceInitialized+=delegate{ThemeCaption(dialog);};
         var body=new StackPanel{Margin=new Thickness(22,20,22,20)};
-        dialog.Content=body;
-        var heading=new DockPanel{Margin=new Thickness(0,0,0,14)};
+        var panel=new Border{Margin=new Thickness(16),Background=StudioColors.Snapshot("Panel"),
+            BorderBrush=StudioColors.Snapshot("Edge"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(12)};
+        // Keep the shadow off the text so the lettering stays crisp.
+        var frame=new Grid();
+        frame.Children.Add(new Border{Margin=panel.Margin,CornerRadius=panel.CornerRadius,Background=panel.Background,
+            Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=14,ShadowDepth=3,Opacity=.22}});
+        panel.Child=body;frame.Children.Add(panel);dialog.Content=frame;
+        var heading=new DockPanel{Margin=new Thickness(0,0,0,14),Background=Brushes.Transparent};
+        heading.MouseLeftButtonDown+=delegate{dialog.DragMove();};
+        var close=new Button{Content="\uE711",FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=13,
+            Width=32,Height=32,Padding=new Thickness(0),Margin=new Thickness(10,0,0,0),ToolTip="Close"};
+        System.Windows.Automation.AutomationProperties.SetName(close,"Close");
+        close.Click+=delegate{dialog.DialogResult=false;};
+        DockPanel.SetDock(close,Dock.Right);heading.Children.Add(close);
         var icon=new TextBlock{Text="\uE74D",FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=17,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Foreground=StudioColors.Snapshot("Danger")};
         heading.Children.Add(new Border{Background=StudioColors.Snapshot("DangerWash"),Width=34,Height=34,CornerRadius=new CornerRadius(10),Child=icon,Margin=new Thickness(0,0,12,0)});
         heading.Children.Add(new TextBlock{Text=title,TextWrapping=TextWrapping.Wrap,FontSize=19,FontWeight=FontWeights.SemiBold});
@@ -491,8 +502,6 @@ namespace VoiceRoom {
     bool OnProjects{get{return pages.SelectedIndex==3;}}
     int libraryVersion;
     readonly Dictionary<ListedProject,CheckBox> cards=new Dictionary<ListedProject,CheckBox>();
-    MediaPlayer libraryPlayer;
-    Button previewButton;
     // Coordinates stay in the scrolling content so the anchor stays on the
     // original card when the user scrolls to reach another row.
     sealed class ProjectDrag {
@@ -620,10 +629,10 @@ namespace VoiceRoom {
         size.ValueChanged+=delegate{grid.ItemWidth=size.Value;Preferences.Data.ProjectCardSize=(int)size.Value;};
         Btn("ClearSelection").Click+=delegate{SelectCards(null);};
         Btn("DeleteSelected").Click+=delegate{DeleteCards(cards.Where(p=>p.Value.IsChecked==true).Select(p=>p.Key).ToArray());};
-        Win.Closed+=delegate{EndProjectDrag(false);StopCard();libraryVersion++;};
+        Win.Closed+=delegate{EndProjectDrag(false);libraryVersion++;};
     }
     void LeaveProjects(){
-        EndProjectDrag(false);libraryVersion++;StopCard();cards.Clear();Get<WrapPanel>("ProjectCards").Children.Clear();
+        EndProjectDrag(false);libraryVersion++;cards.Clear();Get<WrapPanel>("ProjectCards").Children.Clear();
         Preferences.Save();
     }
     void SelectionCount(){
@@ -634,7 +643,7 @@ namespace VoiceRoom {
         Btn("DeleteSelected").Visibility=Btn("ClearSelection").Visibility=n>0?Visibility.Visible:Visibility.Collapsed;
     }
     async void RefreshProjects(){
-        EndProjectDrag(false);StopCard();
+        EndProjectDrag(false);
         int version=++libraryVersion;
         var root=Preferences.Data.Destination;
         var files=Preferences.Data.RecentVideos;
@@ -656,8 +665,6 @@ namespace VoiceRoom {
     static void ReadCard(ListedProject item,Project song){
         item.Live=PlayAsLyrics(song);item.Draft=song.Pending&&!item.Live;
         item.Duration=Time(song.Duration);
-        item.Audio=song.ForListening("Instrumental.mp3");
-        if(!File.Exists(item.Audio))item.Audio=song.PathFor("Karaoke.mp4");
         try{
             string path=Singlight.YouTube.ProjectCover(song);
             if(File.Exists(path)){
@@ -677,32 +684,16 @@ namespace VoiceRoom {
             if(last!=null){item.Key=last.Key;item.Latest=last.Stored;}
         }catch(IOException){}catch(UnauthorizedAccessException){}
     }
-    void StopCard(){
-        if(libraryPlayer!=null){var player=libraryPlayer;libraryPlayer=null;player.Close();}
-        if(previewButton!=null){previewButton.Content="Preview";previewButton=null;}
-    }
-    void PreviewCard(ListedProject item,Button button){
-        bool stop=button==previewButton;StopCard();
-        if(stop||Locked||!OnProjects)return;
-        try{
-            var player=libraryPlayer=new MediaPlayer{Volume=Slide("PreviewVolume").Value/100};
-            previewButton=button;button.Content="Stop";
-            player.MediaEnded+=delegate{if(player==libraryPlayer)StopCard();};
-            player.MediaFailed+=(s,e)=>{if(player==libraryPlayer){StopCard();Alert(e.ErrorException);}};
-            player.Open(new Uri(item.Audio,UriKind.Absolute));player.Play();
-        }catch(Exception ex){StopCard();Alert(ex);}
-    }
-    enum LibraryAction {Open,Mix,Video,Export}
+    enum LibraryAction {Open,Video,Export}
     bool CurrentMix(ListedProject item){
         return IsCurrentProject(item)&&Have&&(activeTake!=null||composite!=null||result!=null);
     }
     async Task CardAction(ListedProject item,LibraryAction action){
         if(!OnProjects||Locked||ToolsOpen)return;
-        StopCard();
         try{
             bool same=IsCurrentProject(item);
             bool mix=CurrentMix(item)||item.Takes>0;
-            if(!mix&&(action==LibraryAction.Mix||action==LibraryAction.Export)){
+            if(!mix&&action==LibraryAction.Export){
                 Label("ProjectCount").Text="Record a take first.";return;
             }
             if(item.Draft){if(maker.Busy)Label("ProjectCount").Text="Finish the current conversion first.";else Make(item.FileName);return;}
@@ -736,8 +727,7 @@ namespace VoiceRoom {
                 if(selected!=2)return;
             }
             if(video)CreateVideo(recordParts==null);
-            else if(action==LibraryAction.Export)Export();
-            else Listen();
+            else Export();
         }catch(Exception ex){Alert(ex);}
     }
     Border ProjectCard(ListedProject item){
@@ -745,7 +735,7 @@ namespace VoiceRoom {
         var card=new Border{Child=content,CornerRadius=new CornerRadius(14),Margin=new Thickness(6),
             Background=BrushFor("Panel"),BorderBrush=BrushFor("Edge"),BorderThickness=new Thickness(1),Padding=new Thickness(10)};
         var art=new Grid{ClipToBounds=true};
-        var open=new Button{Padding=new Thickness(0),Content=art,Background=Brushes.Transparent,ToolTip="Open "+item.Caption+"\n"+item.FileName};
+        var open=new Button{Template=(ControlTemplate)Win.FindResource("ImageTarget"),Padding=new Thickness(0),Content=art,Background=Brushes.Transparent,ToolTip="Open "+item.Caption+"\n"+item.FileName};
         var cover=new Border{CornerRadius=new CornerRadius(9),Background=item.Cover==null?BrushFor("AccentWash"):new ImageBrush(item.Cover){Stretch=Stretch.UniformToFill}};
         if(item.Cover==null)cover.Child=new TextBlock{Text="♫",Foreground=BrushFor("AccentText"),FontSize=40,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         art.Children.Add(cover);
@@ -756,7 +746,7 @@ namespace VoiceRoom {
         top.SizeChanged+=delegate{art.Width=Math.Max(1,top.ActualWidth);open.Height=art.Height=Math.Round(art.Width*.56);};
         var tick=new CheckBox{ToolTip="Select "+item.Caption,IsThreeState=false};
         System.Windows.Automation.AutomationProperties.SetName(tick,"Select "+item.Caption);
-        var selector=new Border{Child=tick,Background=BrushFor("Panel"),CornerRadius=new CornerRadius(7),Padding=new Thickness(4,3,0,3),
+        var selector=new Border{Child=tick,Background=BrushFor("Panel"),CornerRadius=new CornerRadius(10),Padding=new Thickness(4,3,4,3),
             VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(7)};
         selector.SetBinding(UIElement.VisibilityProperty,new System.Windows.Data.Binding("Visibility"){Source=Btn("ClearSelection")});
         top.Children.Add(selector);card.Tag=tick;
@@ -774,14 +764,7 @@ namespace VoiceRoom {
         content.Children.Add(new TextBlock{Text=String.IsNullOrWhiteSpace(item.Artist)?"Unknown artist":item.Artist,ToolTip=details+"\n"+item.FileName,
             TextTrimming=TextTrimming.CharacterEllipsis,Foreground=BrushFor("Subtle"),FontSize=13,Margin=new Thickness(1,0,0,3)});
         bool mix=item.Takes>0||CurrentMix(item);
-        content.Children.Add(new TextBlock{Text=details,FontSize=11,Foreground=BrushFor("Subtle"),Margin=new Thickness(1,0,0,10),TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=item.FileName});
-        var actions=new System.Windows.Controls.Primitives.UniformGrid{Columns=2};
-        var preview=new Button{Content="Preview",FontSize=13,Height=32,Padding=new Thickness(1),Margin=new Thickness(0,0,3,0),ToolTip="Listen to the backing track"};
-        var playMix=new Button{Content=mix?"Play mix":"No take",FontSize=13,Height=32,Padding=new Thickness(1),Margin=new Thickness(3,0,0,0),IsEnabled=mix,
-            Background=BrushFor(mix?"Accent":"Tray"),Foreground=BrushFor(mix?"OnAccent":"Subtle"),ToolTip="Play your mix in Record"};
-        preview.Click+=delegate{PreviewCard(item,preview);};
-        playMix.Click+=async delegate{await CardAction(item,LibraryAction.Mix);};
-        actions.Children.Add(preview);actions.Children.Add(playMix);content.Children.Add(actions);
+        content.Children.Add(new TextBlock{Text=details,FontSize=11,Foreground=BrushFor("Subtle"),Margin=new Thickness(1,0,0,1),TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=item.FileName});
         var menu=new ContextMenu{FontFamily=Win.FontFamily,FontSize=14,Template=(ControlTemplate)Win.Resources["ProjectMenu"]};
         Action<string,LibraryAction> option=(title,command)=>{
             var entry=new MenuItem{Header=title,Foreground=BrushFor("Text"),Template=(ControlTemplate)Win.Resources["CardOption"]};
@@ -793,7 +776,6 @@ namespace VoiceRoom {
             entry.Click+=async delegate{await CardAction(item,command);};menu.Items.Add(entry);
         };
         option("Open project",LibraryAction.Open);
-        if(mix)option("Play mixed version",LibraryAction.Mix);
         option("Create video…",LibraryAction.Video);
         option("Export recorded mix…",LibraryAction.Export);
         var remove=new MenuItem{Header="Delete project…",Foreground=BrushFor("Danger"),Template=(ControlTemplate)Win.Resources["ProjectDelete"]};
@@ -803,7 +785,6 @@ namespace VoiceRoom {
     }
     void DeleteCards(ListedProject[] items){
         if(items.Length==0||!OnProjects||Locked)return;
-        StopCard();
         if(items.Length==1){DeleteProject(items[0]);if(!File.Exists(items[0].FileName))RefreshProjects();return;}
         int done=0;
         try{
@@ -820,7 +801,7 @@ namespace VoiceRoom {
 
 
     sealed class ListedProject {
-        internal string FileName,Caption,Artist,Duration,Audio,Latest;
+        internal string FileName,Caption,Artist,Duration,Latest;
         internal DateTime Modified;
         internal bool Live,Draft;
         internal int Takes,Key;

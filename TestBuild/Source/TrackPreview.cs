@@ -84,7 +84,14 @@ namespace VoiceRoom {
         transport.SizeChanged+=delegate{
             // Keep the seek bar usable when Session and Vocal studio are open.
             double width=transport.ActualWidth;
-            bool stacked=width<(recordFull?1060:790);
+            var volumes=Get<StackPanel>("RecordVolumes");
+            bool separate=width<(recordFull?1100:830);
+            Grid.SetRow(volumes,separate?2:1);
+            Grid.SetColumn(volumes,separate?0:2);
+            Grid.SetColumnSpan(volumes,separate?3:1);
+            double available=width-(recordFull?250:0)-(separate?0:435);
+            Slide("Monitor").Width=Slide("PreviewVolume").Width=Math.Max(54,Math.Min(154,Math.Floor((available-174)/2)));
+            bool stacked=width<450;
             var bar=Get<DockPanel>("AudioPreviewBar");
             Grid.SetRow(bar,stacked?0:1);
             Grid.SetColumn(bar,stacked?0:1);
@@ -167,15 +174,17 @@ namespace VoiceRoom {
             Label("TrackNow").Text=StampTrack(v);
             if(recordDisplay!=null){
                 recordDisplay.SetMode(TakeTimeline&&selected==2?recordParts.FinalMode:recordParts.Mode);
-                recordDisplay.Paint(v,trackPreview??play);
+                recordDisplay.Paint(v,trackPreview??play,directClock:Recording||trackPreview!=null,recording:Recording);
             }
         }finally{drawingTrack=false;}
     }
+    bool LoopTrack{get{return OnRecord&&HasTrack&&stage==null&&!Locked&&!ToolsOpen&&Get<ToggleButton>("TrackLoop").IsChecked==true;}}
     void TickTrackPreview(){
         if(trackPreview!=null){
             if(trackPreview.Ended){
                 string error=trackPreview.Error;StopTrackPreview(true);Refresh();
                 if(!String.IsNullOrEmpty(error))Say(error);
+                else if(LoopTrack)SeekTrack(0,true);
             }else {trackTime=trackPreview.Seconds;DrawTrack(trackTime);}
         }else if(play!=null&&HasTrack&&stage==null&&!scrubbingTrack){
             double seconds=VideoClock()??0;

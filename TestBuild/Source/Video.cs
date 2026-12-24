@@ -184,7 +184,7 @@ namespace VoiceRoom {
         dock.Content=view;
         monitor=(Slider)view.FindName("VideoMonitor");
         volume=(Slider)view.FindName("VideoVolume");
-        monitor.Style=volume.Style=(Style)owner.FindResource(typeof(Slider));
+        monitor.Style=volume.Style=(Style)owner.FindResource("VolumeSlider");
         Studio.LinkVolume(monitor,(Slider)owner.FindName("Monitor"));
         Studio.LinkVolume(volume,(Slider)owner.FindName("PreviewVolume"));
         mute=(Button)view.FindName("Mute");
@@ -210,6 +210,16 @@ namespace VoiceRoom {
             double at=Math.Max(0,Math.Min(duration-.06,part*duration));
             if(active()||(!Previewing&&mixReady()))seekTake(at);else PlayFrom(at);
         });
+        timeline.PreviewMouseWheel+=(sender,e)=>{
+            if(locked||recording||duration<=0||timeline.IsMouseCaptured)return;
+            e.Handled=true;
+            int steps=PointerBars.WheelSteps(timeline,e.Delta);
+            if(steps==0)return;
+            double at=Math.Max(0,Math.Min(duration-.06,PreviewTime+steps));
+            if(active()||(!Previewing&&mixReady()))seekTake(at);
+            else if(Previewing)PlayFrom(at);
+            else ShowFrame(at);
+        };
         owner.PreviewKeyDown+=Keys;
         timer.Tick+=delegate{Update();};
         Controls(false,false);
@@ -246,7 +256,8 @@ namespace VoiceRoom {
     public void Controls(bool busy,bool live){
         locked=busy;recording=live;LevelChanged();
         record.Visibility=floating==null?Visibility.Collapsed:Visibility.Visible;
-        record.Content=live?"■   Stop":"●   Record";
+        record.Tag=live?"Recording":null;
+        record.Content=live?"Recording":"Record";
         record.IsEnabled=!busy;preview.IsEnabled=!busy&&!live&&!active();
         preview.Content=Previewing?"Ⅱ   Pause":"▶   Preview";
         status.Text=live?"RECORDING":busy?"WORKING":Previewing?"PREVIEW":active()?"PLAYING":"VIDEO";

@@ -1,22 +1,5 @@
 <UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Background="{DynamicResource SlCanvas}" Foreground="{DynamicResource SlText}" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
- <UserControl.Resources>
-  <Style TargetType="Button">
-   <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="15,0"/>
-   <Setter Property="Height" Value="38"/><Setter Property="Foreground" Value="{DynamicResource SlText}"/>
-   <Setter Property="Background" Value="{DynamicResource SlControl}"/><Setter Property="Cursor" Value="Hand"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-    <Border x:Name="Face" CornerRadius="9" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-     <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
-    </Border>
-    <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".8"/></Trigger>
-     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".65"/></Trigger>
-     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".38"/></Trigger>
-    </ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
-  </Style>
- </UserControl.Resources>
  <Grid Background="{DynamicResource SlCanvas}">
   <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="18"/><RowDefinition Height="46"/><RowDefinition Height="44"/></Grid.RowDefinitions>
   <Border Background="Black">
@@ -39,25 +22,19 @@
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center" ToolTip="Listening volume only. Your microphone and saved mix stay unchanged.">
     <Button x:Name="Mute" Height="28" Width="68" Margin="0,0,14,0" FontSize="13" Padding="4,0" Foreground="{DynamicResource SlSecond}">Mute</Button>
     <StackPanel Width="96" Margin="0,0,0,0" VerticalAlignment="Center" ToolTip="Headphone volume while recording. Your microphone level and saved mix stay unchanged.">
-     <DockPanel>
-      <TextBlock DockPanel.Dock="Right" Text="{Binding Value, ElementName=VideoMonitor, StringFormat={}{0:0}%}" FontSize="12" Foreground="{DynamicResource SlSecond}"/>
       <TextBlock Text="Monitor" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SlSubtle}"/>
-     </DockPanel>
-     <Slider x:Name="VideoMonitor" Margin="0,-5,0,0" Minimum="0" Maximum="100" Value="85" SmallChange="1" LargeChange="5" AutomationProperties.Name="Monitor volume"/>
+     <Slider x:Name="VideoMonitor" Margin="0,-3,0,0" Minimum="0" Maximum="100" Value="85" SmallChange="1" LargeChange="5" AutomationProperties.Name="Monitor volume"/>
     </StackPanel>
     <StackPanel Width="96" Margin="14,0,0,0" VerticalAlignment="Center" ToolTip="Listening volume for previews and recorded mixes across all tabs. Your saved mix stays unchanged.">
-     <DockPanel>
-      <TextBlock DockPanel.Dock="Right" Text="{Binding Value, ElementName=VideoVolume, StringFormat={}{0:0}%}" FontSize="12" Foreground="{DynamicResource SlSecond}"/>
       <TextBlock Text="Preview" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SlSubtle}"/>
-     </DockPanel>
-     <Slider x:Name="VideoVolume" Margin="0,-5,0,0" Minimum="0" Maximum="100" Value="68" SmallChange="1" LargeChange="5" AutomationProperties.Name="Preview volume"/>
+     <Slider x:Name="VideoVolume" Margin="0,-3,0,0" Minimum="0" Maximum="100" Value="68" SmallChange="1" LargeChange="5" AutomationProperties.Name="Preview volume"/>
     </StackPanel>
    </StackPanel>
    <TextBlock x:Name="TitleText" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
   </DockPanel>
   <Viewbox Grid.Row="3" StretchDirection="DownOnly" Margin="10,0,10,6"><Grid Width="612" Height="38">
    <StackPanel Orientation="Horizontal">
-    <Button x:Name="Capture" Background="{DynamicResource SlCoral}" Foreground="{DynamicResource SlOnCoral}" Width="118" ToolTip="Record from the beginning or stop  •  Ctrl + R">●   Record</Button>
+    <Button x:Name="Capture" ContentTemplate="{DynamicResource RecordingIndicator}" Background="{DynamicResource SlCoral}" Foreground="{DynamicResource SlOnCoral}" Width="118" ToolTip="Record from the beginning or stop  •  Ctrl + R">Record</Button>
     <Button x:Name="Audition" Margin="10,0,16,0" Width="116" ToolTip="Play backing track without recording  •  Space">▶   Preview</Button>
     <TextBlock x:Name="VideoState" FontSize="12" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource SlSecond}"/>
    </StackPanel>

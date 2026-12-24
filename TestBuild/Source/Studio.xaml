@@ -5,19 +5,6 @@
   <shell:WindowChrome CaptionHeight="28" CornerRadius="0" GlassFrameThickness="0" ResizeBorderThickness="6" UseAeroCaptionButtons="False"/>
  </shell:WindowChrome.WindowChrome>
  <Window.Resources>
-   <!-- Keep the whole button clickable around the compact visible tile. -->
-   <ControlTemplate x:Key="CompactRecordButton" TargetType="Button">
-    <Grid Background="Transparent">
-     <Border x:Name="Tile" Height="24" MaxWidth="24" CornerRadius="6" Background="{DynamicResource SlControl}">
-      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-     </Border>
-    </Grid>
-    <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tile" Property="Opacity" Value=".81"/></Trigger>
-     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Tile" Property="Opacity" Value=".6"/></Trigger>
-     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Tile" Property="Opacity" Value=".38"/></Trigger>
-    </ControlTemplate.Triggers>
-   </ControlTemplate>
    <PathGeometry x:Key="ExpandCorners" Figures="M1,5 V1 H5 M9,1 H13 V5 M13,9 V13 H9 M5,13 H1 V9"/>
    <PathGeometry x:Key="RestoreCorners" Figures="M1,5 H5 V1 M9,1 V5 H13 M13,9 H9 V13 M5,13 V9 H1"/>
    <PathGeometry x:Key="SettingsGear" Figures="M7.04,3.22 L7.47,1.55 Q7.6,1 8.18,1 L9.82,1 Q10.4,1 10.53,1.55 L10.96,3.22 A6.1,6.1 0 0 1 11.7,3.53
@@ -35,34 +22,75 @@
        <Border x:Name="PART_Indicator" HorizontalAlignment="Left" Background="{DynamicResource SlSlider}" CornerRadius="4"/>
      </Grid>
    </ControlTemplate>
+   <!-- The switch is visual only. CheckBox keeps its keyboard, binding and accessibility behavior. -->
+   <LinearGradientBrush x:Key="SwitchRim" StartPoint="0,0" EndPoint="0,1">
+    <GradientStop Color="#50000000" Offset="0"/>
+    <GradientStop Color="#16000000" Offset=".52"/>
+    <GradientStop Color="#A0FFFFFF" Offset="1"/>
+   </LinearGradientBrush>
+   <LinearGradientBrush x:Key="SwitchWell" StartPoint="0,0" EndPoint="0,1">
+    <GradientStop Color="#60000000" Offset="0"/>
+    <GradientStop Color="#10000000" Offset=".44"/>
+    <GradientStop Color="#2CFFFFFF" Offset="1"/>
+   </LinearGradientBrush>
+   <LinearGradientBrush x:Key="SwitchPolish" StartPoint="0,0" EndPoint="0,1">
+    <GradientStop Color="#65FFFFFF" Offset="0"/>
+    <GradientStop Color="#1CFFFFFF" Offset=".48"/>
+    <GradientStop Color="#32000000" Offset="1"/>
+   </LinearGradientBrush>
    <Style TargetType="CheckBox">
     <Setter Property="Foreground" Value="{DynamicResource SlText}"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Padding" Value="0"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
-     <DockPanel x:Name="Root" Background="Transparent" MinHeight="22">
-      <Grid Width="20" Height="20" Margin="0,0,4,0">
-       <Border x:Name="Halo" BorderThickness="1" CornerRadius="7" BorderBrush="Transparent"/>
-       <Border x:Name="Box" Margin="2" Background="{DynamicResource SlTray}" CornerRadius="5" BorderThickness="1" BorderBrush="{DynamicResource SlSubtle}"/>
-       <Path x:Name="Tick" Visibility="Hidden" Stroke="{DynamicResource SlOnAccent}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M5.6,10 L8.7,13.1 14.4,6.9"/>
-      </Grid>
-      <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" Margin="{TemplateBinding Padding}"/>
-     </DockPanel>
+     <Border x:Name="Root" Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}" CornerRadius="7">
+      <DockPanel MinHeight="22">
+       <Grid x:Name="Switch" Width="42" Height="22" Margin="0,0,5,0" SnapsToDevicePixels="True">
+        <Border x:Name="FocusRing" CornerRadius="11" BorderThickness="1" BorderBrush="Transparent"/>
+        <Border Background="{StaticResource SwitchRim}" CornerRadius="11" Margin="0"/>
+        <Border x:Name="Track" CornerRadius="9" Margin="2" Background="{DynamicResource SlTray}" BorderBrush="{DynamicResource SlToggleShadowEdge}" BorderThickness="1">
+         <Border Tag="ToggleShadow" Background="{DynamicResource SlToggleShadowWell}" CornerRadius="8"/>
+        </Border>
+        <Grid x:Name="Thumb" Width="18" Height="16" HorizontalAlignment="Left" Margin="3,0">
+         <Grid.RenderTransform><TranslateTransform/></Grid.RenderTransform>
+         <Border CornerRadius="6" Background="#46000000" Margin="0,1,-1,-1"/>
+         <Border x:Name="Cap" CornerRadius="6" Background="{DynamicResource SlControl}" BorderBrush="{DynamicResource SlSubtle}" BorderThickness="1">
+          <Grid>
+           <Border CornerRadius="5" Background="{DynamicResource SlButtonHighlight}"/>
+           <Border x:Name="Polish" CornerRadius="5" Background="{StaticResource SwitchPolish}" BorderBrush="#70FFFFFF" BorderThickness="0,1,0,0"/>
+          </Grid>
+         </Border>
+        </Grid>
+       </Grid>
+       <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
+      </DockPanel>
+     </Border>
      <ControlTemplate.Triggers>
       <Trigger Property="IsChecked" Value="True">
-       <Setter TargetName="Box" Property="Background" Value="{DynamicResource SlAccent}"/>
-       <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource SlAccent}"/>
-       <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+       <Setter TargetName="Track" Property="Background" Value="{DynamicResource SlSwitchOn}"/>
+       <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+       <Trigger.EnterActions>
+        <BeginStoryboard><Storyboard>
+         <DoubleAnimation Storyboard.TargetName="Thumb" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" From="-18" To="0" Duration="0:0:0.13" DecelerationRatio="1" FillBehavior="Stop"/>
+        </Storyboard></BeginStoryboard>
+       </Trigger.EnterActions>
+       <Trigger.ExitActions>
+        <BeginStoryboard><Storyboard>
+         <DoubleAnimation Storyboard.TargetName="Thumb" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)" From="18" To="0" Duration="0:0:0.13" DecelerationRatio="1" FillBehavior="Stop"/>
+        </Storyboard></BeginStoryboard>
+       </Trigger.ExitActions>
       </Trigger>
       <Trigger Property="IsChecked" Value="{x:Null}">
-       <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
-       <Setter TargetName="Tick" Property="Data" Value="M6,10 L14,10"/>
-       <Setter TargetName="Tick" Property="Stroke" Value="{DynamicResource SlAccentText}"/>
+       <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Center"/>
       </Trigger>
-      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Halo" Property="BorderBrush" Value="{DynamicResource SlHandle}"/><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource SlAccent}"/></Trigger>
-      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Halo" Property="BorderBrush" Value="{DynamicResource SlAccent}"/></Trigger>
-      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Box" Property="Opacity" Value=".75"/></Trigger>
+      <Trigger Property="HasContent" Value="False"><Setter TargetName="Switch" Property="Margin" Value="0"/></Trigger>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Cap" Property="BorderBrush" Value="{DynamicResource SlText}"/></Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="BorderBrush" Value="{DynamicResource SlText}"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Polish" Property="Background" Value="{StaticResource SwitchWell}"/></Trigger>
       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Opacity" Value=".55"/></Trigger>
      </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
@@ -75,8 +103,11 @@
         IsChecked="{Binding IsExpanded,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}">
        <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
         <DockPanel Background="Transparent">
-         <Border x:Name="Badge" Width="16" Height="16" CornerRadius="5" Margin="1,0,6,0" Background="{DynamicResource SlControl}">
-          <Path x:Name="Chevron" Stroke="{DynamicResource SlSecond}" Data="M4.75,6.5 L8,9.75 11.25,6.5" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+         <Border x:Name="Badge" Width="16" Height="16" CornerRadius="4" Margin="1,0,6,0" Background="{DynamicResource SlControl}">
+          <Grid>
+           <Border x:Name="BadgeLight" CornerRadius="4" BorderBrush="#43000000" BorderThickness="1" Background="{DynamicResource RaisedLight}"/>
+           <Path x:Name="Chevron" Stroke="{DynamicResource SlSecond}" Data="M4.75,6.5 L8,9.75 11.25,6.5" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+          </Grid>
          </Border>
          <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
         </DockPanel>
@@ -88,7 +119,7 @@
          </Trigger>
          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Badge" Property="Background" Value="{DynamicResource SlAccent}"/><Setter TargetName="Chevron" Property="Stroke" Value="{DynamicResource SlOnAccent}"/></Trigger>
          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Badge" Property="Background" Value="{DynamicResource SlSecond}"/><Setter TargetName="Chevron" Property="Stroke" Value="{DynamicResource SlOnSecond}"/></Trigger>
-         <Trigger Property="IsPressed" Value="True"><Setter TargetName="Badge" Property="Opacity" Value=".75"/></Trigger>
+         <Trigger Property="IsPressed" Value="True"><Setter TargetName="BadgeLight" Property="Background" Value="{DynamicResource RaisedInset}"/></Trigger>
         </ControlTemplate.Triggers>
        </ControlTemplate></ToggleButton.Template>
       </ToggleButton>
@@ -99,17 +130,28 @@
      </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
    </Style>
+   <Style x:Key="PickerMenu" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource SlPanel}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource SlEdge}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Padding" Value="5,7"/>
+   </Style>
    <ControlTemplate x:Key="CardOption" TargetType="MenuItem">
     <Border x:Name="Row" CornerRadius="7" Padding="12,8" Background="Transparent">
-     <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+     <DockPanel>
+      <Path x:Name="Check" Visibility="Collapsed" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.6" Margin="0,0,9,0" Data="M0,5 L4,9 12,1" VerticalAlignment="Center"/>
+      <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+     </DockPanel>
     </Border>
     <ControlTemplate.Triggers>
+     <Trigger Property="IsChecked" Value="True"><Setter TargetName="Check" Property="Visibility" Value="Visible"/></Trigger>
      <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource SlAccentWash}"/></Trigger>
      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Row" Property="Opacity" Value=".45"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate>
    <ControlTemplate x:Key="ProjectMenu" TargetType="ContextMenu">
-    <Border Background="{DynamicResource SlPanel}" BorderBrush="{DynamicResource SlEdge}" BorderThickness="1" CornerRadius="11" Padding="4">
+    <Border Style="{StaticResource PickerMenu}">
      <ItemsPresenter/>
     </Border>
    </ControlTemplate>
@@ -126,37 +168,141 @@
      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Action" Property="Opacity" Value=".5"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate>
+   <!-- Shallow recessed rim, raised face and inset highlight shared by studio buttons. -->
+   <LinearGradientBrush x:Key="RaisedRim" StartPoint="0,0" EndPoint="0,1">
+    <GradientStop Color="#44000000" Offset="0"/>
+    <GradientStop Color="#18000000" Offset=".46"/>
+    <GradientStop Color="#94FFFFFF" Offset="1"/>
+   </LinearGradientBrush>
+   <LinearGradientBrush x:Key="RaisedLight" StartPoint="0,0" EndPoint="0,1">
+    <GradientStop Color="#42FFFFFF" Offset="0"/>
+    <GradientStop Color="#14FFFFFF" Offset=".52"/>
+    <GradientStop Color="#12000000" Offset="1"/>
+   </LinearGradientBrush>
+   <LinearGradientBrush x:Key="RaisedInset" StartPoint="0,0" EndPoint="0,1">
+    <GradientStop Color="#50000000" Offset="0"/>
+    <GradientStop Color="#12000000" Offset=".48"/>
+    <GradientStop Color="#22FFFFFF" Offset="1"/>
+   </LinearGradientBrush>
+   <!-- Static gradients keep the light independent of the lyric render loop. -->
+   <DataTemplate x:Key="RecordingIndicator">
+    <Grid>
+     <TextBlock Text="{Binding}" Margin="17,0" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource SlText}"/>
+     <Grid x:Name="RecordingLensTarget" Width="18" Height="18" Background="Transparent" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,4,0">
+      <Ellipse Width="10" Height="10">
+       <Ellipse.Fill>
+        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+         <GradientStop Color="#99000000" Offset="0"/>
+         <GradientStop Color="#33000000" Offset=".45"/>
+         <GradientStop Color="#BBFFFFFF" Offset="1"/>
+        </LinearGradientBrush>
+       </Ellipse.Fill>
+      </Ellipse>
+      <Ellipse x:Name="Lens" Width="7" Height="7" Stroke="#50000000" StrokeThickness=".7" Fill="{DynamicResource SlIdleLens}"/>
+     </Grid>
+    </Grid>
+    <DataTemplate.Triggers>
+     <DataTrigger Binding="{Binding Tag,RelativeSource={RelativeSource AncestorType=Button}}" Value="Recording">
+      <Setter TargetName="Lens" Property="Fill" Value="{DynamicResource SlLitLens}"/>
+     </DataTrigger>
+    </DataTemplate.Triggers>
+   </DataTemplate>
+   <ControlTemplate x:Key="RaisedButton" TargetType="ButtonBase">
+    <Grid x:Name="Shell" Background="Transparent" SnapsToDevicePixels="True">
+     <Border x:Name="Rim" CornerRadius="8" Background="{StaticResource RaisedRim}"/>
+     <Border x:Name="Face" CornerRadius="6" Margin="2,2,2,2" Background="{TemplateBinding Background}" BorderBrush="#58000000" BorderThickness="1">
+      <Grid>
+       <Border x:Name="Porcelain" CornerRadius="5" Background="{DynamicResource SlButtonHighlight}"/>
+       <Border x:Name="Glaze" CornerRadius="5" Background="{StaticResource RaisedLight}" BorderBrush="#55FFFFFF" BorderThickness="0,1,0,0"/>
+       <Border x:Name="Hover" CornerRadius="5" Background="White" Opacity="0"/>
+      </Grid>
+     </Border>
+     <!-- Keep the bevel out of the content measurement, including small icon buttons. -->
+     <ContentPresenter x:Name="Label" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" Margin="{TemplateBinding Padding}"/>
+    </Grid>
+    <ControlTemplate.Triggers>
+     <Trigger Property="Width" Value="18">
+      <Setter TargetName="Rim" Property="CornerRadius" Value="5"/>
+      <Setter TargetName="Face" Property="CornerRadius" Value="4"/>
+     </Trigger>
+     <Trigger Property="Width" Value="16">
+      <Setter TargetName="Rim" Property="CornerRadius" Value="5"/>
+      <Setter TargetName="Face" Property="CornerRadius" Value="4"/>
+     </Trigger>
+     <Trigger Property="Tag" Value="Calibrated">
+      <Setter TargetName="Face" Property="Background" Value="{DynamicResource SlControl}"/>
+      <Setter TargetName="Label" Property="TextElement.Foreground" Value="{DynamicResource SlSubtle}"/>
+      <Setter TargetName="Shell" Property="Opacity" Value=".85"/>
+     </Trigger>
+     <Trigger Property="IsMouseOver" Value="True">
+      <Setter TargetName="Hover" Property="Opacity" Value=".12"/>
+      <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource SlSubtle}"/>
+     </Trigger>
+     <Trigger Property="ContentTemplate" Value="{StaticResource RecordingIndicator}">
+      <Setter TargetName="Face" Property="Background" Value="{DynamicResource SlControl}"/>
+      <Setter TargetName="Label" Property="Margin" Value="0"/>
+      <Setter TargetName="Label" Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter TargetName="Label" Property="VerticalAlignment" Value="Stretch"/>
+     </Trigger>
+     <Trigger Property="Tag" Value="LoopOn">
+      <Setter TargetName="Porcelain" Property="Opacity" Value="0"/>
+      <Setter TargetName="Glaze" Property="Background" Value="{StaticResource SwitchWell}"/>
+      <Setter TargetName="Glaze" Property="BorderThickness" Value="0,0,0,1"/>
+      <Setter TargetName="Face" Property="Margin" Value="2,3,2,1"/>
+      <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource SlSubtle}"/>
+      <Setter TargetName="Label" Property="RenderTransform"><Setter.Value><TranslateTransform Y="1"/></Setter.Value></Setter>
+      <Setter TargetName="Hover" Property="Opacity" Value="0"/>
+     </Trigger>
+     <Trigger Property="IsPressed" Value="True">
+      <Setter TargetName="Porcelain" Property="Opacity" Value="0"/>
+      <Setter TargetName="Glaze" Property="Background" Value="{StaticResource RaisedInset}"/>
+      <Setter TargetName="Glaze" Property="BorderThickness" Value="0,0,0,1"/>
+      <Setter TargetName="Face" Property="Margin" Value="2,3,2,1"/>
+      <Setter TargetName="Label" Property="RenderTransform"><Setter.Value><TranslateTransform Y="1"/></Setter.Value></Setter>
+      <Setter TargetName="Hover" Property="Opacity" Value="0"/>
+     </Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Shell" Property="Opacity" Value=".44"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate>
    <Style x:Key="CaptionButton" TargetType="Button">
     <Setter Property="Width" Value="46"/><Setter Property="Height" Value="32"/>
     <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/><Setter Property="FontSize" Value="10"/>
-    <Setter Property="Foreground" Value="{DynamicResource SlText}"/><Setter Property="Focusable" Value="False"/>
-    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-     <Border Background="Transparent" x:Name="Fill"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-     <ControlTemplate.Triggers>
-      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Fill" Property="Background" Value="{Binding Background,RelativeSource={RelativeSource TemplatedParent}}"/></Trigger>
-      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Fill" Property="Opacity" Value=".72"/></Trigger>
-     </ControlTemplate.Triggers>
-    </ControlTemplate></Setter.Value></Setter>
+    <Setter Property="Padding" Value="0"/><Setter Property="Focusable" Value="False"/>
+    <Setter Property="Foreground" Value="{DynamicResource SlText}"/>
+    <Setter Property="Template" Value="{StaticResource RaisedButton}"/>
    </Style>
+   <Style x:Key="LoopButton" TargetType="ToggleButton">
+    <Setter Property="Content" Value="Loop"/>
+    <Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
+     <Path Data="M13,2 L16,5 13,8 M16,5 H6 Q2,5 2,9 V11 M7,18 L4,15 7,12 M4,15 H14 Q18,15 18,11 V9" Width="15" Height="15" Stretch="Uniform" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+    </DataTemplate></Setter.Value></Setter>
+    <Setter Property="Template" Value="{StaticResource RaisedButton}"/>
+    <Setter Property="Background" Value="{DynamicResource SlControl}"/>
+    <Setter Property="Foreground" Value="{DynamicResource SlText}"/>
+    <Setter Property="Width" Value="32"/>
+    <Setter Property="Height" Value="32"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="ToolTip" Value="Loop playback"/>
+    <Style.Triggers>
+     <Trigger Property="IsChecked" Value="True">
+      <Setter Property="Tag" Value="LoopOn"/>
+      <Setter Property="ToolTip" Value="Looping on · Click to turn off"/>
+     </Trigger>
+    </Style.Triggers>
+   </Style>
+   <ControlTemplate x:Key="ImageTarget" TargetType="Button">
+    <Border Background="Transparent"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value=".82"/></Trigger>
+     <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".6"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate>
    <Style TargetType="Button">
      <Setter Property="Foreground" Value="{DynamicResource SlText}"/><Setter Property="Background" Value="{DynamicResource SlControl}"/>
      <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Height" Value="38"/><Setter Property="Padding" Value="16,0"/>
      <Setter Property="Cursor" Value="Hand"/><Setter Property="BorderThickness" Value="0"/>
-     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-       <Border x:Name="chrome" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
-         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
-       </Border>
-       <ControlTemplate.Triggers>
-         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="chrome" Property="Opacity" Value=".81"/></Trigger>
-         <Trigger Property="IsPressed" Value="True"><Setter TargetName="chrome" Property="Opacity" Value=".6"/></Trigger>
-         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="chrome" Property="Opacity" Value=".38"/></Trigger>
-         <Trigger Property="Tag" Value="Calibrated">
-          <Setter TargetName="chrome" Property="Background" Value="{DynamicResource SlControl}"/>
-          <Setter TargetName="chrome" Property="Opacity" Value=".85"/>
-          <Setter TargetName="chrome" Property="TextElement.Foreground" Value="{DynamicResource SlSubtle}"/>
-         </Trigger>
-       </ControlTemplate.Triggers>
-     </ControlTemplate></Setter.Value></Setter>
+     <Setter Property="Template" Value="{StaticResource RaisedButton}"/>
    </Style>
    <Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/></Style>
    <DataTemplate x:Key="LyricFontChoice">
@@ -186,24 +332,44 @@
      <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
     </StackPanel>
    </DataTemplate>
+   <LinearGradientBrush x:Key="PickerShade" StartPoint="0,0" EndPoint="0,1">
+    <GradientStop Color="#50000000" Offset="0"/>
+    <GradientStop Color="#19000000" Offset=".11"/>
+    <GradientStop Color="#00000000" Offset=".30"/>
+    <GradientStop Color="#09FFFFFF" Offset=".85"/>
+    <GradientStop Color="#23FFFFFF" Offset="1"/>
+   </LinearGradientBrush>
    <Style TargetType="ComboBox">
-    <Setter Property="Height" Value="35"/><Setter Property="Foreground" Value="{DynamicResource SlText}"/><Setter Property="Background" Value="{DynamicResource SlControl}"/>
+    <Setter Property="Height" Value="35"/>
+    <Setter Property="MaxDropDownHeight" Value="360"/>
+    <Setter Property="Foreground" Value="{DynamicResource SlText}"/>
+    <Setter Property="Background" Value="{DynamicResource SlTray}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
-      <Grid>
-       <ToggleButton Focusable="False" IsChecked="{Binding IsDropDownOpen,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}">
-        <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border CornerRadius="7" Background="{DynamicResource SlControl}" BorderBrush="{DynamicResource SlEdge}" BorderThickness="1"/></ControlTemplate></ToggleButton.Template>
+      <Grid SnapsToDevicePixels="True">
+       <Grid x:Name="Field" Background="Transparent">
+        <Border CornerRadius="8" Background="{StaticResource SwitchRim}"/>
+        <Border x:Name="Well" Margin="2" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource SlSubtle}" Background="{TemplateBinding Background}">
+         <Border Background="{StaticResource PickerShade}" CornerRadius="5"/>
+        </Border>
+        <TextBlock x:Name="PlainChoice" Margin="28,0" TextAlignment="Center" VerticalAlignment="Center" Text="{Binding SelectionBoxItem,RelativeSource={RelativeSource TemplatedParent}}" TextTrimming="CharacterEllipsis"/>
+        <ContentPresenter x:Name="PaletteChoice" Visibility="Collapsed" Margin="15,0,30,0" VerticalAlignment="Center" Content="{TemplateBinding SelectedItem}" ContentTemplate="{TemplateBinding ItemTemplate}"/>
+        <Path x:Name="Arrow" Data="M 0 0 L 4 4 8 0" Stroke="{DynamicResource SlSubtle}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0"/>
+       </Grid>
+       <ToggleButton Focusable="False" Cursor="Hand" IsChecked="{Binding IsDropDownOpen,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}">
+        <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent"/></ControlTemplate></ToggleButton.Template>
        </ToggleButton>
-       <TextBlock x:Name="PlainChoice" IsHitTestVisible="False" Margin="26,0" TextAlignment="Center" VerticalAlignment="Center" Text="{Binding SelectionBoxItem,RelativeSource={RelativeSource TemplatedParent}}" TextTrimming="CharacterEllipsis"/>
-       <ContentPresenter x:Name="PaletteChoice" Visibility="Collapsed" IsHitTestVisible="False" Margin="12,0,29,0" VerticalAlignment="Center" Content="{TemplateBinding SelectedItem}" ContentTemplate="{TemplateBinding ItemTemplate}"/>
-       <Path IsHitTestVisible="False" Data="M 0 0 L 5 5 10 0" Stroke="{DynamicResource SlSubtle}" StrokeThickness="1.6" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0"/>
-       <Popup Name="PART_Popup" AllowsTransparency="True" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" Focusable="False">
-        <Border Background="{DynamicResource SlPanel}" BorderBrush="{DynamicResource SlEdge}" BorderThickness="1" CornerRadius="8" Padding="4" MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}">
-         <ScrollViewer MaxHeight="360"><ItemsPresenter/></ScrollViewer>
+       <Popup Name="PART_Popup" AllowsTransparency="True" Placement="Bottom" VerticalOffset="3" IsOpen="{TemplateBinding IsDropDownOpen}" Focusable="False">
+        <Border Style="{StaticResource PickerMenu}" Margin="0,0,0,2" UseLayoutRounding="True" MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}">
+         <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><ItemsPresenter/></ScrollViewer>
         </Border>
        </Popup>
       </Grid>
       <ControlTemplate.Triggers>
        <Trigger Property="Tag" Value="Swatches"><Setter TargetName="PlainChoice" Property="Visibility" Value="Collapsed"/><Setter TargetName="PaletteChoice" Property="Visibility" Value="Visible"/></Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Arrow" Property="Stroke" Value="{DynamicResource SlText}"/><Setter TargetName="Well" Property="BorderBrush" Value="{DynamicResource SlText}"/></Trigger>
+       <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Well" Property="BorderBrush" Value="{DynamicResource SlText}"/></Trigger>
+       <Trigger Property="IsDropDownOpen" Value="True"><Setter TargetName="Arrow" Property="Data" Value="M 0 4 L 4 0 8 4"/><Setter TargetName="Arrow" Property="Stroke" Value="{DynamicResource SlText}"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Field" Property="Opacity" Value=".54"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate></Setter.Value></Setter>
    </Style>
@@ -259,6 +425,63 @@
      </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
    </Style>
+   <Style x:Key="GripDimple" TargetType="Ellipse">
+    <Setter Property="Width" Value="9"/><Setter Property="Height" Value="9"/>
+    <Setter Property="Margin" Value="1,0"/>
+    <Setter Property="Fill"><Setter.Value>
+     <LinearGradientBrush StartPoint=".2,0" EndPoint=".8,1">
+      <GradientStop Color="#60000000" Offset="0"/><GradientStop Color="#16000000" Offset=".56"/>
+      <GradientStop Color="#B0FFFFFF" Offset="1"/>
+     </LinearGradientBrush>
+    </Setter.Value></Setter>
+   </Style>
+   <ControlTemplate x:Key="VolumeStep" TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate>
+   <Style x:Key="VolumeSlider" TargetType="Slider" BasedOn="{StaticResource {x:Type Slider}}">
+    <Setter Property="MinWidth" Value="54"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">
+     <Grid x:Name="VolumeSurface" Height="28" Background="Transparent" Cursor="Hand">
+      <Border Height="16" Background="{StaticResource SwitchRim}" CornerRadius="8"/>
+      <Border x:Name="VolumeRail" Height="12" Margin="2,0" Background="{DynamicResource SlTrack}" BorderBrush="{DynamicResource SlSliderShadowEdge}" BorderThickness="1" CornerRadius="6">
+       <Border CornerRadius="5" Tag="SliderShadow" Background="{DynamicResource SlSliderShadowWell}"/>
+      </Border>
+      <Path Margin="14,0" VerticalAlignment="Bottom" Height="5" Stretch="Fill" Stroke="{DynamicResource SlSubtle}" Opacity=".72" StrokeThickness="1" IsHitTestVisible="False"
+            Data="M0,0 V5 M10,0 V2.5 M20,0 V2.5 M30,0 V2.5 M40,0 V2.5 M50,0 V5 M60,0 V2.5 M70,0 V2.5 M80,0 V2.5 M90,0 V2.5 M100,0 V5"/>
+      <Track x:Name="PART_Track">
+       <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Template="{StaticResource VolumeStep}"/></Track.DecreaseRepeatButton>
+       <Track.Thumb>
+        <Thumb x:Name="VolumeGrip" Width="28">
+         <Thumb.Template><ControlTemplate TargetType="Thumb">
+          <Border Background="Transparent">
+           <Border x:Name="Handle" Height="16" CornerRadius="8" Background="{DynamicResource SlControl}" BorderThickness="1" BorderBrush="{DynamicResource SlSlider}">
+            <Grid>
+             <Border CornerRadius="7" Background="{DynamicResource SlButtonHighlight}"/>
+             <Border CornerRadius="7" Background="{StaticResource SwitchPolish}" BorderBrush="#88FFFFFF" BorderThickness="0,1,0,0"/>
+             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+              <Ellipse Style="{StaticResource GripDimple}"/><Ellipse Style="{StaticResource GripDimple}"/>
+             </StackPanel>
+            </Grid>
+           </Border>
+          </Border>
+          <ControlTemplate.Triggers>
+           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Handle" Property="BorderBrush" Value="{DynamicResource SlText}"/></Trigger>
+          </ControlTemplate.Triggers>
+         </ControlTemplate></Thumb.Template>
+        </Thumb>
+       </Track.Thumb>
+       <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Template="{StaticResource VolumeStep}"/></Track.IncreaseRepeatButton>
+      </Track>
+      <Popup x:Name="VolumeReadout" PlacementTarget="{Binding ElementName=VolumeSurface}" Placement="Top" AllowsTransparency="True" IsHitTestVisible="False" IsOpen="{Binding IsMouseCaptureWithin,RelativeSource={RelativeSource TemplatedParent},Mode=OneWay}">
+       <Border Background="{DynamicResource SlPanel}" BorderBrush="{DynamicResource SlEdge}" BorderThickness="1" Padding="7,2" CornerRadius="6">
+        <TextBlock Text="{Binding Value,RelativeSource={RelativeSource TemplatedParent},StringFormat={}{0:0}%}" FontSize="12" Foreground="{DynamicResource SlText}"/>
+       </Border>
+      </Popup>
+     </Grid>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="VolumeRail" Property="BorderBrush" Value="{DynamicResource SlText}"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="VolumeSurface" Property="Opacity" Value=".48"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+   </Style>
    <Style x:Key="dim" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}"><Setter Property="Foreground" Value="{DynamicResource SlSubtle}"/><Setter Property="FontSize" Value="13"/></Style>
    <Style x:Key="panel" TargetType="Border"><Setter Property="Background" Value="{DynamicResource SlPanel}"/><Setter Property="BorderBrush" Value="{DynamicResource SlLine}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="18"/><Setter Property="Padding" Value="22,17"/></Style>
    <Style TargetType="ScrollBar">
@@ -293,7 +516,7 @@
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
     <Button Style="{StaticResource CaptionButton}" x:Name="MinWindow" ToolTip="Minimize" AutomationProperties.Name="Minimize" Background="{DynamicResource SlControl}" Content="&#xE921;"/>
     <Button Style="{StaticResource CaptionButton}" x:Name="MaxWindow" ToolTip="Maximize" AutomationProperties.Name="Maximize" Background="{DynamicResource SlControl}" Content="&#xE922;"/>
-    <Button Style="{StaticResource CaptionButton}" x:Name="CloseWindow" ToolTip="Close" AutomationProperties.Name="Close" Background="#C42B1C" Content="&#xE8BB;"/>
+    <Button Style="{StaticResource CaptionButton}" x:Name="CloseWindow" ToolTip="Close" AutomationProperties.Name="Close" Background="{DynamicResource SlControl}" Content="&#xE8BB;"/>
    </StackPanel>
    <Border Background="Transparent"/>
   </DockPanel>
@@ -313,22 +536,41 @@
     </Viewbox>
     <TabControl Grid.Column="1" x:Name="Pages" VerticalAlignment="Center" SelectedIndex="0">
      <TabControl.Template><ControlTemplate TargetType="TabControl">
-      <Border Background="{DynamicResource SlTray}" CornerRadius="13" Padding="4"><StackPanel IsItemsHost="True" Orientation="Horizontal"/></Border>
+      <Grid Width="464" Height="56">
+       <Grid Height="33" VerticalAlignment="Top" IsHitTestVisible="False">
+        <Border Background="{StaticResource SwitchRim}" Margin="1,3" CornerRadius="8"/>
+        <Border Background="{DynamicResource SlTrack}" BorderBrush="{DynamicResource SlSliderShadowEdge}" BorderThickness="1" Margin="4,6" CornerRadius="5">
+         <Border CornerRadius="4" Tag="SliderShadow" Background="{DynamicResource SlSliderShadowWell}"/>
+        </Border>
+        <Border x:Name="PageSelector" Width="110" Margin="3,1" HorizontalAlignment="Left" CornerRadius="6" Background="{DynamicResource SlControl}" BorderThickness="1" BorderBrush="{DynamicResource SlSubtle}">
+         <Grid>
+          <Border CornerRadius="5" Background="{DynamicResource SlButtonHighlight}"/>
+          <Border CornerRadius="5" Background="{StaticResource SwitchPolish}" BorderBrush="#99FFFFFF" BorderThickness="0,1,0,0"/>
+         </Grid>
+        </Border>
+       </Grid>
+       <UniformGrid IsItemsHost="True" Rows="1" Columns="4"/>
+      </Grid>
      </ControlTemplate></TabControl.Template>
      <TabControl.ItemContainerStyle><Style TargetType="TabItem">
-      <Setter Property="Foreground" Value="{DynamicResource SlSubtle}"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="{DynamicResource SlSubtle}"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
-       <Border x:Name="Pill" Background="Transparent" CornerRadius="10" Height="39" Padding="20,0"><ContentPresenter ContentSource="Header" VerticalAlignment="Center" HorizontalAlignment="Center"/></Border>
+       <Grid x:Name="TabShell" Background="Transparent">
+        <Border x:Name="Hint" Height="29" VerticalAlignment="Top" Margin="4,2" CornerRadius="5" Background="{DynamicResource SlText}" Opacity="0"/>
+        <ContentPresenter ContentSource="Header" Margin="0,34,0,0" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+       </Grid>
        <ControlTemplate.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pill" Property="Background" Value="{DynamicResource SlControl}"/></Trigger>
-        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Pill" Property="Background" Value="{DynamicResource SlAccent}"/><Setter Property="Foreground" Value="{DynamicResource SlOnAccent}"/></Trigger>
-        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Pill" Property="Opacity" Value=".4"/></Trigger>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hint" Property="Opacity" Value=".07"/><Setter Property="Foreground" Value="{DynamicResource SlText}"/></Trigger>
+        <Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="{DynamicResource SlText}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="TabShell" Property="Opacity" Value=".4"/></Trigger>
        </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
      </Style></TabControl.ItemContainerStyle>
-     <TabItem x:Name="Maker" Margin="0,0,4,0" Header="Create karaoke"/>
-     <TabItem x:Name="RecordTab" Margin="0,0,4,0" Header="Record" MinWidth="105" ToolTip="Record a take  ·  Ctrl+2"/>
-     <TabItem x:Name="LiveTab" Margin="0,0,4,0" Header="Live lyrics" MinWidth="116" ToolTip="Edit and rehearse your parts  ·  Ctrl+3"/>
+     <TabItem x:Name="Maker" Header="Create karaoke"/>
+     <TabItem x:Name="RecordTab" Header="Record" ToolTip="Record a take  ·  Ctrl+2"/>
+     <TabItem x:Name="LiveTab" Header="Live lyrics" ToolTip="Edit and rehearse your parts  ·  Ctrl+3"/>
      <TabItem x:Name="ProjectsTab" Header="Projects" ToolTip="Browse saved projects  ·  Ctrl+4"/>
     </TabControl>
     <Viewbox Grid.Column="2" HorizontalAlignment="Right" Margin="12,0,0,0" StretchDirection="DownOnly">
@@ -372,11 +614,6 @@
     <Button DockPanel.Dock="Right" x:Name="ClearSelection" Visibility="Collapsed" Content="Clear" Margin="12,0,0,0"/>
     <Slider DockPanel.Dock="Right" x:Name="CardSize" Width="138" Minimum="200" Maximum="362" Value="244" AutomationProperties.Name="Project card size"/>
     <TextBlock DockPanel.Dock="Right" Text="Card size" Foreground="{DynamicResource SlSubtle}" Margin="0,0,12,0" VerticalAlignment="Center"/>
-    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,22,0" ToolTip="Preview volume is shared with Record and Live lyrics. Your saved mix stays unchanged.">
-     <TextBlock Text="Preview volume" Foreground="{DynamicResource SlSubtle}" Margin="0,0,10,0" VerticalAlignment="Center"/>
-     <Slider x:Name="ProjectVolume" Minimum="0" Maximum="100" Width="116" SmallChange="1" LargeChange="5" AutomationProperties.Name="Preview volume"/>
-     <TextBlock Text="{Binding Value, ElementName=ProjectVolume, StringFormat={}{0:0}%}" Width="42" TextAlignment="Right" Foreground="{DynamicResource SlSecond}" VerticalAlignment="Center"/>
-    </StackPanel>
     <TextBlock Text="Projects" FontSize="24" FontWeight="Bold" VerticalAlignment="Center"/>
     <TextBlock x:Name="ProjectCount" Foreground="{DynamicResource SlSubtle}" Margin="12,0,12,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
    </DockPanel>
@@ -454,32 +691,18 @@
        <Border Height="1" Background="{DynamicResource SlLine}" Margin="0,12,0,18"/>
        <Grid x:Name="MixControls">
         <Grid.Resources>
-         <Style TargetType="Slider" BasedOn="{StaticResource {x:Type Slider}}">
-          <Setter Property="Margin" Value="96,0,50,0"/>
+         <Style TargetType="Slider" BasedOn="{StaticResource VolumeSlider}">
+          <Setter Property="Margin" Value="96,0,0,0"/>
           <Setter Property="Minimum" Value="0"/><Setter Property="Maximum" Value="200"/>
           <Setter Property="SmallChange" Value="1"/><Setter Property="LargeChange" Value="10"/>
-         </Style>
-         <Style x:Key="MixCenter" TargetType="Border">
-          <Setter Property="UseLayoutRounding" Value="False"/>
-          <Setter Property="Width" Value="1.3"/><Setter Property="Height" Value="8"/><Setter Property="CornerRadius" Value="1"/>
-          <Setter Property="Background" Value="{DynamicResource SlSecond}"/><Setter Property="Opacity" Value=".52"/>
-          <Setter Property="Margin" Value="96,0,50,0"/><Setter Property="IsHitTestVisible" Value="False"/>
-         </Style>
-         <Style x:Key="MixValue" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-          <Setter Property="HorizontalAlignment" Value="Right"/><Setter Property="Foreground" Value="{DynamicResource SlSecond}"/>
-          <Setter Property="Cursor" Value="Hand"/><Setter Property="ToolTip" Value="Click to reset to 100%"/>
          </Style>
         </Grid.Resources>
         <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="45"/><RowDefinition Height="42"/></Grid.RowDefinitions>
         <TextBlock Text="Mix" FontSize="15" FontWeight="SemiBold"/>
         <TextBlock Grid.Row="1" Text="Your vocal"/>
         <Slider Grid.Row="1" x:Name="VoiceGain" Value="100" AutomationProperties.Name="Your vocal in percent" ToolTip="Your recorded vocal in the mix. Right-click to reset to 100%."/>
-        <Border Grid.Row="1" Style="{StaticResource MixCenter}"/>
-        <TextBlock Grid.Row="1" x:Name="VoiceGainText" Style="{StaticResource MixValue}" Text="100%"/>
         <TextBlock Grid.Row="2" Text="Instrumental"/>
         <Slider Grid.Row="2" x:Name="Music" Value="65" AutomationProperties.Name="Instrumental in percent" ToolTip="Music and the second singer together in the final mix. Right-click to reset to 100%."/>
-        <Border Grid.Row="2" Style="{StaticResource MixCenter}"/>
-        <TextBlock Grid.Row="2" x:Name="MusicText" Style="{StaticResource MixValue}" Text="65%"/>
        </Grid>
        <Border Height="1" Background="{DynamicResource SlLine}" Margin="0,12,0,18"/>
        <Expander x:Name="SongDetails" IsExpanded="False" FontSize="16" Foreground="{DynamicResource SlText}" FontWeight="SemiBold"><Expander.Header><StackPanel Orientation="Horizontal"><TextBlock Text="Song details"/><TextBlock x:Name="LookupStatus" FontSize="12" FontWeight="Normal" Foreground="{DynamicResource SlSubtle}" Margin="12,1,0,0" ToolTip="For unnamed takes, online search can send a short text excerpt to Genius. Expand Song details to change this."/></StackPanel></Expander.Header>
@@ -557,11 +780,12 @@
      <Grid Grid.Row="1" x:Name="StudioArea">
       <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid x:Name="RecordTransport" Grid.Row="1" Margin="0,6,0,0">
-       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
        <StackPanel x:Name="TrackControls" Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
-        <Button x:Name="TrackPreview" Width="90" Height="32" FontSize="13" Padding="8,0" Background="{DynamicResource SlAccentWash}" Foreground="{DynamicResource SlAccentText}" ToolTip="Listen without starting the microphone  ·  Space">Preview</Button>
+        <Button x:Name="TrackPreview" Width="90" Height="32" FontSize="13" Padding="8,0" Background="{DynamicResource SlAccentWash}" Foreground="{DynamicResource SlText}" ToolTip="Listen without starting the microphone  ·  Space">Preview</Button>
         <Button x:Name="TrackStart" FontFamily="Segoe MDL2 Assets" Width="32" Height="32" FontSize="15" Padding="0" Margin="5,0,0,0" ToolTip="Restart the backing track" AutomationProperties.Name="Restart preview">&#xE892;</Button>
+        <ToggleButton x:Name="TrackLoop" Style="{StaticResource LoopButton}" Margin="5,0,0,0" AutomationProperties.Name="Loop Record playback"/>
         <Button x:Name="TrackFirst" Visibility="Collapsed" Height="32" Margin="5,0,0,0" Padding="9,0" FontSize="13" Background="{DynamicResource SlControl}" ToolTip="Preview from 1.5 seconds before the first lyric">First line</Button>
        </StackPanel>
        <DockPanel x:Name="AudioPreviewBar" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Visibility="Collapsed">
@@ -569,26 +793,20 @@
         <TextBlock x:Name="TrackEnd" FontSize="12" FontFamily="Consolas" DockPanel.Dock="Right" Margin="7,0,0,0" Foreground="{DynamicResource SlSubtle}">0:00</TextBlock>
         <Slider x:Name="TrackSeek" Height="30" Minimum="0" Maximum="1" IsSnapToTickEnabled="False" SmallChange="1" LargeChange="5" IsMoveToPointEnabled="True" AutomationProperties.Name="Seek in preview" ToolTip="Seek in the playing or paused take, or move through the backing preview"/>
        </DockPanel>
-       <StackPanel Grid.Row="1" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
-        <StackPanel Width="105" Margin="0,0,0,0" VerticalAlignment="Center" ToolTip="Headphone volume while recording. Your microphone level and saved mix stay unchanged.">
-         <DockPanel>
-          <TextBlock x:Name="MonitorText" DockPanel.Dock="Right" Text="{Binding Value, ElementName=Monitor, StringFormat={}{0:0}%}" FontSize="12" Foreground="{DynamicResource SlSecond}"/>
-          <TextBlock x:Name="MonitorLabel" Text="Monitor" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SlSubtle}"/>
-         </DockPanel>
-         <Slider x:Name="Monitor" Margin="0,-5,0,0" Minimum="0" Maximum="100" Value="85" SmallChange="1" LargeChange="5" AutomationProperties.Name="Monitor volume"/>
+       <StackPanel x:Name="RecordVolumes" Grid.Row="1" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+        <StackPanel Orientation="Horizontal" Margin="16,0,0,0" ToolTip="Headphone volume while recording. Your microphone level and saved mix stay unchanged.">
+         <TextBlock x:Name="MonitorLabel" Text="Monitor" Margin="0,0,8,0" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SlSubtle}"/>
+         <Slider Style="{StaticResource VolumeSlider}" x:Name="Monitor" Width="105" Minimum="0" Maximum="100" Value="85" SmallChange="1" LargeChange="5" AutomationProperties.Name="Monitor volume"/>
         </StackPanel>
-        <StackPanel Width="105" Margin="14,0,0,0" VerticalAlignment="Center" ToolTip="Listening volume for previews and recorded mixes across all tabs. Your saved mix stays unchanged.">
-         <DockPanel>
-          <TextBlock DockPanel.Dock="Right" Text="{Binding Value, ElementName=PreviewVolume, StringFormat={}{0:0}%}" FontSize="12" Foreground="{DynamicResource SlSecond}"/>
-          <TextBlock Text="Preview" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SlSubtle}"/>
-         </DockPanel>
-         <Slider x:Name="PreviewVolume" Margin="0,-5,0,0" Minimum="0" Maximum="100" Value="68" SmallChange="1" LargeChange="5" AutomationProperties.Name="Preview volume"/>
+        <StackPanel Orientation="Horizontal" Margin="16,0,0,0" ToolTip="Listening volume for previews and recorded mixes across all tabs. Your saved mix stays unchanged.">
+         <TextBlock Text="Preview" Margin="0,0,8,0" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SlSubtle}"/>
+         <Slider Style="{StaticResource VolumeSlider}" x:Name="PreviewVolume" Width="105" Minimum="0" Maximum="100" Value="68" SmallChange="1" LargeChange="5" AutomationProperties.Name="Preview volume"/>
         </StackPanel>
        <StackPanel x:Name="FullActions" Orientation="Horizontal" Visibility="Collapsed">
         <Button x:Name="FullPlay" Content="{Binding Content, ElementName=Play}" IsEnabled="{Binding IsEnabled, ElementName=Play}" Height="32" FontSize="13" Margin="8,0,0,0" Padding="10,0"/>
-        <Button x:Name="FullRecord" Content="{Binding Text, ElementName=RecordText}" IsEnabled="{Binding IsEnabled, ElementName=Record}" Height="32" FontSize="13" Margin="6,0,0,0" Padding="12,0" Background="{DynamicResource SlCoral}" Foreground="{DynamicResource SlOnCoral}" ToolTip="Record or stop (Ctrl+R)"/>
+        <Button x:Name="FullRecord" ContentTemplate="{StaticResource RecordingIndicator}" Tag="{Binding Tag, ElementName=Record}" Content="{Binding Content, ElementName=Record}" MinWidth="104" IsEnabled="{Binding IsEnabled, ElementName=Record}" Height="32" FontSize="13" Margin="6,0,0,0" Padding="12,0" Background="{DynamicResource SlCoral}" Foreground="{DynamicResource SlOnCoral}" ToolTip="Record or stop (Ctrl+R)"/>
        </StackPanel>
-       <Button x:Name="RecordFull" Width="34" Height="32" Margin="4,0,-5,0" Visibility="Collapsed" Template="{StaticResource CompactRecordButton}" ToolTip="Full screen (F11)" AutomationProperties.Name="Full screen lyrics">
+       <Button x:Name="RecordFull" Width="32" Height="32" Padding="0" Margin="4,0,0,0" Visibility="Collapsed" ToolTip="Full screen (F11)" AutomationProperties.Name="Full screen lyrics">
         <Path Width="14" Height="14" Data="{StaticResource ExpandCorners}" Stroke="{DynamicResource SlText}" StrokeThickness="1.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
        </Button>
        </StackPanel>
@@ -681,9 +899,7 @@
         <Button x:Name="Play" Height="44" MinWidth="180" Background="{DynamicResource SlControl}" Padding="8,0">▶   Play mastered mix</Button>
         <Button x:Name="Rewind" Margin="10,0" Height="44" Width="47" FontSize="21" FontFamily="Segoe MDL2 Assets" Padding="0" ToolTip="Return to start">&#xE892;</Button>
         <Button x:Name="Cut" Margin="0,0,14,0" Height="44" Padding="13,0" Foreground="{DynamicResource SlSecond}" ToolTip="Recover quiet words or fine-tune both ends of your take">Adjust trim</Button>
-        <Button x:Name="Record" Height="55" Width="190" FontSize="18" Background="{DynamicResource SlCoral}" Foreground="{DynamicResource SlOnCoral}" HorizontalAlignment="Center" ToolTip="Record or stop  •  Ctrl + R">
-        <StackPanel Orientation="Horizontal"><Border x:Name="Dot" Background="{DynamicResource SlOnCoral}" CornerRadius="10" Width="17" Height="17" Margin="0,1,12,0"/><TextBlock x:Name="RecordText" Text="Record"/></StackPanel>
-        </Button>
+        <Button x:Name="Record" Height="55" Width="190" FontSize="18" Background="{DynamicResource SlControl}" Foreground="{DynamicResource SlOnCoral}" HorizontalAlignment="Center" ToolTip="Record or stop  •  Ctrl + R" ContentTemplate="{StaticResource RecordingIndicator}" Content="Record"/>
         <CheckBox x:Name="BestTake" VerticalAlignment="Center" VerticalContentAlignment="Center" Margin="18,0,6,0" Foreground="{DynamicResource SlAccentText}" Visibility="Collapsed" ToolTip="Skip detected playback from the original song. Compare entrances, pitch, coverage and clipping. Blend stronger phrases from takes of this song and key during pauses. Uncheck to use the selected take alone and stop automatic combining.">Best take</CheckBox>
        </StackPanel>
       </Viewbox>
@@ -700,7 +916,7 @@
        <TextBlock x:Name="Status" Style="{StaticResource dim}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Margin="4,0" Text="Project takes save automatically. Export a version to share it."/>
       </DockPanel>     <ProgressBar x:Name="Progress" Minimum="0" Maximum="100" Height="3" VerticalAlignment="Bottom" Visibility="Hidden" Foreground="{DynamicResource SlSecond}" Background="{DynamicResource SlTrack}" BorderThickness="0"/></Grid>
     </Grid>
-    <Button x:Name="ToggleVocalStudio" Grid.Column="2" Width="18" Height="34" VerticalAlignment="Center" HorizontalAlignment="Center" Template="{StaticResource CompactRecordButton}" ToolTip="Hide Vocal studio" AutomationProperties.Name="Hide Vocal studio">
+    <Button x:Name="ToggleVocalStudio" Grid.Column="2" Width="18" Height="34" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="0" ToolTip="Hide Vocal studio" AutomationProperties.Name="Hide Vocal studio">
      <Path x:Name="StudioChevron" Width="6" Height="10" Data="M 1,1 L 5,5 L 1,9" Stroke="{DynamicResource SlText}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" RenderTransformOrigin=".5,.5"/>
     </Button>
     <Border Grid.Column="3" x:Name="VocalStudioPanel" Style="{StaticResource panel}" Padding="17,14">
@@ -939,6 +1155,9 @@
      </DockPanel>
      <TextBlock x:Name="ReportStatus" FontSize="13" Foreground="{DynamicResource SlSubtle}" TextWrapping="Wrap" Margin="0,6,0,0" Text="Only on this PC. Reports exclude audio and lyrics."/>
      <Border Height="1" Background="{DynamicResource SlLine}" Margin="0,14"/>
+     <CheckBox x:Name="ShareUsage" Content="Share app usage counts" FontWeight="SemiBold" FontSize="15" VerticalContentAlignment="Center" Cursor="Hand" HorizontalAlignment="Left" Foreground="{DynamicResource SlAccentText}"/>
+     <TextBlock FontSize="13" LineHeight="19" Foreground="{DynamicResource SlSubtle}" TextWrapping="Wrap" Margin="0,5,0,14" Text="Optional, starting next launch. Abacus counts active days, monthly returns and app version. It sees your IP. No device ID, audio or lyrics are sent. Totals are public."/>
+     <TextBlock x:Name="CheckDisclosure" Visibility="Collapsed" FontSize="13" LineHeight="19" Foreground="{DynamicResource SlSubtle}" TextWrapping="Wrap" Margin="0,0,0,12" Text="Singlight counts update requests separately in daily totals. The service sees your IP during the connection. Turn off automatic downloads in Updates to check only when you choose."/>
      <UniformGrid Columns="2">
       <Button x:Name="UpdateMenu" Margin="0,0,4,0" Height="34" Padding="6,0" FontSize="13" Content="Updates" ToolTip="Updates and version"/>
       <Button x:Name="Feedback" Margin="4,0,0,0" Height="34" Padding="6,0" FontSize="13" Content="Send feedback" ToolTip="Open the feedback form in your browser"/>
@@ -991,33 +1210,17 @@
       </DockPanel>
       <UniformGrid x:Name="MusicBackground" Columns="2" Margin="-3,5,-3,0" AutomationProperties.Name="Mix background effects">
        <UniformGrid.Resources>
-        <Style TargetType="CheckBox">
-         <Setter Property="Foreground" Value="{DynamicResource SlText}"/>
-         <Setter Property="Cursor" Value="Hand"/>
+        <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
          <Setter Property="Margin" Value="3"/>
          <Setter Property="FontSize" Value="13"/>
-         <Setter Property="Template"><Setter.Value>
-          <ControlTemplate TargetType="CheckBox">
-           <Border x:Name="Tile" Background="{DynamicResource SlTray}" BorderBrush="{DynamicResource SlLine}" BorderThickness="1" CornerRadius="7" Padding="9,7">
-            <DockPanel>
-             <Border x:Name="Mark" Width="14" Height="14" CornerRadius="4" VerticalAlignment="Center" Margin="0,0,7,0" BorderThickness="1" BorderBrush="{DynamicResource SlSubtle}">
-              <Path x:Name="Tick" Visibility="Hidden" Stroke="{DynamicResource SlPanel}" StrokeThickness="1.7" Data="M 1,4 L 4,7 9,1" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-             </Border>
-             <ContentPresenter VerticalAlignment="Center"/>
-            </DockPanel>
-           </Border>
-           <ControlTemplate.Triggers>
-            <Trigger Property="IsChecked" Value="True">
-             <Setter TargetName="Tile" Property="Background" Value="{DynamicResource SlAccentWash}"/>
-             <Setter TargetName="Mark" Property="Background" Value="{DynamicResource SlAccent}"/>
-             <Setter TargetName="Mark" Property="BorderBrush" Value="{DynamicResource SlAccent}"/>
-             <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
-            </Trigger>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource SlAccent}"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource SlAccent}"/></Trigger>
-           </ControlTemplate.Triggers>
-          </ControlTemplate>
-         </Setter.Value></Setter>
+         <Setter Property="Padding" Value="5,5"/>
+         <Setter Property="Background" Value="{DynamicResource SlTray}"/>
+         <Setter Property="BorderThickness" Value="1"/>
+         <Setter Property="BorderBrush" Value="{DynamicResource SlLine}"/>
+         <Style.Triggers>
+          <Trigger Property="IsChecked" Value="True"><Setter Property="Background" Value="{DynamicResource SlAccentWash}"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource SlAccent}"/></Trigger>
+         </Style.Triggers>
         </Style>
        </UniformGrid.Resources>
       </UniformGrid>

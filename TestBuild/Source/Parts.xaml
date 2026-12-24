@@ -6,20 +6,18 @@
   <Style x:Key="CorrectionItem" TargetType="Button">
    <Setter Property="Height" Value="38"/><Setter Property="Cursor" Value="Hand"/>
    <Setter Property="FontSize" Value="14"/><Setter Property="Foreground" Value="{DynamicResource SlText}"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-    <Border x:Name="Surface" Background="Transparent" CornerRadius="7" Padding="11,0">
-     <DockPanel VerticalAlignment="Center">
-      <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="16" Text="{Binding Tag,RelativeSource={RelativeSource TemplatedParent}}" Foreground="{DynamicResource SlAccent}" Width="29" VerticalAlignment="Center"/>
-      <ContentPresenter VerticalAlignment="Center"/>
-     </DockPanel>
-    </Border>
-    <ControlTemplate.Triggers>
-     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="Background" Value="{DynamicResource SlAccentWash}"/></Trigger>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="{DynamicResource SlControl}"/></Trigger>
-     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".7"/></Trigger>
-     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".4"/></Trigger>
-    </ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
+   <Setter Property="Template" Value="{DynamicResource RaisedButton}"/>
+   <Setter Property="Background" Value="{DynamicResource SlControl}"/>
+   <Setter Property="Padding" Value="10,0"/>
+   <Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
+    <DockPanel Width="193" VerticalAlignment="Center">
+     <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="16" Text="{Binding Tag,RelativeSource={RelativeSource AncestorType=Button}}" Foreground="{DynamicResource SlAccent}" Width="29" VerticalAlignment="Center"/>
+     <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
+    </DockPanel>
+   </DataTemplate></Setter.Value></Setter>
+   <Style.Triggers>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Background" Value="{DynamicResource SlAccentWash}"/></Trigger>
+   </Style.Triggers>
   </Style>
  </Grid.Resources>
  <Viewbox Stretch="Uniform" StretchDirection="DownOnly" x:Name="Fit">
@@ -96,29 +94,28 @@
     <Grid x:Name="Player" Height="56" TextElement.FontSize="14">
      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
      <StackPanel x:Name="Transport" Orientation="Horizontal" VerticalAlignment="Center">
-      <Button x:Name="Play" MinWidth="100" Padding="10,0" Margin="0,0,12,0" Background="{DynamicResource SlAccent}" Foreground="{DynamicResource SlOnAccent}" Content="Preview" ToolTip="Play the Record with track without your take (Space)"/>
-      <Button x:Name="RecordHere" Width="110" Margin="0,0,12,0" Padding="6,0" Content="●   Record" Background="{DynamicResource SlCoral}" Foreground="{DynamicResource SlOnCoral}" ToolTip="Record this mix from the start (Ctrl + R)"/>
+      <Button x:Name="Play" Tag="LivePreviewButton" MinWidth="100" Padding="10,0" Margin="0,0,12,0" Background="{DynamicResource SlLivePreview}" Foreground="{DynamicResource SlLivePreviewText}" Content="Preview" ToolTip="Play the Record with track without your take (Space)"/>
+      <Button x:Name="RecordHere" ContentTemplate="{DynamicResource RecordingIndicator}" Width="110" Margin="0,0,12,0" Padding="6,0" Content="Record" Background="{DynamicResource SlCoral}" Foreground="{DynamicResource SlOnCoral}" ToolTip="Record this mix from the start (Ctrl + R)"/>
       <Button x:Name="PreviewTake" Visibility="Collapsed" Content="Play mastered mix" ToolTip="Hear your processed take with the final backing" MinWidth="155" Margin="0,0,12,0" Padding="6,0" Background="{DynamicResource SlSecondWash}" Foreground="{DynamicResource SlSecond}"/>
       <Button x:Name="First" Content="First line" Padding="12,0" ToolTip="Jump to the end of the intro"/>
+      <ToggleButton x:Name="LiveLoop" Style="{DynamicResource LoopButton}" Height="38" Width="40" Margin="12,0,0,0" AutomationProperties.Name="Loop Live lyrics playback"/>
      </StackPanel>
      <Grid Grid.Column="1" x:Name="PlaybackSliders" MaxWidth="704" Margin="24,0">
       <Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/><ColumnDefinition Width="54"/></Grid.ColumnDefinitions>
       <TextBlock x:Name="Now" TextAlignment="Right" Margin="0,0,10,0" Text="0:00" VerticalAlignment="Center"/>
-      <Slider x:Name="Timeline" Grid.Column="1" Minimum="0" Maximum="1" IsSnapToTickEnabled="False" IsMoveToPointEnabled="True"/>
+      <Slider x:Name="Timeline" SmallChange="1" Grid.Column="1" Minimum="0" Maximum="1" IsSnapToTickEnabled="False" IsMoveToPointEnabled="True"/>
       <TextBlock x:Name="Length" Grid.Column="2" Margin="10,0,0,0" Text="0:00" VerticalAlignment="Center"/>
      </Grid>
      <Grid Grid.Column="2" x:Name="VolumeTools">
       <Grid.ColumnDefinitions>
-       <ColumnDefinition Width="Auto"/><ColumnDefinition Width="132"/><ColumnDefinition Width="Auto"/>
+       <ColumnDefinition Width="Auto"/><ColumnDefinition Width="132"/>
        <ColumnDefinition Width="20"/>
-       <ColumnDefinition Width="Auto"/><ColumnDefinition Width="132"/><ColumnDefinition Width="Auto"/>
+       <ColumnDefinition Width="Auto"/><ColumnDefinition Width="132"/>
       </Grid.ColumnDefinitions>
       <TextBlock x:Name="LiveMonitorLabel" Grid.Column="0" Text="Monitor" Margin="0,0,10,0" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource SlSubtle}"/>
-      <Slider x:Name="LiveMonitor" Grid.Column="1" ToolTip="Headphone volume while recording. Your microphone level and saved mix stay unchanged." Minimum="0" Maximum="100" Value="85" SmallChange="1" LargeChange="5" AutomationProperties.Name="Monitor volume"/>
-      <TextBlock x:Name="LiveMonitorPercent" Grid.Column="2" Width="38" Margin="10,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=LiveMonitor, StringFormat={}{0:0}%}" Foreground="{DynamicResource SlSecond}"/>
-      <TextBlock x:Name="VolumeLabel" Grid.Column="4" Text="Preview" Margin="0,0,10,0" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource SlSubtle}"/>
-      <Slider x:Name="Volume" Grid.Column="5" ToolTip="Listening volume for previews and recorded mixes across all tabs. Your saved mix stays unchanged." Minimum="0" Maximum="100" Value="68" SmallChange="1" LargeChange="5" AutomationProperties.Name="Preview volume"/>
-      <TextBlock x:Name="VolumePercent" Grid.Column="6" Width="38" Margin="10,0,0,0" VerticalAlignment="Center" Text="{Binding Value, ElementName=Volume, StringFormat={}{0:0}%}" Foreground="{DynamicResource SlSecond}"/>
+      <Slider x:Name="LiveMonitor" Style="{DynamicResource VolumeSlider}" Grid.Column="1" ToolTip="Headphone volume while recording. Your microphone level and saved mix stay unchanged." Minimum="0" Maximum="100" Value="85" SmallChange="1" LargeChange="5" AutomationProperties.Name="Monitor volume"/>
+      <TextBlock x:Name="VolumeLabel" Grid.Column="3" Text="Preview" Margin="0,0,10,0" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource SlSubtle}"/>
+      <Slider x:Name="Volume" Style="{DynamicResource VolumeSlider}" Grid.Column="4" ToolTip="Listening volume for previews and recorded mixes across all tabs. Your saved mix stays unchanged." Minimum="0" Maximum="100" Value="68" SmallChange="1" LargeChange="5" AutomationProperties.Name="Preview volume"/>
      </Grid>
     </Grid>
     </Viewbox>

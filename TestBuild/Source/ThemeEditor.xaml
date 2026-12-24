@@ -55,7 +55,7 @@
      <TextBlock x:Name="Scheme" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="17"/>
     </DockPanel>
     <TextBlock Text="Click a part of the studio to edit its color." FontSize="13" Margin="0,0,0,7" ToolTip="Click text to edit its lettering or the space around it to edit its background. Other parts using that color will change too."/>
-    <UniformGrid x:Name="Colors" Columns="14" Rows="2" Margin="-2,0,-2,10"/>
+    <UniformGrid x:Name="Colors" Columns="17" Rows="2" Margin="-2,0,-2,10"/>
     <ComboBox x:Name="Role" AutomationProperties.Name="Color to edit" MaxDropDownHeight="300" Margin="0,0,0,9"/>
     <Grid Margin="0,0,0,8">
      <Grid.ColumnDefinitions><ColumnDefinition Width="44"/><ColumnDefinition Width="102"/><ColumnDefinition/></Grid.ColumnDefinitions>

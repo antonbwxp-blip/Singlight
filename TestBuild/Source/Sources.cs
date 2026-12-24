@@ -315,7 +315,7 @@ namespace Singlight {
             if(tried||measure==null)return;
             tried=true;peaks=measure(rows);
         };
-        foreach(var r in Candidates(p,hits).Where(x=>Same(x.artistName,p.Artist)&&
+        foreach(var r in Candidates(p,hits).Where(x=>SameCredit(x.artistName,p.Artist)&&
             Same(CatalogTitle(x.artistName,x.trackName),CatalogTitle(p.Artist,p.Title))&&
             Math.Abs(x.duration.Value-p.Duration)<=2.1&&!String.IsNullOrWhiteSpace(x.syncedLyrics)&&
             x.syncedLyrics.Length<=100000).Take(8)){
@@ -429,7 +429,8 @@ namespace Singlight {
         public List<Line> PreviewClock;
         public string Label,PlainText,GeniusText,IsraelText,Extra,CatalogText;
         public int Round;
-        public bool TimingMismatch;
+        public bool TimingMismatch,ReverseChecked;
+        public Record[] Editions;
         public string Match(Project p,string video){
             return SelectSource(p,Catalog??new Project(),Label,PlainText,GeniusText,video,
                 ()=>TimingMismatch=true,IsraelText,Extra,Round>=2);
@@ -682,8 +683,10 @@ namespace Singlight {
             var label=TryRead(()=>hurricane?GetHurricaneReference(ct):acoustic?GetAcousticReference(ct):hebrew?HebrewSource(p,ct,FetchText):sheet==null?null:Publisher(sheet,ct));
             var israel=TryRead(()=>hebrew?IsraelSource(p,ct,FetchText):null);
             string raw=null;Project exact=null;
+            var editions=new List<Record>();
             var search=TryRead(()=>hurricane?HurricaneCatalog(catalog,ct):hebrew?HebrewCatalog(catalog,ct,FetchLyrics):Lookup(catalog,ct,(url,token)=>{
                 var hits=early==null?FetchLyrics(url,token):early.Read(url,token);
+                if(hits!=null)editions.AddRange(hits.Where(r=>r!=null&&SameCredit(p.Artist,r.artistName)&&Same(BaseTitle(p.Title),BaseTitle(r.trackName))).Take(6));
                 if(sheet==null&&exact==null)exact=ExactClock(catalog,hits);
                 if(raw==null&&sheet==null)raw=ExactSheet(catalog,hits);
                 foreach(var hit in Candidates(p,hits).Take(2)){
@@ -709,6 +712,8 @@ namespace Singlight {
                     foreach(var task in remaining.Where(t=>t.IsCompleted).ToArray()){
                         remaining.Remove(task);
                         string body=Done(task);
+                        if(task==search&&!hebrew&&task.Status==TaskStatus.RanToCompletion&&(editions.Count>0||replies.Editions==null))
+                            replies.Editions=editions.GroupBy(r=>r.id).Select(g=>g.First()).ToArray();
                         if(task==search&&exact!=null){
                             UseSheet(p,exact);return p.Report;
                         }
@@ -788,6 +793,112 @@ namespace Singlight {
         p.TranscriptPreview=p.PartialTranscript=false;
         return true;
     }
+    // A shorter edit can omit a repeated passage. Never stretch the whole clock
+    // or cut by duration alone. Require the same ordered words on both sides.
+    internal static Project ShortEdition(Project p,Record hit){
+        if(hit==null||hit.instrumental||!hit.duration.HasValue||!SameCredit(p.Artist,hit.artistName)||
+           !Same(BaseTitle(p.Title),BaseTitle(hit.trackName))||String.IsNullOrWhiteSpace(hit.syncedLyrics)||
+           hit.syncedLyrics.Length>100000||p.Lines.Count<8)return null;
+        double delta=hit.duration.Value-p.Duration;
+        if(!(delta>2.1&&delta<=20))return null;
+        var rows=Studio.ImportText(hit.syncedLyrics,hit.duration.Value);
+        if(rows.Count<16||rows.Count>350)return null;
+        var keys=rows.Select(l=>WordSequence(l.Text)).ToArray();
+        Project winner=null;
+        int attempts=0;
+        for(int i=4;i<rows.Count-7;i++)for(int n=2;n<=8&&i+n+6<rows.Count;n++){
+            int j=i+n;
+            double skip=rows[j].A-rows[i].A;
+            if(Math.Abs(skip-delta)>1.6||keys[i]!=keys[j]||keys[i+1]!=keys[j+1]||
+               Words(rows[i].Text+" "+rows[i+1].Text,0).Count()<6)continue;
+            if(++attempts>6)return null;
+            // Retain the first rendition of the repeated pair.
+            int cut=i+2;
+            double shift=rows[j+2].A-rows[cut].A;
+            if(Math.Abs(shift-delta)>1.6)continue;
+            var lines=rows.Take(cut).Select(l=>new Line(l.A,l.B,l.Text)).ToList();
+            lines.AddRange(rows.Skip(j+2).Select(l=>new Line(l.A-shift,Math.Min(p.Duration,l.B-shift),l.Text)));
+            if(lines.Any(l=>l.A<0||l.B<=l.A||l.B>p.Duration))continue;
+            foreach(var cue in lines)cue.Check="Synced";
+            var candidate=ReadCandidate(p,new Project{Lines=lines},"LRCLIB",String.Join("\n",lines.Select(l=>l.Text)),false,true);
+            if(candidate==null||!candidate.Clock||candidate.Rows.Length!=lines.Count||
+               candidate.Matches<.60*candidate.Tokens.Length)continue;
+            // Test the original timestamps against independent speech anchors,
+            // including the local transition and the end of the recording.
+            var close=new bool[lines.Count];
+            for(int k=0;k<lines.Count;k++){
+                for(int t=candidate.Starts[k];t<candidate.Starts[k+1];t++){
+                    int a=candidate.OnRecording[t];
+                    if(a<0)continue;
+                    double time=candidate.Heard[a].Time;
+                    if(time>=lines[k].A-.65&&time<=lines[k].B+.65){close[k]=true;break;}
+                }
+            }
+            if(close.Take(cut).Count(v=>v)<cut*.68||close.Skip(cut).Count(v=>v)<(lines.Count-cut)*.68||
+               close.Skip(cut-4).Take(4).Count(v=>v)<3||close.Skip(cut).Take(4).Count(v=>v)<3||
+               close.Reverse().Take(5).Count(v=>v)<3)continue;
+            if(winner!=null){
+                if(WordSequence(String.Join(" ",winner.Lines.Select(l=>l.Text)))!=WordSequence(String.Join(" ",candidate.Rows)))return null;
+                continue;
+            }
+            winner=new Project{Lines=candidate.Lines,Duration=p.Duration,LyricSource="LRCLIB #"+hit.id+" (short edit)",
+                Report="Shorter recording verified against vocals before and after a missing repeat."};
+        }
+        return winner;
+    }
+    // Look for a different edition only after the normal match failed.
+    // Never commit a filename guess until independent vocal timing agrees.
+    internal static bool RecoverEdition(Project song,CancellationToken token,bool reverse,Record[] hits){
+        var draft=song.Draft??song.Lines;
+        if(hits==null||draft==null||draft.Count<8||draft.Any(l=>l==null||l.Check=="Edited"||l.Check=="Restored")||
+           String.IsNullOrWhiteSpace(song.Title)||String.IsNullOrWhiteSpace(song.Artist))return false;
+        var trial=CloneDraft(new Project{Artist=reverse?song.Title:song.Artist,Title=reverse?song.Artist:song.Title,
+            Lines=draft,Duration=song.Duration,PitchGuide=song.PitchGuide,Hash=song.Hash});
+        if(Profile(trial)!=null||IsHurricane(trial)||IsEverlastingAcoustic(trial))return false;
+        Project winner=null;
+        foreach(var hit in hits.Where(r=>r!=null&&!r.instrumental&&r.duration.HasValue&&
+            SameCredit(trial.Artist,r.artistName)&&Same(BaseTitle(trial.Title),BaseTitle(r.trackName))&&
+            !String.IsNullOrWhiteSpace(r.syncedLyrics)&&r.syncedLyrics.Length<=100000).Take(6)){
+            token.ThrowIfCancellationRequested();
+            Project match;
+            try{
+                if(reverse&&Math.Abs(trial.Duration-hit.duration.Value)<=2.1){
+                    var cues=Studio.ImportText(hit.syncedLyrics,trial.Duration);
+                    foreach(var cue in cues)cue.Check="Synced";
+                    var candidate=ReadCandidate(trial,new Project{Lines=cues},"LRCLIB",
+                        String.Join("\n",cues.Select(l=>l.Text)),false,true);
+                    if(candidate==null||!candidate.Clock||candidate.Matches<.60*candidate.Tokens.Length)continue;
+                    match=new Project{Duration=trial.Duration,Lines=candidate.Lines,LyricSource="LRCLIB #"+hit.id,
+                        Report="Reversed title and artist confirmed against recorded vocals."};
+                }else match=ShortEdition(trial,hit);
+                if(match==null)continue;
+                Studio.Check(match);
+            }catch(Exception ex){if(ex is OutOfMemoryException||ex is OperationCanceledException)throw;continue;}
+            if(winner==null)winner=match;
+            else if(WordSequence(String.Join(" ",winner.Lines.Select(l=>l.Text)))!=
+                    WordSequence(String.Join(" ",match.Lines.Select(l=>l.Text))))return false;
+        }
+        token.ThrowIfCancellationRequested();
+        if(winner==null)return false;
+        UseSheet(song,winner);
+        if(reverse){song.Artist=trial.Artist;song.Title=trial.Title;}
+        return true;
+    }
+    static bool AlternateLookup(Project p,LyricReplies replies,CancellationToken ct){
+        if(replies.TimingMismatch||Profile(p)!=null||IsHurricane(p)||IsEverlastingAcoustic(p)||
+           String.IsNullOrWhiteSpace(p.Title)||String.IsNullOrWhiteSpace(p.Artist)||
+           p.Lines.Count<8||p.Lines.Any(l=>l.Check=="Edited"||l.Check=="Restored"))return false;
+        if(RecoverEdition(p,ct,false,replies.Editions))return true;
+        // Request the other credit order once, only after a completed catalog
+        // lookup. Don't retry a failed or rate-limited provider here.
+        if(replies.ReverseChecked||replies.Editions==null||Same(p.Title,p.Artist))return false;
+        replies.ReverseChecked=true;
+        var flipped=new Project{Artist=p.Title,Title=p.Artist};
+        Record[] other;
+        try{other=FetchLyrics(Queries(flipped).First(),ct);}
+        catch(Exception){ct.ThrowIfCancellationRequested();return false;}
+        return RecoverEdition(p,ct,true,other);
+    }
     internal static void Resolve(Project p,CancellationToken ct,string video,Action<string> progress=null,EarlyLookup early=null){
         p.WordAgreement=null;p.VerificationIssue=null;
         var replies=new LyricReplies{Early=early};
@@ -851,6 +962,9 @@ namespace Singlight {
                 p.Lines=work.Lines;p.LyricSource=work.LyricSource;p.Draft=null;p.Report=report;
                 p.TimingPreview=null;p.TranscriptPreview=false;
                 return;
+            }
+            if(AlternateLookup(work,replies,ct)){
+                UseSheet(p,work);p.Artist=work.Artist;p.Title=work.Title;return;
             }
             if(work.TimingPreview!=null){
                 Hold(p,report);p.TimingPreview=work.TimingPreview;return;

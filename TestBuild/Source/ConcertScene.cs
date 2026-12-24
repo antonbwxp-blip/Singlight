@@ -43,13 +43,17 @@ namespace VoiceRoom {
                 double scale=density>0?density:Math.Min(1,Math.Min(1920/w,1080/h));
                 int width=Math.Max(2,(int)Math.Round(w*scale)),height=Math.Max(2,(int)Math.Round(h*scale));
                 if(bitmap==null||bitmap.PixelWidth!=width||bitmap.PixelHeight!=height)
-                    bitmap=new WriteableBitmap(width,height,96,96,PixelFormats.Bgra32,null);
+                    // The shader always outputs alpha 1. UHD pixels are already premultiplied.
+                    bitmap=new WriteableBitmap(width,height,96,96,density==2?PixelFormats.Pbgra32:PixelFormats.Bgra32,null);
                 for(int i=0;i<bands.Length;i++)bands[i]=(byte)(255*Math.Max(0,Math.Min(1,spectrum[i])));
                 renderer.Draw(scene,bitmap,(float)(y*scale),(float)(unit*scale),(float)seconds,(float)bass,(float)power,bands,road,meteors,OverlayA,OverlayB);
                 dc.DrawImage(bitmap,new Rect(0,0,w,h));
                 return;
             }catch(Exception ex){
                 System.Diagnostics.Trace.WriteLine("Using offline concert artwork: "+ex.Message);
+                // Keep every frame on the same renderer. A failed worker restarts
+                // the export on the main dispatcher with the usual fallback.
+                if(StudioColors.RenderingMovie)throw;
                 unavailable=true;
                 if(renderer!=null){renderer.Dispose();renderer=null;}
             }

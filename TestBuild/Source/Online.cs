@@ -14,7 +14,7 @@ namespace Singlight {
     // Search aliases are for discovery only. Collaborative and approximate
     // matches must pass the full recording-wide timing check before use.
     static string Lead(string artist){
-        return Regex.Split(artist??"", @"(?i)\s*(?:,\s+|;|/|\s+&\s+|\s+(?:feat\.?|ft\.?|featuring|x)\s+)")[0].Trim();
+        return Regex.Split(artist??"", @"(?i)\s*(?:,\s+|;|/|\s+[&+]\s+|\s+(?:feat\.?|ft\.?|featuring|x)\s+)")[0].Trim();
     }
     internal static string BaseTitle(string title){
         // Strip only complete, trailing presentation tags. Keep edition names
@@ -36,12 +36,22 @@ namespace Singlight {
     static bool SharedArtist(string a,string b){
         if(String.IsNullOrWhiteSpace(a)||String.IsNullOrWhiteSpace(b))return false;
         if(ArtistMatches(a,b))return true;
-        Func<string,IEnumerable<string>> names=s=>Regex.Split(s??"", @"(?i)\s*(?:,|;|/|\s+&\s+|\s+(?:feat\.?|ft\.?|featuring|x)\s+)")
+        Func<string,IEnumerable<string>> names=s=>Regex.Split(s??"", @"(?i)\s*(?:,|;|/|\s+[&+]\s+|\s+(?:feat\.?|ft\.?|featuring|x)\s+)")
             .Select(t=>Key(Fold(t))).Where(t=>t.Length>=4);
         return names(a).Intersect(names(b)).Any();
     }
+    // Accept localized joiners only when the entire ordered credit agrees.
+    // A shared lead singer alone is insufficient for a timed edition.
+    internal static bool SameCredit(string a,string b){
+        if(String.IsNullOrWhiteSpace(a)||String.IsNullOrWhiteSpace(b))return false;
+        if(Same(a,b))return true;
+        const string join=@"(?i)\s+(?:\+|&|und|and)\s+|[,;]\s+";
+        var left=Regex.Split(a,join);var right=Regex.Split(b,join);
+        return left.Length>1&&left.Length==right.Length&&left.Select(x=>Key(Fold(x))).All(x=>x.Length>0)&&
+            left.Select(x=>Key(Fold(x))).SequenceEqual(right.Select(x=>Key(Fold(x))));
+    }
     static bool Strict(Project p,Record r){
-        return Same(p.Artist,r.artistName)&&Same(p.Title,r.trackName)&&Math.Abs(p.Duration-r.duration.Value)<=2.1;
+        return SameCredit(p.Artist,r.artistName)&&Same(p.Title,r.trackName)&&Math.Abs(p.Duration-r.duration.Value)<=2.1;
     }
     static IEnumerable<Record> Candidates(Project p,IEnumerable<Record> records){
         if(records==null||Key(p.Title)=="")return Enumerable.Empty<Record>();

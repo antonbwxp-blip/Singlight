@@ -551,7 +551,6 @@ namespace VoiceRoom {
         var monitor=Slide("Monitor");var preview=Slide("PreviewVolume");
         RememberVolume(monitor,Preferences.Data.RecordVolume,v=>Preferences.Data.RecordVolume=v);
         RememberVolume(preview,Preferences.Data.LiveVolume,v=>Preferences.Data.LiveVolume=v);
-        LinkVolume(Slide("ProjectVolume"),preview);
         monitor.ValueChanged+=delegate{
             if(Recording&&play!=null)play.Volume=MonitorGain;
         };
@@ -559,7 +558,6 @@ namespace VoiceRoom {
             if(!Recording&&play!=null)play.Volume=ListeningVolume();
             if(trackPreview!=null)trackPreview.Volume=PreviewGain;
             if(toolPlayer!=null)toolPlayer.Volume=PreviewGain;
-            if(libraryPlayer!=null)libraryPlayer.Volume=preview.Value/100;
         };
     }
     void RememberVolume(Slider slider,double saved,Action<double> update){
@@ -637,8 +635,7 @@ namespace VoiceRoom {
         box.Click+=delegate{toggle(box.IsChecked==true);Change();};
         syncGroups.Add(delegate{
             bool on=enabled();
-            box.IsChecked=on;box.Content=on?"On":"Off";
-            box.Foreground=on?mint:BrushFor("Subtle");
+            box.IsChecked=on;
             rows.IsEnabled=on;rows.Opacity=on?1:.36;
         });
     }

@@ -43,19 +43,42 @@ namespace VoiceRoom {
             // Deep fills can use lighter ink for small labels and icons.
             Colors["AccentText"]=accentText==null?Colors["Accent"]:(Color)ColorConverter.ConvertFromString("#"+accentText);
             Colors["PlayedInk"]=playedInk!=null?(Color)ColorConverter.ConvertFromString("#"+playedInk):PlayedColor(Colors["AccentText"],Colors["Panel"]);
+            Colors["RecordingLight"]=DefaultRecordingLight;
+            Colors["RecordingOff"]=OffColor(Colors["Control"]);
+            Colors["LivePreview"]=Colors["Accent"];
+            Colors["LivePreviewText"]=Colors["OnAccent"];
+            Colors["SliderShadow"]=Colors["ToggleShadow"]=System.Windows.Media.Colors.Black;
             Colors["LeadIn"]=leadIn==null?(Colors["Panel"].R>145?Color.FromRgb(64,64,64):Color.FromRgb(208,208,208)):
                 (Color)ColorConverter.ConvertFromString("#"+leadIn);
             Item=new PaletteItem(name,Colors["Canvas"],Colors["Accent"],Colors["Second"],Colors["Coral"]);
         }
     }
+    internal static readonly Color DefaultRecordingLight=Color.FromRgb(186,56,63);
+    internal static Color OffColor(Color face){return Blend(face,Colors.Black,.45);}
+    internal static RadialGradientBrush LitLens(Color c){
+        var brush=new RadialGradientBrush{Center=new Point(.48,.4),GradientOrigin=new Point(.35,.22),RadiusX=.63,RadiusY=.72};
+        brush.GradientStops.Add(new GradientStop(Blend(c,Colors.White,.60),0));
+        brush.GradientStops.Add(new GradientStop(Blend(c,Colors.White,.21),.35));
+        brush.GradientStops.Add(new GradientStop(c,.72));
+        brush.GradientStops.Add(new GradientStop(Blend(c,Colors.Black,.19),1));
+        brush.Freeze();return brush;
+    }
+    static LinearGradientBrush IdleLens(Color c){
+        var brush=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(0,1)};
+        brush.GradientStops.Add(new GradientStop(Blend(c,Colors.Black,.45),0));
+        brush.GradientStops.Add(new GradientStop(c,.45));
+        brush.GradientStops.Add(new GradientStop(Blend(c,Colors.White,.17),1));
+        brush.Freeze();return brush;
+    }
     // Used only to restore custom copies saved before Black was retired.
     internal static readonly Look LegacyBlack=new Look("Black","000000 060101 020000 0C0202 100302 3C120F 240A08 210907 75241F  B60C1C B20C1B  6A211C DC383C 100303  B10C1C 000000 050101 A83C32  461512 D3363A D03539 220A08",pending:"C60A1C",accentText:"B60C1C",leadIn:"6A0A0B");
     internal static readonly Look[] All={
-        new Look("Mono White","E8E8E8 FCFCFC E0E0E0 E7E7E7 BCBCBC D4D4D4 E6E6E6 B4B4B4 B8B8B8 525252 7F7F7F 818181 E8E8E8 D2D2D2 1F1313 E8E8E8 D6D6D6 959595 D9D9D9 944848 777777 E3E3E3",
+        new Look("Mono White","E8E8E8 FCFCFC E0E0E0 E7E7E7 D0D0D0 D4D4D4 E6E6E6 B4B4B4 B8B8B8 262626 7F7F7F 818181 E8E8E8 D2D2D2 1F1313 E8E8E8 D6D6D6 959595 D9D9D9 944848 777777 E3E3E3",
             pending:"A2A2A2",accentText:"9B9B9B",leadIn:"616161",recordPaper:"C1BFBF",recordLogo:"A39FA6",playedInk:"545454"),
         new Look("Studio",  "101118 1B1D29 12141E 242633 30313F 404154 343747 404155 626681  F6F3F0 B9BDD2  80DEB6 122D26 253B37  D3C8FF 241E34 3D3955 BAAAF8  FF896F 291A20 FFAE9F 382633"),
         new Look("Dark Red","1A0000 180404 0A0A0A 1C0505 210604 3C120F 240A08 45130F 75241F  FA7B70 B20C1B  811B14 2E0809 100303  B10C1C 000000 050101 A83C32  461512 D3363A D03539 220A08",pending:"C60A1C",accentText:"B60C1C",leadIn:"6A0A0B"),
-        new Look("Mono Black","000000 0E0E0E 050505 171717 242424 444444 303030 404040 888888  A5A5A5 8E8E8E  2E2E2E 101010 242424  C9C9C9 080808 191919 EEEEEE  999999 000000 FFFFFF 353535",pending:"969696",accentText:"FFFFFF",leadIn:"D0D0D0"),
+        new Look("Mono Black","000000 0E0E0E 161616 171717 3D3D3D 444444 525252 404040 888888 A5A5A5 8E8E8E 2E2E2E 767676 242424 A6A6A6 CCCCCC 4C4C4C 818181 292929 5F2828 FFFFFF 353535",
+            pending:"969696",accentText:"898989",leadIn:"D0D0D0",recordPaper:"48484B",recordLogo:"D3D0CA",playedInk:"353535"),
         new Look("Cool Gray","242629 2E3135 202225 383C41 44484E 656A71 50555B 64696F A0A6AD F3F5F7 C9CED4 FAFCFF 202327 41484F C2C7CC 16191D 383C41 E1E5E9 ADB5BD 111417 F5F7FA 4D5055","9FA5AC"),
         new Look("Daylight","D4E0ED E4EDF7 DCE7F2 CEDBEA CAD8E7 ACBFD6 C4D3E4 BECEE1 5E7289  15273E 435974  006765 FFFFFF D5EBEC  5142A6 FFFFFF E2E4F8 6755BA  C63F37 FFFFFF A32A38 EFE1E8"),
         new Look("Lagoon",  "0B132B 16243D 0D1931 1C304D 243E5E 426184 314765 425F7C 688AAA  F3F9FF B2C8E2  5FDED5 09292D 163D46  94C8FF 092344 253F64 75B6FB  FFB989 362410 FFA494 482938"),
@@ -104,7 +127,9 @@ namespace VoiceRoom {
     }
     // Controls constructed in code (including the waveform and EQ chart)
     // retain a live brush. Styles and templates use dynamic resources.
+    [ThreadStatic] internal static bool RenderingMovie;
     internal static SolidColorBrush Get(string role){
+        if(RenderingMovie)return PaletteItem.Solid(current.Colors[role]);
         SolidColorBrush value;
         if(!Live.TryGetValue(role,out value))Live[role]=value=new SolidColorBrush(current.Colors[role]);
         return value;
@@ -113,7 +138,7 @@ namespace VoiceRoom {
     // frozen brushes in a single dictionary swap, never recolor those brushes.
     static ResourceDictionary palette;
     internal static SolidColorBrush Snapshot(string role){
-        return palette==null?PaletteItem.Solid(current.Colors[role]):(SolidColorBrush)palette["Sl"+role];
+        return RenderingMovie||palette==null?PaletteItem.Solid(current.Colors[role]):(SolidColorBrush)palette["Sl"+role];
     }
     internal static string BrushRole(Brush brush){
         if(brush==null)return null;
@@ -128,7 +153,11 @@ namespace VoiceRoom {
     }
     internal static Color PlayedColor(Color singer,Color paper){
         bool light=paper.R*.299+paper.G*.587+paper.B*.114>144;
-        return Blend(singer,light?Colors.Black:Colors.White,.72);
+        var fill=Blend(singer,light?Colors.Black:Colors.White,.72);
+        // A near-white singer on a dark sheet (or the reverse) has no room to brighten.
+        if(Math.Max(Math.Abs(fill.R-singer.R),Math.Max(Math.Abs(fill.G-singer.G),Math.Abs(fill.B-singer.B)))<36)
+            return Blend(singer,paper,.48);
+        return fill;
     }
     internal static Color LabelPaper(Color a,Color b,bool light){
         return Blend(Blend(a,b,.32),light?Colors.White:Color.FromRgb(12,11,20),light?.49:.28);
@@ -157,6 +186,15 @@ namespace VoiceRoom {
         resources["SlVinylInk"]=PaletteItem.Solid(Blend(ink,middle,.16));
         resources["SlVinylChip"]=PaletteItem.Solid(Color.FromArgb(64,ink.R,ink.G,ink.B));
     }
+    static void ShadowBrushes(ResourceDictionary resources,string key,Color c){
+        // Tint the inset and its lip together, keeping the bottom light reflection.
+        var well=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(0,1)};
+        well.GradientStops.Add(new GradientStop(Color.FromArgb(96,c.R,c.G,c.B),0));
+        well.GradientStops.Add(new GradientStop(Color.FromArgb(16,c.R,c.G,c.B),.44));
+        well.GradientStops.Add(new GradientStop(Color.FromArgb(44,255,255,255),1));
+        well.Freeze();resources[key+"Well"]=well;
+        resources[key+"Edge"]=PaletteItem.Solid(Color.FromArgb(84,c.R,c.G,c.B));
+    }
     internal static bool Apply(Look look){
         var prior=current;
         current=look;
@@ -171,10 +209,28 @@ namespace VoiceRoom {
             if(Live.TryGetValue(pair.Key,out brush)&&brush.Color!=pair.Value)brush.Color=pair.Value;
             if(prior.Colors[pair.Key]==pair.Value)continue;
             switch(pair.Key){
-            case "Panel":case "Text":case "Accent":case "Second":
+            case "Panel":case "Text":case "Accent":case "AccentText":case "Second":
             case "AccentWash":case "SecondWash":case "LeadIn":case "RecordLogo":case "RecordPaper":case "PlayedInk":lyrics=true;break;
             }
         }
+        // A shared gradient avoids per-button opacity masks. The theme picker
+        // passes through decorative gradients to the actual face brush.
+        var panel=look.Colors["Panel"];
+        var highlight=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(0,1)};
+        highlight.GradientStops.Add(new GradientStop(Color.FromArgb(150,panel.R,panel.G,panel.B),0));
+        highlight.GradientStops.Add(new GradientStop(Color.FromArgb(73,panel.R,panel.G,panel.B),.56));
+        highlight.GradientStops.Add(new GradientStop(Color.FromArgb(0,panel.R,panel.G,panel.B),1));
+        highlight.Freeze();
+        next["SlButtonHighlight"]=highlight;
+        ShadowBrushes(next,"SlSliderShadow",look.Colors["SliderShadow"]);
+        ShadowBrushes(next,"SlToggleShadow",look.Colors["ToggleShadow"]);
+        next["SlLitLens"]=LitLens(look.Colors["RecordingLight"]);
+        next["SlIdleLens"]=IdleLens(look.Colors["RecordingOff"]);
+        // A dark accent can disappear against a dark trough. Keep the theme
+        // hue where possible and borrow contrast from its text otherwise.
+        var accent=look.Colors["Accent"];var tray=look.Colors["Tray"];
+        double contrast=Math.Abs(.299*(accent.R-tray.R)+.587*(accent.G-tray.G)+.114*(accent.B-tray.B));
+        next["SlSwitchOn"]=contrast>=65?next["SlAccent"]:PaletteItem.Solid(Blend(accent,look.Colors["Text"],.62));
         VinylColors(next,look);
         // Word blocks use translucent versions of the two role colors.
         foreach(string key in new[]{"SlAccent","SlSecond"}){
@@ -194,6 +250,7 @@ namespace VoiceRoom {
  }
  internal partial class Studio {
     void RefreshPalette(){
+        if(livePane!=null)livePane.RefreshWordInk();
         if(recordDisplay!=null)recordDisplay.PreviewPalette(false);
     }
     void PreviewAppearance(StudioColors.Look look){
@@ -271,9 +328,11 @@ namespace VoiceRoom {
             var preset=schemes[i];
             var editor=new ThemeEditor(Win,preset,ThemePalette.Saved(preset),look=>{
                 if(!StudioColors.Apply(look))return;
+                if(livePane!=null)livePane.RefreshWordInk();
                 if(recordDisplay!=null&&recordDisplay.IsVisible)recordDisplay.PreviewPalette();
             });
             editor.RecordPreview=recordDisplay;
+            editor.SheetPreview=livePane;
             editor.Show(savedChanges=>{
                 if(savedChanges){
                     schemes=ThemePalette.Schemes();

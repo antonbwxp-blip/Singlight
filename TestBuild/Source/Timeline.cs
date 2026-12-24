@@ -59,6 +59,27 @@ namespace VoiceRoom {
         // Wire before Slider handles the first press. Loaded alone misses
         // dynamically created controls and recycled views.
         EventManager.RegisterClassHandler(typeof(Window),Mouse.PreviewMouseDownEvent,new MouseButtonEventHandler(Prepare),true);
+        EventManager.RegisterClassHandler(typeof(Slider),Mouse.PreviewMouseWheelEvent,new MouseWheelEventHandler(WheelSlider));
+    }
+    static readonly DependencyProperty WheelRemainder=DependencyProperty.RegisterAttached("WheelRemainder",typeof(int),typeof(PointerBars),new PropertyMetadata(0));
+    internal static int WheelSteps(UIElement bar,int delta){
+        int total=(int)bar.GetValue(WheelRemainder)+delta;
+        bar.SetValue(WheelRemainder,total%Mouse.MouseWheelDeltaForOneLine);
+        return total/Mouse.MouseWheelDeltaForOneLine;
+    }
+    static void WheelSlider(object sender,MouseWheelEventArgs e){
+        var bar=(Slider)sender;
+        if(!bar.IsEnabled||bar.IsMouseCaptureWithin||bar.Maximum<=bar.Minimum)return;
+        e.Handled=true;
+        Adjust(bar,WheelSteps(bar,e.Delta));
+    }
+    internal static void Adjust(Slider bar,int steps){
+        if(steps==0)return;
+        double step=bar.IsSnapToTickEnabled&&bar.TickFrequency>0?bar.TickFrequency:bar.SmallChange;
+        double value=bar.Value+steps*step;
+        if(bar.IsSnapToTickEnabled&&step>0)
+            value=bar.Minimum+step*Math.Round((value-bar.Minimum)/step,MidpointRounding.AwayFromZero);
+        bar.SetCurrentValue(Slider.ValueProperty,Math.Max(bar.Minimum,Math.Min(bar.Maximum,value)));
     }
     static void Prepare(object sender,MouseButtonEventArgs args){
         if(args.ChangedButton!=MouseButton.Left)return;
@@ -81,15 +102,22 @@ namespace VoiceRoom {
     }
     internal static void Scrub(FrameworkElement bar,Func<bool> allowed,Action<double> move,Action<double> end){
         bool dragging=false;
+        double gripOffset=0,gripWidth=0;
         Func<MouseEventArgs,double> fraction=e=>{
             var p=e.GetPosition(bar);
             var slider=bar as Slider;
             double part=slider!=null&&slider.Orientation==Orientation.Vertical?
-                1-p.Y/Math.Max(1,bar.ActualHeight):p.X/Math.Max(1,bar.ActualWidth);
+                1-p.Y/Math.Max(1,bar.ActualHeight):(p.X-gripWidth*.5-gripOffset)/Math.Max(1,bar.ActualWidth-gripWidth);
             return Math.Max(0,Math.Min(1,part));
         };
         bar.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent,new MouseButtonEventHandler((s,e)=>{
             if(!allowed()||e.Handled)return;
+            // Preserve the grab point on a visible volume thumb. The
+            // timeline and other flush rails still use the full bar width.
+            var slider=bar as Slider;
+            var grip=slider==null||slider.Template==null?null:slider.Template.FindName("VolumeGrip",slider) as Thumb;
+            gripWidth=grip==null?0:grip.ActualWidth;
+            gripOffset=grip!=null&&grip.IsMouseOver?e.GetPosition(grip).X-gripWidth*.5:0;
             double part=fraction(e);
             if(bar.Focusable)bar.Focus();
             if(!bar.CaptureMouse())return;

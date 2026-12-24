@@ -859,27 +859,29 @@ namespace VoiceRoom {
     Point spotCenter;
     Color tint,skyGlow;
 
-    static double Ramp(double value){
-        double x=value-.5; double t=.5+.5*x/Math.Sqrt(.16+x*x);
-        return t*t*(3-2*t);
+    const double GlowPeriod=22;
+    readonly TranslateTransform haloOffset=new TranslateTransform();
+    double glowSeconds,lastGlowTick;
+    internal static Point GlowCenter(double seconds){
+        double phase=seconds*(2*Math.PI/GlowPeriod);
+        return new Point(.5+.41*Math.Cos(phase),.5+.41*Math.Sin(phase));
     }
-    internal void PaintSky(double t){
-        // Open diagonal washes with no circular boundary.
-        double shift=.19*Math.Sin(t*.87),tilt=.34*Math.Cos(t*.73);
-        spotCenter=new Point(shift,tilt);
-        double left=.44+.075*Math.Cos(t),right=.46+.08*Math.Sin(.92*t);
+    internal void PaintSky(double seconds){
+        // Opposite lights follow one continuous orbit at constant intensity.
+        spotCenter=GlowCenter(seconds);
+        double cx=spotCenter.X,cy=spotCenter.Y;
         var ground=StudioColors.Get("Canvas").Color;
         for(int y=0;y<GH;y++){
-            double h=y/(double)GH, offset=shift+(h-.5)*tilt;
-            double a=left*Ramp(1.1-.94*h+.11*Math.Sin(t*.8));
-            double b=right*Ramp(.88-.62*h+.12*Math.Cos(t*.75));
-            double p=a*Ramp(1+offset),q=b*Ramp(-.12-offset);
+            double dy=y/(double)GH-cy,other=dy+2*cy-1;
+            double a=.43*Math.Exp(-4*dy*dy),b=.36*Math.Exp(-4*other*other);
+            double p=a*Math.Exp(-4*cx*cx),q=b*Math.Exp(-4*(1-cx)*(1-cx));
             int r=(int)(65536*(ground.R+p*(tint.R-ground.R)+q*(skyGlow.R-ground.R)));
             int g=(int)(65536*(ground.G+p*(tint.G-ground.G)+q*(skyGlow.G-ground.G)));
             int blue=(int)(65536*(ground.B+p*(tint.B-ground.B)+q*(skyGlow.B-ground.B)));
             for(int x=0;x<GW;x+=16){
                 double u=(x+16.0)/GW;
-                p=a*Ramp(1+offset-u*1.17);q=b*Ramp(u*1.16-.12-offset);
+                double dx=u-cx,opposite=u+cx-1;
+                p=a*Math.Exp(-4*dx*dx);q=b*Math.Exp(-4*opposite*opposite);
                 int nr=(int)(65536*(ground.R+p*(tint.R-ground.R)+q*(skyGlow.R-ground.R)));
                 int ng=(int)(65536*(ground.G+p*(tint.G-ground.G)+q*(skyGlow.G-ground.G)));
                 int nb=(int)(65536*(ground.B+p*(tint.B-ground.B)+q*(skyGlow.B-ground.B)));
@@ -937,8 +939,10 @@ namespace VoiceRoom {
     void MoveGlow(){
         if(glowPreview&&lightTime.Elapsed.TotalSeconds>=6){EndGlowPreview();return;}
         if(!lightTime.IsRunning||disposed||!View.IsVisible||owner.WindowState==WindowState.Minimized)return;
-        SwipeMessage(lightTime.Elapsed.TotalSeconds);
-        double t=lightTime.Elapsed.TotalSeconds*.78;
+        double now=lightTime.Elapsed.TotalSeconds;
+        SwipeMessage(now);
+        // Don't jump across the screen after a slow conversion frame or minimize.
+        glowSeconds+=Math.Min(.08,now-lastGlowTick);lastGlowTick=now;
         var halo=Get<System.Windows.Shapes.Rectangle>("DiscLight");
         var accent=StudioColors.Get("Accent").Color;
         if(halo.Fill==null||tint!=accent){
@@ -946,9 +950,10 @@ namespace VoiceRoom {
             halo.Fill=DiscBloom(tint);
         }
         skyGlow=StudioColors.Get("Second").Color;
-        SizeSky(false);PaintSky(t*1.65);
-        spin.Angle=(t*102)%360;
-        halo.Opacity=.84+.16*Math.Cos(spin.Angle*Math.PI/90);
+        SizeSky(false);PaintSky(glowSeconds);
+        spin.Angle=(glowSeconds*360/GlowPeriod)%360;
+        haloOffset.X=24*(spotCenter.X-.5);
+        haloOffset.Y=24*(spotCenter.Y-.5);
     }
     bool glowPreview;
     internal bool CanPreviewEffects{get{return !disposed&&!Busy&&!revealing&&!playing&&active==null&&!dialog;}}
@@ -987,6 +992,9 @@ namespace VoiceRoom {
         Show("DiscLight",active);Show("Orbit",active);
         if(!active)return;
         InitSky(field);
+        glowSeconds=lastGlowTick=0;
+        var halo=Get<System.Windows.Shapes.Rectangle>("DiscLight");
+        halo.RenderTransform=haloOffset;halo.Opacity=.84;
         ring.Stroke=StudioColors.Get("Accent");ring.RenderTransform=spin;
         motion.Interval=TimeSpan.FromMilliseconds(Busy?42:33);
         lightTime.Start();MoveGlow();motion.Start();
@@ -1164,6 +1172,7 @@ namespace VoiceRoom {
             if(!current())return;
             if(!work.Pending){
                 Pipeline.Check(work);
+                original.Artist=work.Artist;original.Title=work.Title;
                 original.Lines=work.Lines;original.LyricSource=work.LyricSource;original.Draft=null;
                 original.TimingPreview=null;original.TranscriptPreview=original.PartialTranscript=false;
                 original.VerificationIssue=null;original.VocalReview=false;

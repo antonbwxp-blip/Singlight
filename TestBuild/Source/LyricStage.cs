@@ -1315,6 +1315,7 @@ namespace VoiceRoom {
     string effect;
     internal void Reset(Arrangement a,int mode=0){
         StopMotion();
+        lastSceneTick=double.NegativeInfinity;
         score=a;previous=-1;runs=null;
         var option=FillOptions.FirstOrDefault(o=>o.Name==Preferences.Data.LyricEffect)??FillOptions[1];
         effect=option.Name;
@@ -1334,6 +1335,12 @@ namespace VoiceRoom {
         display=Karaoke?ShownLyrics(a,mode,out duet):a;
         textSize=Math.Max(12,Math.Min(130,score.Size*scale));
         if(RecordViewer){
+            // Keep the scene and vinyl on their own surfaces so moving text
+            // doesn't repaint the road, stars, rings and bars underneath.
+            if((RenderCapability.Tier>>16)>=2&&backdrop.CacheMode==null){
+                backdrop.CacheMode=new BitmapCache(1);
+                cover.CacheMode=new BitmapCache(1);
+            }
             phraseStart=new bool[display.Words.Length];
             measured=new bool[display.Words.Length];
             extraHeight=Math.Max(0,textSize*family.LineSpacing-54);
@@ -1554,6 +1561,14 @@ namespace VoiceRoom {
             if(leaving!=null){lyrics.Children.Remove(leaving.Line);if(leaving.Tops!=null)lyrics.Children.Remove(leaving.Tops);}
             if(active.Halo!=null){lyrics.Children.Remove(active.Halo);active.Halo=null;}
             leaving=finished;finished=active;active=coming;
+            // The completed text no longer changes. Scale a single raster as it
+            // recedes, avoiding glyph re-hinting at every intermediate size.
+            if(RecordViewer&&moving!=null&&lyrics.IsDescendantOf(this)){
+                var map=lyrics.TransformToAncestor(this);
+                double scale=Math.Abs(map.Transform(new Point(1,0)).X-map.Transform(new Point()).X);
+                finished.Line.CacheMode=new BitmapCache(Math.Max(1,Math.Min(4,scale*finished.Zoom)));
+                RenderOptions.SetBitmapScalingMode(finished.Line,BitmapScalingMode.Linear);
+            }
             for(int i=finished.First;i<=finished.Last;i++)
                 finished.Words[i-finished.First].Foreground=Settled(display.Words[i].Role);
         }else{
@@ -1573,11 +1588,25 @@ namespace VoiceRoom {
             seconds>=display.Words[left].Start-Math.Max(fadeLead[left],Singlight.Timing.LyricLead)&&active.Line.Opacity>0;
     }
     Device moving;
+    // Smooth displacement over three frames. A single dropped refresh is
+    // absorbed over three steps, while word timing always uses the audio clock.
+    struct ScrollClock {
+        double older,prior;
+        internal void Reset(double now){older=prior=now;}
+        internal double Advance(double now){
+            if(now<prior||now-prior>.06)Reset(now);
+            double result=Math.Max(now-.024,(older+prior+now)/3);
+            older=prior;prior=now;
+            return result;
+        }
+    }
+    ScrollClock scrollClock;
+    TimeSpan? lastPresentation;
     double clockOffset,renderTime,sampleTime,lastFrame,lastBuffer;
     readonly System.Diagnostics.Stopwatch frameClock=new System.Diagnostics.Stopwatch();
     internal void StopMotion(){
         if(moving!=null)CompositionTarget.Rendering-=RenderScroll;
-        moving=null;frameClock.Reset();
+        moving=null;lastPresentation=null;frameClock.Reset();
     }
     void MoveRows(double seconds,Device playback,double deviceAtTick){
         if(playback==null||playback.Ended||!IsVisible||lyrics.Visibility!=Visibility.Visible){
@@ -1586,6 +1615,7 @@ namespace VoiceRoom {
         if(moving==playback&&Math.Abs(seconds-renderTime)<.10)return;
         StopMotion();Scroll(seconds);
         if(!Animating&&!CueMoving(seconds))return;
+        scrollClock.Reset(seconds);
         moving=playback;renderTime=seconds;sampleTime=deviceAtTick;
         clockOffset=seconds-sampleTime;lastFrame=lastBuffer=0;
         frameClock.Restart();
@@ -1599,20 +1629,33 @@ namespace VoiceRoom {
         if(elapsed-lastBuffer>.10){StopMotion();return;}
         // Move at display cadence. Correct slowly for buffer timing noise and
         // limit the prediction if the output device stops advancing.
-        renderTime=NextFrame(renderTime,sample+clockOffset,elapsed-lastFrame);
+        double dt=elapsed-lastFrame;
+        var frame=e as RenderingEventArgs;
+        if(RecordViewer&&frame!=null){
+            // Dispatcher work can run early or late within the same display frame.
+            // Advance once per presentation and keep the device as the sync reference.
+            if(lastPresentation==frame.RenderingTime)return;
+            if(lastPresentation.HasValue&&frame.RenderingTime>lastPresentation.Value)
+                dt=(frame.RenderingTime-lastPresentation.Value).TotalSeconds;
+            lastPresentation=frame.RenderingTime;
+        }
+        renderTime=NextFrame(renderTime,sample+clockOffset,dt,RecordViewer);
         lastFrame=elapsed;
         SelectRow(renderTime);
-        Scroll(renderTime);
+        Scroll(RecordViewer?scrollClock.Advance(renderTime):renderTime);
         PaintInk(renderTime);
         if(!Animating&&!CueMoving(renderTime))StopMotion();
     }
-    static double NextFrame(double prior,double audio,double dt){
+    static double NextFrame(double prior,double audio,double dt,bool record=false){
         double predicted=prior+dt;
         double error=audio-predicted;
         double drift=error>0?error:Math.Min(0,error+.020);
         double step=Math.Min(.08*dt,Math.Abs(drift)*Math.Min(1,dt*8));
-        if(Math.Abs(error)>.060)return audio;
-        return Math.Max(prior,Math.Min(audio+.020,predicted+Math.Sign(drift)*step));
+        if(Math.Abs(error)>.060)return Math.Max(prior,audio);
+        // Leave one extra buffer of headroom for paired device callbacks.
+        // Still correct toward the normal 20 ms window on every frame.
+        double limit=audio+(record?.040:.020);
+        return Math.Max(prior,Math.Min(limit,predicted+Math.Sign(drift)*step));
     }
     // Integrate a smooth speed ramp at each end. Speed and acceleration
     // both reach zero when a line settles, with a steady glide in between.
@@ -1628,7 +1671,7 @@ namespace VoiceRoom {
         double t=1;
         if(finished!=null){
             double began=display.Words[left-1].End;
-            double span=Math.Min(1.28,Math.Max(.001,(display.Words[right].End-began)*.86));
+            double span=Math.Min(RecordViewer?1.44:1.28,Math.Max(.001,(display.Words[right].End-began)*(RecordViewer?.92:.86)));
             t=Glide((seconds-began)/span);
         }else if(StartsSection(left)){
             t=Glide((seconds-revealAt[left])/(fadeLead[left]==LongLead?1.4:.65));
@@ -1686,19 +1729,35 @@ namespace VoiceRoom {
             coming.Position(target+(entry-target)*(1-t),previewScale,Math.Min(preview,.67*brightness));
         }
     }
-    internal void Paint(double seconds,Device playback=null,OutputWindow exportAudio=null){
+    double lastSceneTick=double.NegativeInfinity;
+    bool drawBackdropNext;
+    internal void Paint(double seconds,Device playback=null,OutputWindow exportAudio=null,bool directClock=false,bool recording=false){
         if(score==null)return;
-        double deviceAtTick=playback==null?0:playback.Seconds;
+        // Record and backing preview already pass an absolute device position.
+        // Sampling again after layout can bake a whole audio buffer into the offset.
+        double deviceAtTick=directClock?seconds:playback==null?0:playback.Seconds;
         lastTime=seconds;
-        cover.Update(seconds,playback==null?exportAudio:playback.Output,playback==null?(int)(seconds*Audio.Rate)*2:playback.Samples,playback==null?1:playback.Volume);
-        backdrop.Update(seconds,cover.Spectrum,bg);
-        bg.StartPoint=new Point(.09+.09*Math.Cos(seconds*.3),.12+.12*Math.Sin(seconds*.22));
-        bg.EndPoint=new Point(.9+.1*Math.Sin(seconds*.24),.9+.1*Math.Cos(seconds*.32));
+        // Split the two decorative passes during microphone capture. Seeks,
+        // stills and exports always refresh both layers together.
+        bool split=recording&&RecordViewer&&playback!=null&&backdrop.Visibility==Visibility.Visible;
+        if(!split||seconds!=lastSceneTick){
+            bool both=!split||seconds<lastSceneTick||seconds-lastSceneTick>.12;
+            if(both||!drawBackdropNext)
+                cover.Update(seconds,playback==null?exportAudio:playback.Output,playback==null?(int)(seconds*Audio.Rate)*2:playback.Samples,playback==null?1:playback.Volume);
+            if(both||drawBackdropNext)DrawBackdrop(seconds);
+            drawBackdropNext=!both&&!drawBackdropNext;
+            lastSceneTick=split?seconds:double.NegativeInfinity;
+        }
         if(style==VideoStyle.NoLyrics)return;
         if(moving!=null&&(moving!=playback||playback.Ended||Math.Abs(seconds-renderTime)>=.10))StopMotion();
         if(moving==null)SelectRow(seconds);
         MoveRows(seconds,playback,deviceAtTick);
         if(moving==null||previous<0||inkTime!=renderTime)PaintInk(moving==null?seconds:renderTime);
+    }
+    void DrawBackdrop(double seconds){
+        backdrop.Update(seconds,cover.Spectrum,bg);
+        bg.StartPoint=new Point(.09+.09*Math.Cos(seconds*.3),.12+.12*Math.Sin(seconds*.22));
+        bg.EndPoint=new Point(.9+.1*Math.Sin(seconds*.24),.9+.1*Math.Cos(seconds*.32));
     }
     void SelectRow(double seconds){
         int cue=score.At(seconds);
