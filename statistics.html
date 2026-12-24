@@ -35,11 +35,52 @@
 #ranking td:nth-child(3){color:var(--violet)}
 #ranking .bar{display:block;height:4px;margin-top:5px;border-radius:4px;background:var(--mint)}
 @media(max-width:480px){#ranking{font-size:.85rem}#ranking th{font-size:.76rem}#ranking :is(td,th):first-child{width:43%}}
+#usage{margin-bottom:24px;padding:clamp(16px,4vw,32px);font-variant-numeric:tabular-nums}
+#usage h2{margin:0;font-size:1.65rem}
+#usage p{font-size:.94rem;margin-top:10px}
+#usage-status{color:var(--mint)}
+.usage-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.metrics,.usage-columns{display:grid;gap:16px;grid-template-columns:repeat(3,1fr);margin:22px 0}
+.metrics div{border-left:2px solid var(--mint);padding-left:14px}
+.metrics div:last-child{border-color:var(--violet)}
+.metrics dt{font-size:.88rem;color:var(--muted)}
+.metrics dd{margin:0;font-size:1.9rem;line-height:1.3;font-weight:650;overflow-wrap:anywhere}
+.usage-columns{grid-template-columns:1fr 1fr;gap:30px}
+#usage ol{list-style:none;padding:0;margin:0}
+#usage li{display:flex;align-items:center;gap:12px;font-size:.88rem;color:var(--muted);padding:4px 0}
+#usage li span{min-width:62px}
+#usage li b{color:var(--ink)}
+#usage li i{flex:1;background:var(--stroke);height:6px;border-radius:6px;overflow:hidden}
+#usage li em{display:block;height:100%;background:var(--mint);border-radius:6px}
+#usage-versions li em{background:var(--violet)}
+#usage details{border:0;border-top:1px solid var(--stroke);margin-top:18px;padding-bottom:0}
+#usage summary{color:var(--violet)}
+@media(max-width:630px){.usage-columns,.metrics{grid-template-columns:1fr;gap:12px}.metrics div{display:flex;align-items:center;justify-content:space-between;gap:10px}.metrics dd{font-size:1.4rem}}
 </style></head>
 <body><nav><a class="brand" href="./"><img src="studio.ico" alt="">Singlight Studio</a><a href="./">Back to home</a></nav>
 <main><h1>Site statistics</h1><p>Viewing this page leaves the counters unchanged.</p>
 <div class="grid" aria-live="polite"><article class="card"><h3>Site page views</h3><strong class="mint" id="view-count" data-readonly>Loading...</strong><p>Homepage and guide loads since December 17, 2026. Repeat visits and tests can count more than once.</p></article>
-<article class="card"><h3>GitHub ZIP requests</h3><strong class="violet" id="download-count">Loading...</strong><p>Across all Windows releases. Includes repeat downloads and automated release checks. Installations and unique users are unknown.</p></article></div>
+<article class="card"><h3>GitHub ZIP requests</h3><strong class="violet" id="download-count">Loading...</strong><p>Across all Windows releases. Includes repeat downloads and automatic updates. Checking for a version alone doesn’t count as a ZIP request.</p></article></div>
+<section class="card" id="usage" aria-labelledby="usage-title">
+<div class="usage-heading"><h2 id="usage-title">Desktop activity</h2><span class="kicker">Opt-in · UTC</span></div>
+<p>Each Windows profile counts once per day it opens Singlight with sharing enabled. Older releases don’t report activity.</p>
+<p id="usage-status" role="status">Checking shared counts…</p>
+<div id="usage-data" hidden>
+<dl class="metrics">
+<div><dt>Today</dt><dd id="active-day"></dd></div>
+<div><dt>This month</dt><dd id="active-month"></dd></div>
+<div><dt>Returned this month</dt><dd id="active-return"></dd></div>
+</dl>
+<div class="usage-columns">
+<div><h3>Last seven days</h3><ol id="usage-days"></ol></div>
+<div><h3>Versions opened today</h3><div id="usage-versions"></div></div>
+</div>
+</div>
+<details><summary>What counts as a return?</summary>
+<p>A profile counts as returning on its second distinct launch day in the same calendar month. The version breakdown uses its first counted launch each day. A person can use several profiles. Offline launches, blocked requests and public counters make these estimates approximate.</p>
+<p>Sharing is off by default in builds that support it. To participate, turn on <b>Share app usage counts</b> in Settings and reopen Singlight. You can turn it off independently of updates. Singlight keeps the last count date and return flag on your PC. It sends no device ID, account name, audio or lyrics. Abacus receives counter requests for dates, versions and monthly returns and sees the connection IP. Only aggregate counts appear here.</p>
+</details>
+</section>
 <section class="card" id="testing">
 <h2>Exclude your own visits</h2>
 <p>Use this when checking the site. This browser will skip page loads, link clicks and country lookups on Singlight. GitHub counts ZIP requests independently, so avoid downloading the file during checks.</p>
@@ -71,4 +112,4 @@
 </section>
 <p>Counts are approximate. Browser restrictions, automated traffic and reporting delays can affect them.</p>
 <div class="actions"><a href="https://github.com/antonbwxp-blip/Singlight/releases">GitHub releases</a><a href="https://abacus.jasoncameron.dev/get/antonbwxp-blip.github.io/singlightviews">Raw page-view count</a></div></main>
-<script src="stats.js?v=4" defer></script><script type="module" src="audience.mjs?v=4"></script></body></html>
+<script src="stats.js?v=4" defer></script><script type="module" src="audience.mjs?v=4"></script><script type="module" src="usage.mjs"></script></body></html>
