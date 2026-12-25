@@ -55,7 +55,7 @@ namespace VoiceRoom {
     bool Cutting{get{return Get<Grid>("TrimView").Visibility==Visibility.Visible;}}
     bool Finding{get{return Get<Grid>("HumView").Visibility==Visibility.Visible;}}
     bool ToolsOpen{get{return Cutting||Finding;}}
-    void ClearBackingCache(){stripped=null;songProject=null;backingPath=null;sessionKey=0;}
+    void ClearBackingCache(){stripped=null;songProject=null;backingPath=null;sessionKey=0;RefreshRecents(false);}
     async Task<float[]> RemoveSinger(float[] reference=null){
         var job=new CancellationTokenSource();separating=job;
         reference=reference??back;

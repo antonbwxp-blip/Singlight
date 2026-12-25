@@ -47,7 +47,7 @@ namespace VoiceRoom {
             finalAudio=data;finalIndex=index;recordParts=request;
             ClearSmart();
             if(Have){dirty=true;saved[2]=false;}
-            Say("Final mix backing updated. Your headphone track stays the same.");
+            Say(request!=null&&!PartRequest.RememberModes(request.Mode,index)?"Final mix updated for this session only.":"Final mix backing updated. Your headphone track stays the same.");
         }finally{
             versionChange=true;
             try{Pick("FinalMode").SelectedIndex=finalIndex;}finally{versionChange=false;}
@@ -313,7 +313,7 @@ namespace VoiceRoom {
             try{
                 back=mode==finalIndex?MixMusic:await Task.Run(()=>next.Render(sessionKey));
                 recordParts=next;
-                Say("Song preview and headphones updated. Your final mix is unchanged.");
+                Say(PartRequest.RememberModes(mode,next.FinalMode)?"Song preview and headphones updated. Your final mix is unchanged.":"Headphones updated for this session only.");
             }finally{
                 SetLiveMode(recordParts);busy=false;Refresh();
             }

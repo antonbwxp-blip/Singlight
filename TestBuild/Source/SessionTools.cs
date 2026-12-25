@@ -159,7 +159,9 @@ namespace VoiceRoom {
     void KeepBacking(Project p,string path,float[] data,int key,bool movie,bool switching){
         bool same=!switching&&p==songProject&&p!=null;
         var previous=same&&sessionKey==key?stripped:null;
+        bool leavingProject=p==null&&songProject!=null;
         backingPath=path;songProject=p;sessionKey=key;
+        if(leavingProject)RefreshRecents(false);
         originalGuide=movie&&p!=null?p.Guide():null;
         stripped=null;bool cachedProject=p!=null&&(!p.KeepVocals||p.StoredBacking);
         if(cachedProject&&!p.KeepVocals&&(!p.VocalsOnly&&SongKey.SameFile(path,p.PathFor("Karaoke.mp4"))||
@@ -946,11 +948,17 @@ namespace VoiceRoom {
         string artist=String.IsNullOrWhiteSpace(item.Artist)?"":" \u2014 "+item.Artist;
         if(version==null)label.Inlines.Add(new System.Windows.Documents.Run(artist){FontSize=12,Foreground=lilac});
         else label.FontSize=12;
-        var b=new Button{Height=34,Content=label,ToolTip=item.Caption+artist+"\n"+item.FileName,Margin=new Thickness(0,0,0,4),
-            Padding=new Thickness(6,0,6,0),Background=IsCurrentProject(item)?BrushFor("AccentWash"):BrushFor("Tray")};
-        b.SizeChanged+=delegate{label.Width=Math.Max(48,b.ActualWidth-18);};
+        bool current=IsCurrentProject(item);
+        var face=new Grid{Height=32};
+        face.Children.Add(label);label.VerticalAlignment=VerticalAlignment.Center;
+        label.Margin=new Thickness(0,0,12,0);
+        face.Children.Add(new ContentPresenter{Content=current,ContentTemplate=(DataTemplate)Win.Resources["StatusLight"],
+            HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,2,-5,0)});
+        var b=new Button{Height=34,Content=face,ToolTip=item.Caption+artist+"\n"+item.FileName,Margin=new Thickness(0,0,0,4),
+            Padding=new Thickness(6,0,6,0),Background=current?BrushFor("AccentWash"):BrushFor("Tray")};
+        b.SizeChanged+=delegate{face.Width=Math.Max(48,b.ActualWidth-18);};
         string description=item.Artist+" "+item.Caption+(version==null?"":" "+version);
-        System.Windows.Automation.AutomationProperties.SetName(b,"Open "+description);
+        System.Windows.Automation.AutomationProperties.SetName(b,(current?"Current project, ":"Open ")+description);
         b.Click+=delegate{OpenSession(item.FileName);};
         var row=new DockPanel();
         if(toggle!=null){

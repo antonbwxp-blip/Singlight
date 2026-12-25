@@ -17,7 +17,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("3.1.239.0")]
+[assembly:AssemblyVersion("3.1.255.0")]
 namespace VoiceRoom {
  internal partial class Studio {
     public Window Win;
@@ -289,7 +289,6 @@ namespace VoiceRoom {
         Btn("Export").IsEnabled=Btn("Play").IsEnabled=Btn("Rewind").IsEnabled=idle&&Have&&Samples(selected)!=null;
         Btn("RecordArt").IsEnabled=idle&&!ToolsOpen&&recordParts!=null;
         Btn("CreateVideo").IsEnabled=idle&&!ToolsOpen&&recordParts!=null&&recordDisplay!=null;
-        Btn("Export").Content=Have?"Save "+versions[selected].ToLowerInvariant():"Save audio";
         Get<CheckBox>("MuteBetweenLyrics").IsEnabled=idle&&recordParts!=null;
         Get<CheckBox>("Filters").IsEnabled=idle;
         bool filters=Get<CheckBox>("Filters").IsChecked==true;
@@ -302,7 +301,7 @@ namespace VoiceRoom {
             selected==0?"▶   Play original":wet?"▶   Play mastered vocal":"▶   Play dry vocal";
         Btn("Vocal").Content=versions[1]=wet?"Mastered":"Dry vocal";
         Btn("Export").ToolTip=(RecordingLevel.Applies(selected,result)?
-            "Save at -14 LUFS with a -1 dB true-peak ceiling":"Save without loudness adjustment")+"  ·  WAV or MP3  ·  Ctrl + S";
+            "Export at -14 LUFS with a -1 dB true-peak ceiling":"Export without loudness adjustment")+"  ·  WAV or MP3  ·  Ctrl + S";
         Slide("Music").IsEnabled=idle&&HasTrack;
         for(int i=0;i<3;i++){
             var b=Btn(new[]{"Original","Vocal","Mix"}[i]);
@@ -874,15 +873,20 @@ namespace VoiceRoom {
             finally{busy=false;Refresh();}
         }
         StopPlaying();Refresh();
-        var dlg=new SaveFileDialog{Title="Save "+versions[selected].ToLowerInvariant()+" audio",Filter="WAV audio|*.wav|MP3 audio|*.mp3",AddExtension=true,OverwritePrompt=true,FilterIndex=Preferences.Data.AudioFormat==2?2:1,
+        int prior=Audio.Mp3Rate(Preferences.Data.Mp3Kbps);
+        var dlg=new SaveFileDialog{Title="Export "+versions[selected].ToLowerInvariant()+" audio",
+            Filter="WAV audio (lossless)|*.wav|"+String.Join("|",Array.ConvertAll(Audio.Mp3Rates,rate=>"MP3 audio – "+rate+" kbps|*.mp3")),
+            AddExtension=true,OverwritePrompt=true,FilterIndex=Preferences.Data.AudioFormat==2?2+Array.IndexOf(Audio.Mp3Rates,prior):1,
             InitialDirectory=Directory.Exists(root)?root:Path.GetDirectoryName(root),
             FileName=ExportName};
         if(dlg.ShowDialog(Win)!=true)return;
         string target=dlg.FileName;string ext=Path.GetExtension(target).ToLowerInvariant();
         if(ext!=".mp3"&&ext!=".wav"){Say("Choose a .wav or .mp3 file.");return;}
-        try{await SaveVersion(target);}catch(Exception ex){Alert(ex);}
+        int rateIndex=dlg.FilterIndex-2;
+        int kbps=rateIndex>=0&&rateIndex<Audio.Mp3Rates.Length?Audio.Mp3Rates[rateIndex]:prior;
+        try{await SaveVersion(target,kbps);}catch(Exception ex){Alert(ex);}
     }
-    async Task SaveVersion(string target){
+    async Task SaveVersion(string target,int kbps=256){
         int choice=selected;var audio=Samples(choice);
         bool level=RecordingLevel.Applies(choice,result);
         Working(level?"Leveling":"Saving");
@@ -895,10 +899,11 @@ namespace VoiceRoom {
                 bar.Value=n;
                 Say(n<60?"Balancing the output level...":"Checking the loudness and true peaks of the saved audio...");
             }));
-            var reading=await Task.Run(()=>Audio.SaveSelected(target,audio,channels,level,update));
+            var reading=await Task.Run(()=>Audio.SaveSelected(target,audio,channels,level,update,kbps));
             root=Path.GetDirectoryName(target);saved[choice]=true;unsaved=false;
             Preferences.Data.AudioFolder=root;
             Preferences.Data.AudioFormat=String.Equals(Path.GetExtension(target),".mp3",StringComparison.OrdinalIgnoreCase)?2:1;
+            if(Preferences.Data.AudioFormat==2)Preferences.Data.Mp3Kbps=kbps;
             bool remembered=Preferences.Save();
             string measured=reading==null?"":"  ·  "+reading.Summary;
             Say("Saved "+versions[choice].ToLowerInvariant()+measured+"  ·  "+target+(remembered?"":" (folder could not be remembered)"));
@@ -1364,7 +1369,7 @@ namespace VoiceRoom {
             CrashReports.Mark(Activity.CreateKaraoke);
             if(args.Length==2&&args[0]=="--live"&&File.Exists(args[1])&&String.Equals(Path.GetExtension(args[1]),".singlight",StringComparison.OrdinalIgnoreCase)){
                 string project=Path.GetFullPath(args[1]);
-                ui.Win.Loaded+=delegate{ui.Win.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>ui.OpenLivePreview(project)));};
+                ui.Win.Loaded+=delegate{ui.Win.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>ui.OpenParts(project)));};
             }
             else if(args.Length>0&&File.Exists(args[0]))ui.Make(Path.GetFullPath(args[0]));
             else if(args.Length==0||args[0]=="--live")ui.ShowPlayerOnStart();

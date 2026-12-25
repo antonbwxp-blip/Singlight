@@ -62,20 +62,20 @@ namespace VoiceRoom {
             return Measure("-protocol_whitelist file,pipe -i \""+file+"\"");
         }
         static string Number(double value){return value.ToString("0.#######",CI);}
-        static void Encode(string temp,string source,int frames,int channels,double gain,double limit,bool protect,bool mp3){
+        static void Encode(string temp,string source,int frames,int channels,double gain,double limit,bool protect,bool mp3,int kbps){
             string chain="volume="+Number(gain)+"dB:precision=double";
             // Apply a single gain to both channels. Only transients that need
             // extra headroom engage the linked, latency-compensated limiter.
             if(protect)chain+=",aresample=192000,alimiter=limit="+Number(Math.Pow(10,limit/20))+
                 ":attack=5:release=90:level=false:latency=true,aresample=48000,apad=whole_len="+frames+",atrim=end_sample="+frames;
-            string codec=mp3?"-c:a libmp3lame -b:a 256k":"-c:a pcm_s16le -fflags +bitexact -flags:a +bitexact";
+            string codec=mp3?Audio.Mp3Codec(kbps):"-c:a pcm_s16le -fflags +bitexact -flags:a +bitexact";
             Run("-loglevel error "+source+" -af "+chain+" -ar 48000 -ac "+channels+" "+codec+" \""+temp+"\"");
             var file=new FileInfo(temp);
             if(!file.Exists||file.Length==0||!mp3&&file.Length!=44L+2L*frames*channels)
                 throw new InvalidDataException("The recording could not be saved at its original length.");
         }
 
-        internal static Reading Export(string temp,float[] data,int channels,Action<int> progress){
+        internal static Reading Export(string temp,float[] data,int channels,Action<int> progress,int kbps=256){
             if(channels<1||channels>2||data==null||data.Length==0||data.Length%channels!=0)
                 throw new InvalidDataException("Choose a mono or stereo recording first.");
             if(!Directory.Exists(Path.GetDirectoryName(temp)))throw new DirectoryNotFoundException("The save folder is unavailable.");
@@ -87,11 +87,11 @@ namespace VoiceRoom {
                     WriteFloat(stream,data);
                     stream.Close();
                     string source="-protocol_whitelist file -f f32le -ar 48000 -ac "+channels+" -i \""+raw+"\"";
-                    return Save(temp,source,data.Length/channels,channels,progress);
+                    return Save(temp,source,data.Length/channels,channels,progress,kbps);
                 }finally{stream.Close();File.Delete(raw);}
             }
         }
-        static Reading Save(string temp,string source,int frames,int channels,Action<int> progress){
+        static Reading Save(string temp,string source,int frames,int channels,Action<int> progress,int kbps){
             bool mp3=String.Equals(Path.GetExtension(temp),".mp3",StringComparison.OrdinalIgnoreCase);
             var input=Measure(source);
 #if PREVIEW
@@ -106,7 +106,7 @@ namespace VoiceRoom {
             if(!level)gain=Math.Min(0,limit-input.Peak);
             for(int pass=0;pass<3;pass++){
                 // Always start from the mix in memory, never transcode an MP3.
-                Encode(temp,source,frames,channels,gain,limit,input.Peak+gain>limit,mp3);
+                Encode(temp,source,frames,channels,gain,limit,input.Peak+gain>limit,mp3,kbps);
                 if(progress!=null)progress(65+pass*12);
                 var output=Inspect(temp);
 #if PREVIEW

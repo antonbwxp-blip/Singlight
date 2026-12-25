@@ -76,34 +76,37 @@ namespace VoiceRoom {
     // Local processing seconds per second of audio, without song metadata.
     public Dictionary<string,double> ConversionRates=new Dictionary<string,double>();
     public bool ShowWordLane=true;
-    public bool SlideOnHeldNotes=true;
     public int CueBallPercent=100,LetterOutlinePercent=100;
     public bool OuterGlow,ShowVocalMeter,VocalMeterLeft;
     public string LyricFont="";
     public string LyricEffect="Liquid Light";
     public string MusicBackground="Silk Waves";
-    public string MusicScene="";
+    public List<string> DisabledShows=new List<string>();
     public bool SceneArtwork,HideStudioArtwork,HideSceneRoad,HideOrbitStars;
-    public string StudioAppearance;
-    internal string ThemeForScene(string scene){
-        if(ConcertScene.Index(scene)>0){
-            if(StudioAppearance==null)StudioAppearance=Appearance=="White"?"Mono White":Appearance;
-            return scene;
+    internal int ThemeScene{
+        get{
+            string basis;
+            return ConcertScene.Index(ThemeBases!=null&&Appearance!=null&&ThemeBases.TryGetValue(Appearance,out basis)?basis:Appearance);
         }
-        string prior=StudioAppearance??Appearance;
-        StudioAppearance=null;
-        return prior;
+    }
+    internal int ActiveScene{get{return DisabledShows!=null&&DisabledShows.Contains(Appearance)?0:ThemeScene;}}
+    internal string ActiveEffect{get{return ConcertScene.LyricEffect(ActiveScene)??LyricEffect;}}
+    internal void SetThemeShow(bool enabled){
+        if(ThemeScene==0)return;
+        if(DisabledShows==null)DisabledShows=new List<string>();
+        DisabledShows.Remove(Appearance);
+        if(!enabled)DisabledShows.Add(Appearance);
     }
     // Only explicit selections travel between scenes. Each signature effect
     // starts enabled on its own scene until the user switches it off there.
     internal string ActiveOverlays(){
-        if(MusicScene=="Neon Road"&&!HideSceneRoad)return MusicBackground+"|Running Road";
-        if(MusicScene=="Meteor Orbit"&&!HideOrbitStars)return MusicBackground+"|Shooting Stars";
+        if(ConcertScene.Names[ActiveScene]=="Neon Road"&&!HideSceneRoad)return MusicBackground+"|Running Road";
+        if(ConcertScene.Names[ActiveScene]=="Meteor Orbit"&&!HideOrbitStars)return MusicBackground+"|Shooting Stars";
         return MusicBackground;
     }
     internal void ChangeOverlay(string name,bool enabled){
-        if(MusicScene=="Neon Road"&&(name==null||name=="Running Road"))HideSceneRoad=!enabled;
-        if(MusicScene=="Meteor Orbit"&&(name==null||name=="Shooting Stars"))HideOrbitStars=!enabled;
+        if(ConcertScene.Names[ActiveScene]=="Neon Road"&&(name==null||name=="Running Road"))HideSceneRoad=!enabled;
+        if(ConcertScene.Names[ActiveScene]=="Meteor Orbit"&&(name==null||name=="Shooting Stars"))HideOrbitStars=!enabled;
         int mask=name==null?0:MusicBackdrop.Parse(MusicBackground);
         int flag=MusicBackdrop.Parse(name);
         mask=enabled?mask|flag:mask&~flag;
@@ -111,6 +114,8 @@ namespace VoiceRoom {
     }
     public string LiveSheetFont="Segoe UI Semilight";
     public int LiveWordSize=17,LiveEditorPercent=55,RecordLyricPercent=100,LiveLyricPercent=100;
+    public int LiveMonitorMode,LiveFinalMode;
+    public int Mp3Kbps=256;
     public int AudioFormat=1,TimelineHeight=200,SongTimelineHeight=148,ExportMode=0,VideoVersions;
     public string[] RecentVideos=new string[0];
     public bool HideRecents,RecentsInitialized,MuteCompletion,EnhancedRemoval,UltraRemoval;
@@ -235,6 +240,7 @@ namespace VoiceRoom {
         popup.PlacementTarget=anchor;
         popup.IsOpen=true;
     }
+    Action refreshThemeShow;
     void InitSettings(){
         var button=Btn("SettingsButton");
         var popup=Get<Popup>("SettingsPopup");
@@ -266,14 +272,8 @@ namespace VoiceRoom {
         }
         describe();
         var font=Pick("LyricFont");
-        var scene=Pick("MusicScene");
+        var show=Get<CheckBox>("ThemeShow");
         var sceneArt=Get<CheckBox>("SceneArtwork");
-        scene.ItemsSource=ConcertScene.Names;
-        scene.SelectedIndex=ConcertScene.Index(Preferences.Data.MusicScene);
-        Action showArtwork=delegate{
-            sceneArt.IsChecked=scene.SelectedIndex==0?!Preferences.Data.HideStudioArtwork:Preferences.Data.SceneArtwork;
-        };
-        showArtwork();
         var meter=Get<CheckBox>("ShowVocalMeter");
         var side=Pick("VocalMeterSide");
         side.ItemsSource=new[]{"Left","Right"};
@@ -299,10 +299,8 @@ namespace VoiceRoom {
         var glow=Get<CheckBox>("OuterGlow");
         glow.IsChecked=Preferences.Data.OuterGlow;
         effect.ItemsSource=LyricStage.FillOptions;
-        effect.SelectedValue=LyricStage.FillStyles.Contains(Preferences.Data.LyricEffect)?Preferences.Data.LyricEffect:"Liquid Light";
+        bool syncingEffect=false;
         ball.IsChecked=!Preferences.Data.HideCueBall;
-        var slide=Get<CheckBox>("SlideOnHeldNotes");
-        slide.IsChecked=Preferences.Data.SlideOnHeldNotes;
         var options=Get<StackPanel>("BallOptions");
         Action enableBall=delegate{
             options.IsEnabled=ball.IsChecked==true;
@@ -334,7 +332,7 @@ namespace VoiceRoom {
         Action updateOutline=delegate{
             Preferences.Data.LetterOutlinePercent=(int)Math.Round(outline.Value);
             resetOutline.Content=Preferences.Data.LetterOutlinePercent+"%";
-            outlineOptions.IsEnabled=Preferences.Data.LyricEffect!="Simple";
+            outlineOptions.IsEnabled=Preferences.Data.ActiveEffect!="Simple";
             outlineOptions.Opacity=outlineOptions.IsEnabled?1:.48;
         };
         updateOutline();
@@ -353,11 +351,10 @@ namespace VoiceRoom {
         };
         resetOutline.Click+=delegate{outline.Value=100;};
         Action applyLyrics=delegate{
-            if(effect.SelectedIndex<0)return;
-            Preferences.Data.LyricEffect=(string)effect.SelectedValue;
+            if(syncingEffect||effect.SelectedIndex<0)return;
+            if(Preferences.Data.ActiveScene==0)Preferences.Data.LyricEffect=(string)effect.SelectedValue;
             Preferences.Data.OuterGlow=glow.IsChecked==true;
             Preferences.Data.HideCueBall=ball.IsChecked!=true;
-            Preferences.Data.SlideOnHeldNotes=slide.IsChecked==true;
             enableBall();updateOutline();redrawLyrics();
             if(!Preferences.Save())Say("Lyric display changed for this session only.");
         };
@@ -368,22 +365,30 @@ namespace VoiceRoom {
         };
         foreach(var choice in layers)choice.Click+=delegate{applyBackground(choice);};
         clear.Click+=delegate{applyBackground(null);};
-        scene.SelectionChanged+=delegate{
-            if(scene.SelectedIndex<0)return;
+        refreshThemeShow=delegate{
             var prefs=Preferences.Data;
-            prefs.MusicScene=(string)scene.SelectedItem;
-            showArtwork();
-            describe();
-            var colors=Pick("AppColors");
-            string theme=prefs.ThemeForScene(prefs.MusicScene);
-            if(!colors.Items.Cast<PaletteItem>().Any(item=>item.Name==theme))theme=StudioColors.DefaultName;
-            // A changed color selection already refreshes both views and saves.
-            if(!Equals(colors.SelectedValue,theme)){colors.SelectedValue=theme;return;}
-            RefreshPalette();
-            if(!Preferences.Save())Say("Scene changed for this session only.");
+            bool active=prefs.ActiveScene!=0;
+            show.IsEnabled=prefs.ThemeScene!=0;
+            show.IsChecked=active;
+            show.ToolTip=show.IsEnabled?"Use the "+prefs.Appearance+" show with "+ConcertScene.LyricEffect(prefs.ThemeScene)+" lyrics.":"Choose an animated color scheme in Settings, such as Neon Road.";
+            sceneArt.IsChecked=active?prefs.SceneArtwork:!prefs.HideStudioArtwork;
+            syncingEffect=true;
+            try{
+                effect.SelectedValue=LyricStage.FillStyles.Contains(prefs.ActiveEffect)?prefs.ActiveEffect:"Liquid Light";
+                effect.IsEnabled=!active;
+                effect.ToolTip=active?"Turn off Theme show to choose your own lyric effect.":"Choose Simple for plain timed color without shading or sparkles.";
+                ToolTipService.SetShowOnDisabled(effect,true);
+            }finally{syncingEffect=false;}
+            describe();updateOutline();redrawLyrics();
+        };
+        refreshThemeShow();
+        show.Click+=delegate{
+            Preferences.Data.SetThemeShow(show.IsChecked==true);
+            refreshThemeShow();
+            if(!Preferences.Save())Say("Theme show changed for this session only.");
         };
         sceneArt.Click+=delegate{
-            if(scene.SelectedIndex==0)Preferences.Data.HideStudioArtwork=sceneArt.IsChecked!=true;
+            if(Preferences.Data.ActiveScene==0)Preferences.Data.HideStudioArtwork=sceneArt.IsChecked!=true;
             else Preferences.Data.SceneArtwork=sceneArt.IsChecked==true;
             RefreshPalette();
             if(!Preferences.Save())Say("Song image changed for this session only.");
@@ -391,27 +396,47 @@ namespace VoiceRoom {
         effect.SelectionChanged+=delegate{applyLyrics();};
         ball.Click+=delegate{applyLyrics();};
         glow.Click+=delegate{applyLyrics();};
-        slide.Click+=delegate{applyLyrics();};
         popup.CustomPopupPlacementCallback=(size,target,offset)=>new[]{
             new CustomPopupPlacement(new Point(target.Width-size.Width-32,target.Height-14),PopupPrimaryAxis.Horizontal)};
         var graphics=Get<Popup>("GraphicsPopup");
         var graphicsCard=Get<Border>("GraphicsCard");
         var dismiss=Btn("CloseGraphics");
-        var appearance=Btn("ThisSongStyle");
-        appearance.Click+=delegate{
-            graphics.IsOpen=false;
-            try{
-                if(OnLive&&livePane!=null)livePane.Appearance();
-                else if(OnRecord)RecordAppearance();
-            }catch(Exception ex){Say(ex.Message);}
-        };
         Btn("RecordGraphics").Click+=ToggleGraphics;
         graphics.CustomPopupPlacementCallback=(size,target,offset)=>new[]{
             new CustomPopupPlacement(new Point(target.Width-size.Width+12,target.Height-6),PopupPrimaryAxis.Horizontal),
             new CustomPopupPlacement(new Point(target.Width-size.Width+12,-size.Height+6),PopupPrimaryAxis.Horizontal)};
+        var position=Slide("LyricPosition");
+        var center=Btn("ResetPosition");
+        PartRequest editing=null;
+        double originalHeight=50;
+        center.Click+=delegate{position.Value=50;};
+        position.ValueChanged+=delegate{
+            center.Content=Math.Round(position.Value)+"%";
+            if(editing==null||editing!=recordParts)return;
+            editing.Score.Height=position.Value;
+            if(recordDisplay!=null)recordDisplay.RepositionLyrics();
+        };
         graphics.Opened+=delegate{
-            appearance.Visibility=!Locked&&(OnLive?livePane!=null&&livePane.CanStyle:recordParts!=null&&recordDisplay!=null)
-                ?Visibility.Visible:Visibility.Collapsed;
+            originalHeight=recordParts==null?50:recordParts.Score.Height;
+            position.Value=originalHeight;
+            center.Content=Math.Round(position.Value)+"%";
+            editing=Locked?null:recordParts;
+            Get<DockPanel>("PositionOptions").IsEnabled=editing!=null;
+        };
+        graphics.Closed+=delegate{
+            var request=editing;editing=null;
+            if(request==null||request.Score.Height==originalHeight)return;
+            try{
+                if(livePane!=null&&SongKey.SameFile(livePane.CurrentFile,request.File))
+                    livePane.StorePosition(request);
+                else LiveLyricsPane.SavePosition(PartBook.Read(request.Song,request.File),request);
+            }catch(Exception ex){
+                request.Score.Height=originalHeight;
+                if(request==recordParts&&recordDisplay!=null)recordDisplay.RepositionLyrics();
+                Say("Could not save lyric position. "+ex.Message);
+            }
+        };
+        graphics.Opened+=delegate{
             if(font.ItemsSource==null)InitLyricFont(font,redrawLyrics);
             Get<ScrollViewer>("GraphicsScroll").ScrollToTop();
             dismiss.Focus();
@@ -423,7 +448,7 @@ namespace VoiceRoom {
         };
         dismiss.Click+=delegate{hideGraphics();};
         graphicsCard.PreviewKeyDown+=(s,e)=>{
-            if(e.Key==Key.Escape&&!font.IsDropDownOpen&&!effect.IsDropDownOpen&&!scene.IsDropDownOpen&&!side.IsDropDownOpen){hideGraphics();e.Handled=true;}
+            if(e.Key==Key.Escape&&!font.IsDropDownOpen&&!effect.IsDropDownOpen&&!side.IsDropDownOpen){hideGraphics();e.Handled=true;}
         };
         var magicSound=Pick("MagicSound");
         magicSound.ItemsSource=FinishTone.MagicSounds;
@@ -470,14 +495,14 @@ namespace VoiceRoom {
         card.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&!Pick("AppColors").IsDropDownOpen&&!Pick("Mic").IsDropDownOpen&&!magicSound.IsDropDownOpen){close();e.Handled=true;}};
         Win.PreviewMouseDown+=delegate{
             if(popup.IsOpen&&!card.IsMouseOver&&!button.IsMouseOver&&!Pick("AppColors").IsDropDownOpen&&!Pick("Mic").IsDropDownOpen&&!magicSound.IsDropDownOpen)popup.IsOpen=false;
-            if(graphics.IsOpen&&!graphicsCard.IsMouseOver&&!graphics.PlacementTarget.IsMouseOver&&!font.IsDropDownOpen&&!effect.IsDropDownOpen&&!scene.IsDropDownOpen&&!side.IsDropDownOpen)graphics.IsOpen=false;
+            if(graphics.IsOpen&&!graphicsCard.IsMouseOver&&!graphics.PlacementTarget.IsMouseOver&&!font.IsDropDownOpen&&!effect.IsDropDownOpen&&!side.IsDropDownOpen)graphics.IsOpen=false;
         };
         Action closePopups=delegate{popup.IsOpen=graphics.IsOpen=false;};
         Win.Deactivated+=delegate{closePopups();};
         Win.LocationChanged+=delegate{closePopups();};
         Win.SizeChanged+=delegate{closePopups();};
         Win.PreviewKeyDown+=(s,e)=>{
-            if(graphics.IsOpen&&e.Key==Key.Escape&&!font.IsDropDownOpen&&!effect.IsDropDownOpen&&!scene.IsDropDownOpen&&!side.IsDropDownOpen){hideGraphics();e.Handled=true;}
+            if(graphics.IsOpen&&e.Key==Key.Escape&&!font.IsDropDownOpen&&!effect.IsDropDownOpen&&!side.IsDropDownOpen){hideGraphics();e.Handled=true;}
         };
         pages.SelectionChanged+=(s,e)=>{if(e.OriginalSource==pages)graphics.IsOpen=false;};
         Btn("SmallerFont").Click+=delegate{ApplyFontSize(Preferences.Data.FontPercent-10,true);};

@@ -729,8 +729,14 @@ namespace VoiceRoom {
         var sharedMix=request.WithMode(0).Render(0);
         Check(sharedMix[reply]==reference.Music[reply]+reference.Lead[reply]+reference.Backing[reply],"shared vocals without original");
         Check(PartRequest.LiveModes.Length==4,"four public choices");
+        Check(PartRequest.ValidMode(-1)==0&&PartRequest.ValidMode(4)==0,"invalid backing choices use my arrangement");
         for(int i=0;i<4;i++)for(int j=0;j<4;j++){
-            var routes=request.WithMode(i);routes.FinalMode=j;
+            var prefs=new Preferences{LiveMonitorMode=i,LiveFinalMode=j};
+            var json=Singlight.Studio.Json();
+            var restored=json.Deserialize<Preferences>(json.Serialize(prefs));
+            var routes=request.WithMode(PartRequest.ValidMode(restored.LiveMonitorMode));
+            routes.FinalMode=PartRequest.ValidMode(restored.LiveFinalMode);
+            Check(routes.Mode==i&&routes.FinalMode==j,"remember both backing choices");
             var monitor=routes.Render(0);var final=routes.FinalAudio(0,monitor);
             Check(monitor.SequenceEqual(request.WithMode(i).Render(0))&&final.SequenceEqual(request.WithMode(j).Render(0)),"separate monitor and final "+i+"/"+j);
         }

@@ -139,13 +139,16 @@ namespace VoiceRoom {
         Pick("Songs").ItemsSource=titles;
         Pick("Songs").SelectionChanged+=delegate{if(!updating&&Pick("Songs").SelectedIndex>=0)SelectSong(Pick("Songs").SelectedIndex);};
         Pick("Mode").ItemsSource=Pick("FinalMode").ItemsSource=PartRequest.LiveModes;
-        Pick("Mode").SelectedIndex=Pick("FinalMode").SelectedIndex=0;
+        RestoreModes();
         Pick("Mode").SelectionChanged+=delegate{
             if(updating||book==null)return;
+            RememberModes();
             if(!reviewing){Plan();Paint();}
         };
         Pick("FinalMode").SelectionChanged+=delegate{
-            if(updating||book==null||!reviewing)return;
+            if(updating||book==null)return;
+            RememberModes();
+            if(!reviewing)return;
             bool resume=speaker!=null;
             if(resume)Pause();
             Paint();
@@ -206,6 +209,8 @@ namespace VoiceRoom {
         State();
     }
     internal void Enter(IEnumerable<string> paths,string preferred,bool useWeb){
+        RestoreModes();
+        if(book!=null)Paint();
         online=useWeb;shown=true;State();CrashReports.Mark(Activity.LiveLyrics);
         int count=files.Count;
         foreach(var path in paths)AddSong(path);
@@ -897,8 +902,7 @@ namespace VoiceRoom {
     }
     void ResetArrangement(){
         undo.Clear();redo.Clear();anchor=tip=-1;
-        updating=true;
-        Pick("Mode").SelectedIndex=Pick("FinalMode").SelectedIndex=0;updating=false;
+        RestoreModes();
         RefreshParts();State();Plan();
     }
     void RefreshParts(){
@@ -1046,16 +1050,17 @@ namespace VoiceRoom {
         anchor=Math.Min(anchor,A.Words.Length-1);tip=Math.Min(tip,A.Words.Length-1);
         RefreshParts();Change(true);State();
     }
-    internal void PreviewOriginal(){if(book!=null)Pick("Mode").SelectedIndex=1;}
     int FinalMode{get{return Math.Max(0,Pick("FinalMode").SelectedIndex);}}
-    internal void SyncModes(PartRequest request){
-        if(book==null||!SongKey.SameFile(request.File,CurrentFile))return;
+    void RememberModes(){
+        if(!PartRequest.RememberModes(EditorMode,FinalMode))Status("Could not save your backing choices for next time.");
+    }
+    void RestoreModes(){
+        bool prior=updating;
         updating=true;
         try{
-            Pick("Mode").SelectedIndex=request.Mode;
-            Pick("FinalMode").SelectedIndex=request.FinalMode;
-        }finally{updating=false;}
-        Paint();
+            Pick("Mode").SelectedIndex=PartRequest.ValidMode(Preferences.Data.LiveMonitorMode);
+            Pick("FinalMode").SelectedIndex=PartRequest.ValidMode(Preferences.Data.LiveFinalMode);
+        }finally{updating=prior;}
     }
     void Change(bool immediate=false){
         if(recognizing!=null){StopRecognition();State();}
@@ -1095,17 +1100,12 @@ namespace VoiceRoom {
         Select(anchor,tip);
     }
     static string SheetInk(PartRole role){
-        return Arrangement.RoleFor(role)==PartRole.Me?"AccentText":"Second";
+        return Arrangement.RoleFor(role)==PartRole.Me?"SheetMe":"SheetSecond";
     }
     // Share the played color across lines. Only the current word needs a moving brush.
     readonly LinearGradientBrush wordFill=new LinearGradientBrush(Colors.Black,Colors.White,0);
     int completedWords;
-    static Color SelectionInk(){
-        var hue=ThemePalette.Hsl(StudioColors.Get("Accent").Color);
-        bool light=ThemePalette.Luminance(StudioColors.Get("Panel").Color)>.23;
-        // Neutral themes get a restrained slate tint.
-        return ThemePalette.Rgb(hue[1]<8?210:hue[0],hue[1]<8?38:Math.Max(55,hue[1]),light?31:78);
-    }
+    static Color SelectionInk(){return StudioColors.Get("SheetSelection").Color;}
     void SizeWordFill(TextBlock text){
         // WPF can split a single word into separate glyphs for punctuation.
         // Use the full TextBlock width even when shaping produces many runs.
@@ -1152,7 +1152,8 @@ namespace VoiceRoom {
         if(i!=current)chip.Played=i<completedWords?1:0;
         bool selected=L<=i&&i<=R;
         var text=(TextBlock)chip.Child;
-        if(selected)text.Foreground=PaletteItem.Solid(SelectionInk());
+        chip.Selected=selected;
+        if(selected)text.Foreground=StudioColors.Get("SheetSelection");
         else if(i==current){
             SizeWordFill(text);
             wordFill.GradientStops[0].Color=StudioColors.Get("PlayedInk").Color;

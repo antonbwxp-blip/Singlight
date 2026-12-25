@@ -558,22 +558,26 @@ namespace VoiceRoom {
         Must(scenePrefs.Appearance=="Mono White","new installation theme");
         for(int i=1;i<ConcertScene.Names.Length;i++){
             string name=ConcertScene.Names[i];
-            scenePrefs.Appearance=scenePrefs.ThemeForScene(name);
+            scenePrefs.Appearance=name;
+            Must(scenePrefs.ActiveScene==i&&LyricStage.FillStyles.Contains(scenePrefs.ActiveEffect),"theme show "+name);
+            scenePrefs.SetThemeShow(false);
+            Must(scenePrefs.ActiveScene==0&&scenePrefs.Appearance==name&&scenePrefs.ActiveEffect==scenePrefs.LyricEffect,"colors only "+name);
+            scenePrefs.SetThemeShow(true);
             var look=StudioColors.All.Single(x=>x.Item.Name==name);
             Must(look.Colors["Canvas"]==ConcertScene.Tone(i,3)&&look.Colors["Accent"]==ConcertScene.Tone(i,2)
                 &&scenePrefs.Appearance==name,"match scene "+name);
         }
-        Must(scenePrefs.ThemeForScene("Studio background")=="Mono White","restore prior theme");
-        scenePrefs.MusicScene="Meteor Orbit";
+        Must(StudioColors.All.Take(4).Select(x=>x.Item.Name).SequenceEqual(new[]{"Mono White","Mono Black","Mono Grey","Studio"}),"scheme order");
+        scenePrefs.Appearance="Meteor Orbit";
         Must(MusicBackdrop.Parse(scenePrefs.ActiveOverlays())==132,"default shooting stars");
         scenePrefs.ChangeOverlay("Running Road",true);
         Must(MusicBackdrop.Parse(scenePrefs.ActiveOverlays())==196,"combine both with echo rings");
         scenePrefs.ChangeOverlay("Shooting Stars",false);
         Must(MusicBackdrop.Parse(scenePrefs.ActiveOverlays())==68,"disable native shooting stars");
-        scenePrefs.MusicScene="Neon Road";
+        scenePrefs.Appearance="Neon Road";
         scenePrefs.ChangeOverlay(null,false);
         Must(MusicBackdrop.Parse(scenePrefs.ActiveOverlays())==0,"clear native road");
-        scenePrefs.MusicScene="Meteor Orbit";
+        scenePrefs.Appearance="Meteor Orbit";
         Must(MusicBackdrop.Parse(scenePrefs.ActiveOverlays())==0,"remember disabled stars");
         Console.WriteLine("PASS scene palettes, theme restoration and independent signature overlays");
         var legacy=new Preferences{Appearance="Black"};
@@ -583,6 +587,12 @@ namespace VoiceRoom {
             legacy.Appearance=="Dark Red"&&legacy.ThemeBases["My old preset"]=="Dark Red"&&
             ThemePalette.Decode(legacy.ThemeColors["My old preset"]).SequenceEqual(ThemePalette.Read(StudioColors.LegacyBlack)),
             "remove Black without losing named custom colors");
+        var grey=new Preferences{Appearance="Cool Gray"};
+        grey.ThemeBases.Add("Mono Grey","Cool Gray");
+        var customGrey=ThemePalette.Map(ThemePalette.Read(StudioColors.All[2]));
+        grey.ThemeColors.Add("Cool Gray",customGrey);
+        ThemePalette.PreserveCustomNames(grey);ThemePalette.PreserveCustomNames(grey);
+        Must(grey.Appearance=="Mono Grey"&&grey.ThemeColors["Mono Grey"]==customGrey&&grey.ThemeBases["Mono Grey (custom)"]=="Mono Grey","preserve renamed grey and its custom copies");
         var red=StudioColors.All.Single(x=>x.Item.Name=="Dark Red");
         var prefs=new Preferences{Appearance="Dark Red"};
         prefs.ThemeBases.Add("Dark Red","Black");
@@ -610,6 +620,10 @@ namespace VoiceRoom {
             var decoded=ThemePalette.Import(ThemePalette.Export(preset.Item.Name,original));
             Must(original.SequenceEqual(decoded),"palette copy and paste "+preset.Item.Name);
             var legacyMap=ThemePalette.Map(original);
+            foreach(var key in ThemePalette.Keys.Skip(35))legacyMap.Remove(key);
+            Must(ThemePalette.Decode(legacyMap).SequenceEqual(original),"migrate independent lyric colors");
+            legacyMap.Remove("RepeatLight");
+            Must(ThemePalette.Decode(legacyMap).SequenceEqual(original),"load palette without repeat light");
             legacyMap.Remove("SliderShadow");legacyMap.Remove("ToggleShadow");
             Must(ThemePalette.Decode(legacyMap).SequenceEqual(original),"load palette without inset colors");
             legacyMap.Remove("LivePreview");legacyMap.Remove("LivePreviewText");
@@ -641,9 +655,15 @@ namespace VoiceRoom {
         draft[30]=Colors.DarkGreen;draft[31]=Colors.Ivory;
         var preview=ThemePalette.Make(a,ThemePalette.Import(ThemePalette.Export(a.Item.Name,draft)));
         Must(preview.Colors["LivePreview"]==Colors.DarkGreen&&preview.Colors["LivePreviewText"]==Colors.Ivory&&preview.Colors["Accent"]==a.Colors["Accent"],"independent Preview colors");
+        draft[34]=Colors.DeepSkyBlue;
         draft[28]=Colors.Lime;draft[29]=Colors.Navy;
         var lights=ThemePalette.Make(a,ThemePalette.Import(ThemePalette.Export(a.Item.Name,draft)));
+        Must(lights.Colors["RepeatLight"]==Colors.DeepSkyBlue&&lights.Colors["Accent"]==a.Colors["Accent"],"independent repeat light");
         Must(lights.Colors["RecordingLight"]==Colors.Lime&&lights.Colors["RecordingOff"]==Colors.Navy,"save both recording light colors");
+        var isolated=ThemePalette.Read(a);
+        foreach(int i in new[]{9,11,12,14,23,40,41})isolated[i]=Colors.Magenta;
+        var independent=ThemePalette.Read(ThemePalette.Make(a,ThemePalette.Import(ThemePalette.Export(a.Item.Name,isolated))));
+        foreach(int i in new[]{22,24,27,35,36,37,38,39})Must(independent[i]==ThemePalette.Read(a)[i]&&ThemePalette.Related(i).Length==1,"independent "+ThemePalette.Keys[i]);
         draft[9]=Colors.Lime;
         Must(ThemePalette.Make(a,draft).Colors["Text"]==Colors.Lime&&a.Colors["Text"]!=Colors.Lime,"preview isolation");
         Console.WriteLine("PASS complete theme palettes, hex validation, HSL precision and isolated edits");
@@ -1170,7 +1190,7 @@ namespace VoiceRoom {
             var box=row.Boxes[0];
             Point start=row.Line.TranslatePoint(new Point(box.Left+box.Width*.1,box.Top+box.Height*.5),stage);
             Point end=row.Line.TranslatePoint(new Point(box.Left+box.Width*.9,box.Top+box.Height*.5),stage);
-            PartChecks.Must(ThemePicker.Pick(stage,start)=="Accent"&&ThemePicker.Pick(stage,end)=="PendingInk",
+            PartChecks.Must(ThemePicker.Pick(stage,start)=="RecordMe"&&ThemePicker.Pick(stage,end)=="PendingInk",
                 "pick the sung or upcoming part of the same word");
             var preview=new LyricStage{RecordViewer=true};
             var sample=Arrangement.Create(new Project{Duration=12,Lines=new List<Line>{
@@ -1184,7 +1204,7 @@ namespace VoiceRoom {
                 var b=r.Boxes[0];
                 return preview.PickPreview(r.Line.TranslatePoint(new Point(b.Left+b.Width*f,b.Top+b.Height*.5),preview));
             };
-            PartChecks.Must(hit(preview.finished,.5)=="Accent"&&hit(preview.active,.1)=="Second"&&
+            PartChecks.Must(hit(preview.finished,.5)=="RecordMe"&&hit(preview.active,.1)=="RecordSecond"&&
                 hit(preview.active,.9)=="PendingInk"&&hit(preview.coming,.5)=="PendingInk"&&
                 ThemeEditor.NeedsSaturation("PendingInk",0),"pick all three Record rows on a colored stage");
             var texture=stage.currentFlow.ImageSource;
@@ -1462,7 +1482,7 @@ namespace VoiceRoom {
             var first=stage.myInk.Color;var other=stage.secondInk.Color;
             string label=look.Item.Name+" / "+style;
             if(style==0||look.Colors["Panel"].R<=145)
-                PartChecks.Must(first==look.Colors["Accent"]&&other==look.Colors["Second"],"scheme inks "+label);
+                PartChecks.Must(first==look.Colors["RecordMe"]&&other==look.Colors["RecordSecond"],"scheme inks "+label);
             else PartChecks.Must(first.R>=153&&first.G>=153&&first.B>=153&&other.R>=153&&other.G>=153&&other.B>=153,"light tints "+label);
             PartChecks.Must(first!=other&&stage.mine.Foreground==stage.myInk&&stage.second.Foreground==stage.secondInk&&
                 stage.mine.Count.Foreground==stage.myInk&&stage.second.Count.Foreground==stage.secondInk,"duet cues "+label);
@@ -1525,15 +1545,12 @@ namespace VoiceRoom {
                     PartChecks.Must(stage.lightCue.Target(i+1,out b)&&(i==0?a.Right<b.Left:a.Left>b.Right),"ball follows reading direction");
                     var hit=stage.lightCue.Aim(stage.active,i,a,song.Words[i].Start,i!=0);
                     PartChecks.Must(stage.active.Tops!=null&&stage.active.Tops.Outline!=null&&stage.active.Tops.Outline.IsFrozen&&a.Contains(hit)&&hit.Y>a.Top+.075*a.Height,"contact on a letter");
-                    var slide=stage.lightCue.Aim(stage.active,i,a,song.Words[i].Start+.64,i!=0);
-                    PartChecks.Must(a.Contains(slide)&&slide.Y>a.Top+.075*a.Height&&(i==0?slide.X>hit.X:slide.X<hit.X),"slide along letters in reading direction");
-                    stage.slideOnHeldNotes=false;
                     var landing=stage.lightCue.Aim(stage.active,i,a,song.Words[i].Start+.64,i!=0);
-                    PartChecks.Must(landing==slide,"bounces land on the glyph at the fill edge");
+                    PartChecks.Must(a.Contains(landing)&&(i==0?landing.X>hit.X:landing.X<hit.X),"bounces land on the glyph at the fill edge");
                     var held=new PartWord{Start=0,End=1.44};
-                    PartChecks.Must(CueLight.WordBounce(held,.24,false,false)>.8&&CueLight.WordBounce(held,.48,false,false)<.001&&
-                        CueLight.WordBounce(held,.72,false,false)>.8,"repeated bounces on sustained note");
-                    stage.slideOnHeldNotes=true;
+                    PartChecks.Must(CueLight.WordBounce(held,.24,false,false)>.8&&CueLight.WordBounce(held,.72,false,false)>.8&&
+                        CueLight.WordBounce(held,1.2,false,false)>.8&&CueLight.WordBounce(held,1.4,false,false)>0&&
+                        CueLight.WordBounce(held,1.2,true,true)>0&&CueLight.WordBounce(held,1.41,true,true)>0,"bounce through held notes until departure");
                     PartChecks.Must(stage.active.Tops.RenderTransform==stage.active.Line.RenderTransform,"outline tracks text");
                     PartChecks.Must(stage.active.Line.Effect==null&&stage.lightCue.Effect==null,"no exterior halo");
                     PartChecks.Must(stage.glint.Color!=stage.sung.Color&&stage.trail.Color.A==0&&stage.underlay.Brush==stage.Lit(song.Words[i].Role),"glowing fill");
@@ -1572,8 +1589,6 @@ namespace VoiceRoom {
                     }
                     var ball=stage.lightCue.Aim(stage.active,index,box,stage.inkTime,rtl);
                     PartChecks.Must(stage.inkWord==index&&Math.Abs(ball.X-(rtl?box.Right-mid*box.Width:box.Left+mid*box.Width))<.0001,"cue aligned with shine");
-                    if(sec>=w.End-CueLight.HopTime(w))
-                        PartChecks.Must(CueLight.Grip(w,sec,true)==0,"no airborne streak");
                 }
             }
             stage.Paint(song.Words[0].End-.001);stage.UpdateLayout();
@@ -1597,7 +1612,6 @@ namespace VoiceRoom {
             PartChecks.Must(stage.core.Offset<stage.sung.Offset&&stage.sung.Offset<stage.rim.Offset&&
                 stage.rim.Offset<stage.pending.Offset&&stage.rim.Color==stage.sung.Color&&
                 stage.rim.Color.R<85&&stage.rim.Color.G<85&&stage.rim.Color.B<85,"dark narrow rim after moving highlight");
-            PartChecks.Must(Math.Abs(CueLight.SparkAge(7.4)-CueLight.SparkAge(7.4+.68))<.00001,"spark follows playback time");
             stage.Paint(7.7);
             if(SystemParameters.ClientAreaAnimation)
                 PartChecks.Must(flow!=stage.currentFlow.Viewport&&specks!=stage.glimmers.Viewport,"moving liquid and fine highlights");
@@ -1607,8 +1621,9 @@ namespace VoiceRoom {
             stage.LightBand(0);double soft=ink.GradientStops[3].Offset-ink.GradientStops[1].Offset;
             stage.LightBand(1);
             PartChecks.Must(ink.GradientStops[3].Offset-ink.GradientStops[1].Offset>soft*1.5,"strong chorus widens inner light");
-            var plain=song.Copy();plain.Glow=false;
-            stage.Reset(plain,3);stage.Paint(7.2);
+            var plain=song.Copy();var oldStyle=Preferences.Data.LyricEffect;
+            try{Preferences.Data.LyricEffect="Simple";stage.Reset(plain,3);stage.Paint(7.2);}
+            finally{Preferences.Data.LyricEffect=oldStyle;}
             PartChecks.Must(stage.glint.Color==stage.sung.Color,"plain fill without glow");
             // With no sparkle or trail the overlay bounds are exactly the ball.
             stage.UpdateLayout();
@@ -1625,21 +1640,21 @@ namespace VoiceRoom {
                 }
             }finally{Preferences.Data.CueBallPercent=saved;}
         }
-        Console.WriteLine("PASS thin fill edge, adjustable synchronized ball, grounded trail, outlined lyrics, sustained slide, soft landing, timed liquid fill, RTL, wraps, breaks, seeks and glow setting");
+        Console.WriteLine("PASS thin fill edge, adjustable synchronized ball, outlined lyrics, sustained bounces, soft landing, timed liquid fill, RTL, wraps, breaks, seeks and glow setting");
     }
     static void CheckFillStyles(){
         var prefs=Preferences.Data;
         string previousStyle=prefs.LyricEffect;
-        bool hidden=prefs.HideCueBall,slide=prefs.SlideOnHeldNotes;
+        bool hidden=prefs.HideCueBall;
         try{
             var song=Arrangement.Create(new Project{Duration=12,Lines=new List<Line>{
                 new Line(0,4,"Glow through the night"),new Line(4,8,"לילה בהיר")}});
             var stage=new LyricStage();
             foreach(string style in FillStyles)foreach(bool off in new[]{true,false}){
-                prefs.LyricEffect=style;prefs.HideCueBall=off;prefs.SlideOnHeldNotes=false;
+                prefs.LyricEffect=style;prefs.HideCueBall=off;
                 stage.Reset(song,3);stage.Paint(3.2);
                 var size=new Size(980,670);stage.Measure(size);stage.Arrange(new Rect(size));stage.UpdateLayout();
-                PartChecks.Must(!stage.slideOnHeldNotes&&stage.showBall!=off&&stage.effects==(style!="Simple"),"independent slide, cue and effect");
+                PartChecks.Must(stage.showBall!=off&&stage.effects==(style!="Simple"),"independent cue and effect");
                 var layer=stage.active.Tops;
                 if(style=="Simple")PartChecks.Must(off?layer==null:layer.Outline==null,"skip plain effects");
                 else PartChecks.Must(layer.Outline.IsFrozen&&stage.mineDone.IsFrozen,"static outline and history");
@@ -1649,7 +1664,7 @@ namespace VoiceRoom {
                 stage.Paint(5);stage.UpdateLayout();
                 PartChecks.Must(layer==stage.finished.Tops,"overlay reused after scrolling");
             }
-        }finally{prefs.LyricEffect=previousStyle;prefs.HideCueBall=hidden;prefs.SlideOnHeldNotes=slide;}
+        }finally{prefs.LyricEffect=previousStyle;prefs.HideCueBall=hidden;}
         Console.WriteLine("PASS all lyric effects, cached outlines and independent cue ball");
     }
     static void CheckBackgrounds(){
@@ -1770,9 +1785,9 @@ namespace VoiceRoom {
     internal static void CheckMovieWorkers(){
         const int step=Audio.Rate/30,width=640,height=360,frames=step*9+1;
         string raw=Path.GetTempFileName();
-        var previous=Preferences.Data.MusicScene;
+        var previous=Preferences.Data.Appearance;
         try{
-            Preferences.Data.MusicScene="";
+            Preferences.Data.Appearance="";
             File.WriteAllBytes(raw,new byte[frames*4]);
             var song=new Project{Title="Check",Artist="Test"};
             var score=new Arrangement{Words=new[]{new PartWord{Text="Move",Start=0,End=.13},new PartWord{Text="now",Start=.13,End=.35,Row=1}}};
@@ -1803,7 +1818,7 @@ namespace VoiceRoom {
                 throw new Exception("Missed worker error");
             }catch(MovieWorkerFailure failure){PartChecks.Must(failure.InnerException is InvalidOperationException,"worker exception propagated");}
             Console.WriteLine("PASS parallel UHD frame order, cancellation and worker failure");
-        }finally{Preferences.Data.MusicScene=previous;File.Delete(raw);}
+        }finally{Preferences.Data.Appearance=previous;File.Delete(raw);}
     }
     internal static void CheckSheetFill(){
         var transport=new Grid();

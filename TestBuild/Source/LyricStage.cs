@@ -68,15 +68,15 @@ namespace VoiceRoom {
         var paint=(SolidColorBrush)new BrushConverter().ConvertFromString(color);paint.Freeze();return paint;
     }
     internal static string SingerKey(PartRole role){
-        return Arrangement.RoleFor(role)==PartRole.Me?"SlAccent":"SlSecond";
+        return Arrangement.RoleFor(role)==PartRole.Me?"SlRecordMe":"SlRecordSecond";
     }
     SolidColorBrush myInk,secondInk,unsungInk;
     SolidColorBrush RoleInk(PartRole role){
         return Arrangement.RoleFor(role)==PartRole.Me?myInk:secondInk;
     }
     static SolidColorBrush StageInk(PartRole role,bool lighten){
-        var ink=StudioColors.Snapshot(Arrangement.RoleFor(role)==PartRole.Me?"Accent":"Second");
-        if(!lighten||StudioColors.Customized(Arrangement.RoleFor(role)==PartRole.Me?"Accent":"Second"))return ink;
+        var ink=StudioColors.Snapshot(Arrangement.RoleFor(role)==PartRole.Me?"RecordMe":"RecordSecond");
+        if(!lighten||StudioColors.Customized(Arrangement.RoleFor(role)==PartRole.Me?"RecordMe":"RecordSecond"))return ink;
         // Custom stage backgrounds are dark even in a light studio theme.
         // Tint the scheme's ink toward white without changing its hue.
         var c=ink.Color;
@@ -84,7 +84,6 @@ namespace VoiceRoom {
     }
     internal void RefreshCueBall(){lightCue.InvalidateVisual();}
     internal void ThemeChanged(){if(score!=null){Reset(score,mixMode);Paint(lastTime);}}
-    internal void PreviewAppearance(Arrangement arrangement){Reset(arrangement,mixMode);Paint(lastTime);}
     internal static readonly string[] Fonts={"Segoe UI","Georgia","Trebuchet MS","Arial"};
     static readonly Brush White=Ink("#F8FAFF");
     const double CountInSeconds=8;
@@ -489,7 +488,6 @@ namespace VoiceRoom {
     sealed class CueLight:FrameworkElement {
         readonly LyricStage stage;
         Brush tint,glass;
-        readonly Pen[] skid=new Pen[6];
         internal CueLight(LyricStage owner){
             stage=owner;IsHitTestVisible=false;
         }
@@ -504,12 +502,6 @@ namespace VoiceRoom {
             ball.GradientStops.Add(new GradientStop(c,.72));
             ball.GradientStops.Add(new GradientStop(Color.FromRgb((byte)(c.R*.63),(byte)(c.G*.63),(byte)(c.B*.63)),1));
             ball.Freeze();glass=ball;
-            for(int k=0;k<skid.Length;k++){
-                double f=1-(double)k/skid.Length;
-                var paint=new SolidColorBrush(Blend(c,Colors.White,.72*f*f)){Opacity=f};
-                skid[k]=new Pen(paint,.28+1.18*f){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
-                skid[k].Freeze();
-            }
         }
         internal bool Target(int index,out Rect bounds){
             bounds=Rect.Empty;
@@ -531,9 +523,7 @@ namespace VoiceRoom {
         internal static double Bounce(double t){
             return .5-.5*Math.Cos(t*2*Math.PI);
         }
-        static bool Held(PartWord w){return w.End-w.Start>.58;}
-        // In bounce mode the ball lands on the glyphs, even during a long
-        // vowel. Phase is derived from the word clock so seeks replay the arc.
+        // The word clock keeps bounces stable across seeks.
         internal static double WordBounce(PartWord w,double now,bool arrive,bool depart){
             double duration=w.End-w.Start;
             double start=arrive?Math.Min(.11,duration*.42):0;
@@ -565,55 +555,6 @@ namespace VoiceRoom {
         // space between words when there is an actual gap in their timing.
         internal static double HopTime(PartWord w){
             return Math.Min(.16,(w.End-w.Start)*.46);
-        }
-        internal static double Grip(PartWord w,double time,bool hop){
-            if(!hop)return 1;
-            return Fade((w.End-HopTime(w)-time)/.065);
-        }
-        // Reconstruct the trail from song time, never from stale frames after
-        // a seek. Keep the glint right at the point of contact.
-        void Slide(DrawingContext dc,Row row,int i,Rect box,double now,bool rtl,Point contact,double r,double strength){
-            var w=stage.display.Words[i];
-            if(strength<=0||!Held(w)||now<=w.Start||r<.1)return;
-            double elapsed=Math.Min(.17,now-w.Start);
-            double distance=Math.Abs(WordX(w,box,now,rtl)-WordX(w,box,now-elapsed,rtl));
-            double intensity=strength*Fade(distance/(r*1.35))*Fade((w.End-now)/.10);
-            if(intensity<.01)return;
-            elapsed*=Math.Min(1,4*r/distance);
-            Point a=contact;
-            dc.PushOpacity(intensity);
-            for(int k=0;k<skid.Length;k++){
-                var b=Aim(row,i,box,now-elapsed*(k+1)/skid.Length,rtl);
-                if((b-contact).LengthSquared>16*r*r)break;
-                dc.DrawLine(skid[k],a,b);
-                a=b;
-            }
-            double flicker=.86+.14*Math.Sin((now-w.Start)*35);
-            dc.DrawEllipse(Brushes.White,null,contact,r*.82*flicker,r*.23);
-            dc.Pop();
-        }
-
-        // One brief glint at a time. Its origin is fixed at the prior fill
-        // position, so it drifts off the letter instead of trailing the ball.
-        internal static double SparkAge(double now){
-            const double period=.68;
-            return now-Math.Floor(now/period)*period;
-        }
-        void Spark(DrawingContext dc,Row row,int i,Rect box,double now,bool rtl,double r,double grip){
-            var w=stage.display.Words[i];
-            double age=SparkAge(now);
-            const double life=.22;
-            if(age>=life||now-age<w.Start+.025||r<1.3||grip<=0)return;
-            var origin=Aim(row,i,box,now-age,rtl);
-            double t=age/life,light=Math.Sin(Math.PI*t);
-            double side=rtl?1:-1;
-            var point=new Point(origin.X+side*r*(.48+1.12*t),origin.Y-r*(.22+3.0*t-1.08*t*t));
-            double size=r*(.11+.12*light);
-            dc.PushOpacity(.68*light*grip*Fade((w.End-now)/.055));
-            dc.DrawEllipse(tint,null,point,size*1.48,size*1.48);
-            dc.DrawEllipse(Brushes.White,null,point,size*.56,size*1.85);
-            dc.DrawEllipse(Brushes.White,null,point,size*1.44,size*.54);
-            dc.Pop();
         }
         static readonly Geometry star=Star();
         static Geometry Star(){
@@ -661,7 +602,7 @@ namespace VoiceRoom {
             bool rtl=s.sweep.StartPoint.X==1;
             var aim=Aim(row,i,box,now,rtl);
             double cx=aim.X,cy=box.Top-r-1;
-            double arc=0,amount=1,grip=1;
+            double arc=0,amount=1;
             if(motion&&lead>0){
                 Rect a;
                 if(i>row.First&&w.Start-words[i-1].End<.35&&Target(i-1,out a)&&Math.Abs(a.Top-box.Top)<1){
@@ -683,13 +624,8 @@ namespace VoiceRoom {
                 bool arrive=i>row.First&&w.Start-words[i-1].End<.35&&Target(i-1,out a)&&Math.Abs(a.Top-box.Top)<1;
                 bool depart=i<row.Last&&words[i+1].Start-w.End<.35&&Target(i+1,out b)&&Math.Abs(b.Top-box.Top)<1;
                 double span=Math.Max(.001,HopTime(w));
-                if(arrive)arc=1-Fade((now-w.Start)/span);
-                if(depart)arc=Math.Max(arc,1-Fade((w.End-now)/span));
-                else amount=Fade((w.End-now)/Math.Min(.085,span));
-                if(!s.slideOnHeldNotes){
-                    arc=WordBounce(w,now,arrive,depart);
-                    grip=0;
-                }else grip=Grip(w,now,depart)*(arrive?Fade((now-w.Start-span)/.065):1);
+                if(!depart)amount=Fade((w.End-now)/Math.Min(.085,span));
+                arc=WordBounce(w,now,arrive,depart);
             }
             cx=Math.Max(r+1,Math.Min(WidthUnits-r-1,cx));
             // Keep the arc in the clear space between lines, even mid-scroll.
@@ -707,17 +643,13 @@ namespace VoiceRoom {
                 lift=Math.Min(lift,space);
                 if(space<2)r=Math.Min(r,Math.Max(1.5,(box.Top-floor)*.36));
             }
-            double impact=!motion?0:!s.slideOnHeldNotes&&lead<=0?1-Fade(arc/.34):1-Fade(Math.Abs(lead)/.075);
+            double impact=!motion?0:lead<=0?1-Fade(arc/.34):1-Fade(Math.Abs(lead)/.075);
             r*=amount;
             double ry=r*(1+.04*arc-.16*impact);
             double contact=aim.Y-ry;
-            double flight=!s.slideOnHeldNotes&&lead<=0?arc:1-(1-arc)*(1-arc);
+            double flight=lead<=0?arc:1-(1-arc)*(1-arc);
             cy=contact+(cy-lift-contact)*flight;
             dc.PushOpacity(row.CueOpacity);
-            if(motion&&s.effects&&grip>0&&arc==0&&now>w.Start){
-                Slide(dc,row,i,box,now,rtl,aim,r,grip);
-                if(s.effect=="Liquid Light")Spark(dc,row,i,box,now,rtl,r,grip);
-            }
             dc.DrawEllipse(glass,null,new Point(cx,cy),r*(1-.04*arc+.15*impact),ry);
             dc.Pop();
         }
@@ -1110,6 +1042,7 @@ namespace VoiceRoom {
         }
         return result;
     }
+    internal void RepositionLyrics(){Place();}
     void Place(){
         if(score==null)return;
         double w=ActualWidth,h=ActualHeight;
@@ -1311,20 +1244,19 @@ namespace VoiceRoom {
     };
     internal static readonly string[] FillStyles=FillOptions.Select(o=>o.Name).ToArray();
 
-    bool effects,showBall,starry,slideOnHeldNotes,outerGlow;
+    bool effects,showBall,starry,outerGlow;
     string effect;
     internal void Reset(Arrangement a,int mode=0){
         StopMotion();
         lastSceneTick=double.NegativeInfinity;
         score=a;previous=-1;runs=null;
-        var option=FillOptions.FirstOrDefault(o=>o.Name==Preferences.Data.LyricEffect)??FillOptions[1];
+        var option=FillOptions.FirstOrDefault(o=>o.Name==Preferences.Data.ActiveEffect)??FillOptions[1];
         effect=option.Name;
         outerGlow=Karaoke&&Preferences.Data.OuterGlow;
         currentFlow.ImageSource=option.Texture;
         glimmers.ImageSource=effect=="Lava"?fissures.Value:effect=="Prism"||effect=="Quicksilver"?sheen.Value:bubbles;
-        effects=Karaoke&&a.Glow&&effect!="Simple";
+        effects=Karaoke&&effect!="Simple";
         showBall=Karaoke&&!Preferences.Data.HideCueBall;
-        slideOnHeldNotes=Preferences.Data.SlideOnHeldNotes;
         starry=effects&&effect=="Starlight";
         lightCue.Visibility=showBall||starry?Visibility.Visible:Visibility.Collapsed;
         family=Face(a.Font);
@@ -1407,7 +1339,7 @@ namespace VoiceRoom {
             if(row==coming)return "PendingInk";
             if(row==active&&(i>inkWord||i==inkWord&&x>CueLight.Fraction(display.Words[i],inkTime)))
                 return readiness<.5&&row.Words[nearest].Foreground==countInInk?"LeadIn":"PendingInk";
-            return Arrangement.RoleFor(display.Words[i].Role)==PartRole.Me?"Accent":"Second";
+            return Arrangement.RoleFor(display.Words[i].Role)==PartRole.Me?"RecordMe":"RecordSecond";
         }
         return null;
     }
@@ -1415,7 +1347,7 @@ namespace VoiceRoom {
         string preview=PickPreview(point);
         if(preview!=null||Inside(cover,point))return preview;
         foreach(var cue in new[]{mine,second,solo}){
-            if(cue!=solo&&Inside(cue,point))return cue==mine?"Accent":"Second";
+            if(cue!=solo&&Inside(cue,point))return cue==mine?"RecordMe":"RecordSecond";
             if(Inside(cue.Count,point))return StudioColors.BrushRole(cue.Count.Foreground);
         }
         if(score==null||score.Color!=0)return null;
@@ -1425,11 +1357,11 @@ namespace VoiceRoom {
         return f<.25?"AccentWash":f>.75?"SecondWash":"Panel";
     }
     void ApplyInk(Arrangement a,PartRole only,bool preview){
-        int scene=ConcertScene.Index(Preferences.Data.MusicScene);
+        int scene=Preferences.Data.ActiveScene;
         bool themed=a.Color==0&&scene==0,light=StudioColors.Get("Panel").Color.R>145;
         bool paper=themed&&light;
         // Leave headroom for the white core on dark stages.
-        unsungInk=themed?StudioColors.Snapshot("Text"):(SolidColorBrush)White;
+        unsungInk=themed?StudioColors.Snapshot("PendingInk"):(SolidColorBrush)White;
         // A white fill on a gray stage needs distinct unsung text even in Simple mode.
         if(Karaoke&&StudioColors.PendingInk.HasValue&&(themed||StudioColors.Customized("PendingInk")))unsungInk=PaletteItem.Solid(StudioColors.PendingInk.Value);
         else if(effects&&!paper)unsungInk=PaletteItem.Solid(Blend(unsungInk.Color,Colors.Black,.17));
@@ -1439,8 +1371,8 @@ namespace VoiceRoom {
         bool artwork=scene==0?!Preferences.Data.HideStudioArtwork:Preferences.Data.SceneArtwork;
         cover.ShowPicture=artwork;
         if(scene>0){
-            if(!StudioColors.Customized("Accent"))myInk=PaletteItem.Solid(ConcertScene.Tone(scene,2));
-            if(!StudioColors.Customized("Second"))secondInk=PaletteItem.Solid(Blend(ConcertScene.Tone(scene,1),Colors.White,.38));
+            if(!StudioColors.Customized("RecordMe"))myInk=PaletteItem.Solid(ConcertScene.Tone(scene,2));
+            if(!StudioColors.Customized("RecordSecond"))secondInk=PaletteItem.Solid(Blend(ConcertScene.Tone(scene,1),Colors.White,.38));
             muted=Color.FromRgb(181,194,219);
         }
         if(!themed&&StudioColors.Customized("LeadIn"))muted=StudioColors.Get("LeadIn").Color;

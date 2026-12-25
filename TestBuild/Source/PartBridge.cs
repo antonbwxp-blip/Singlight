@@ -51,6 +51,14 @@ namespace VoiceRoom {
     internal static readonly string[] Modes={"My arrangement","With vocals","A cappella","Instrumental"};
     // Mode is the headphone feed. FinalMode is independent, including after a take.
     internal static readonly string[] LiveModes={Modes[0],"Original mix",Modes[2],Modes[3]};
+    internal static int ValidMode(int value){return value>=0&&value<LiveModes.Length?value:0;}
+    internal static bool RememberModes(int monitor,int final){
+        if(monitor!=ValidMode(monitor)||final!=ValidMode(final))return false;
+        var prefs=Preferences.Data;
+        if(prefs.LiveMonitorMode==monitor&&prefs.LiveFinalMode==final)return true;
+        prefs.LiveMonitorMode=monitor;prefs.LiveFinalMode=final;
+        return Preferences.Save();
+    }
     internal float[] FinalAudio(int key,float[] monitor){
         if(Mode==FinalMode)return monitor;
         var output=WithMode(FinalMode);
@@ -64,7 +72,8 @@ namespace VoiceRoom {
     }
     internal static PartRequest FromFile(Singlight.Project song,string file){
         var book=PartBook.Read(song,file);var source=PartAudio.Load(song,book,0,CancellationToken.None);
-        return new PartRequest{Audio=source,Score=book.Active,Song=song,File=file,Plan=new PartPlan(book.Active,0,source.Shared,source)};
+        return new PartRequest{Audio=source,Score=book.Active,Song=song,File=file,
+            Mode=ValidMode(Preferences.Data.LiveMonitorMode),FinalMode=ValidMode(Preferences.Data.LiveFinalMode),Plan=new PartPlan(book.Active,0,source.Shared,source)};
     }
     internal float[] Render(int key){
         float[] mixed;
@@ -147,10 +156,6 @@ namespace VoiceRoom {
             }));
         };
     }
-    internal void OpenLivePreview(string file){
-        OpenParts(file);
-        if(livePane!=null&&SongKey.SameFile(livePane.CurrentFile,file))livePane.PreviewOriginal();
-    }
     internal void OpenParts(string explicitFile){
         if(Locked||ToolsOpen||!Win.IsEnabled)return;
         pendingSong=explicitFile;
@@ -176,7 +181,6 @@ namespace VoiceRoom {
         paths.AddRange(Preferences.Data.RecentVideos??new string[0]);
         if(livePane.CurrentFile==null)foreach(var entry in Existing(paths.ToArray(),true,Preferences.Data.Destination))paths.Add(entry.FileName);
         livePane.Enter(paths,file,maker.OnlineParts);
-        if(fromRecord&&recordParts!=null)livePane.SyncModes(recordParts);
     }
     bool CanUseVideoRecording(){
         if(!Have||!HasTrack||Locked||ToolsOpen||stage!=null||recordParts==null||songProject==null)return false;
@@ -257,18 +261,6 @@ namespace VoiceRoom {
         System.Windows.Automation.AutomationProperties.SetName(toggle,full?"Exit full screen":"Full screen lyrics");
         CoverScreen(full);
         LayoutWorkspace();toggle.Focus();
-    }
-    void RecordAppearance(){
-        var request=recordParts;var viewer=recordDisplay;
-        if(request==null||viewer==null||Locked)return;
-        try{
-            var style=LiveLyricsPane.EditStyle(Win,request.Score,viewer.PreviewAppearance);
-            if(style==null||recordParts!=request||viewer!=recordDisplay)return;
-            if(livePane!=null&&SongKey.SameFile(livePane.CurrentFile,request.File))
-                livePane.StoreStyle(request,style);
-            else LiveLyricsPane.SaveStyle(PartBook.Read(request.Song,request.File),request,style);
-            LiveLyricsPane.CopyStyle(request.Score,style);
-        }finally{if(recordDisplay==viewer)viewer.PreviewAppearance(request.Score);}
     }
     void InitRecordSize(){
         Btn("RecordFull").Click+=delegate{SetRecordFull(!recordFull);};

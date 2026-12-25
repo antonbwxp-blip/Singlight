@@ -11,8 +11,20 @@ namespace VoiceRoom {
  // including off-screen exports. It never owns a playback clock or a timer.
  internal sealed class ConcertScene {
     internal static readonly string[] Names={"Studio background","Neon Road","Midnight City","Solar Eclipse","Golden Peaks","Meteor Orbit","Frozen Peaks","Aurora Tide"};
-    static readonly string[] Colors={"","29F3E6 FC5748 42F9E7 07101E","8764FF EB68BC FFC376 0E0925","ED3613 FF8F39 FFAC52 14090E",
-        "FA903E FF603B FFDC72 10172B","9870FF EA60BA 64EEFF 100825","79AADE 8A96CE A0EDFF 060E1A","20DDB2 9B45F4 75FFB0 06111D"};
+    static readonly string[] Colors={"","29F3E6 FC5748 42F9E7 2B333F","8764FF EB68BC FFC376 312D45","ED3613 FF8F39 FFAC52 362D31",
+        "FA903E FF603B FFDC72 33394A","9870FF EA60BA 64EEFF 332C45","79AADE 8A96CE A0EDFF 2A313B","20DDB2 9B45F4 75FFB0 2A343E"};
+    internal static string LyricEffect(int scene){
+        switch(Names[scene]){
+            case "Neon Road":return "Neon Pulse";
+            case "Midnight City":return "Prism";
+            case "Solar Eclipse":return "Phoenix";
+            case "Golden Peaks":return "Liquid Light";
+            case "Meteor Orbit":return "Starlight";
+            case "Frozen Peaks":return "Quicksilver";
+            case "Aurora Tide":return "Aurora";
+            default:return null;
+        }
+    }
     internal static int Index(string name){return Math.Max(0,Array.IndexOf(Names,name));}
     internal static Color Tone(int n,int k){return (Color)ColorConverter.ConvertFromString("#"+Colors[n].Split(' ')[k]);}
     [ThreadStatic] static SceneGL renderer;

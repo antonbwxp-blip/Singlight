@@ -63,16 +63,19 @@ namespace VoiceRoom {
         var b=new byte[65536];
         for(int i=0;i<v.Length;){int bytes=Pack(v,i,b);output.Write(b,0,bytes);i+=bytes/2;}
     }
-    public static RecordingLevel.Reading SaveSelected(string target,float[] v,int channels,bool level=false,Action<int> progress=null){
+    internal static readonly int[] Mp3Rates={320,256,192,128};
+    internal static int Mp3Rate(int kbps){return Array.IndexOf(Mp3Rates,kbps)>=0?kbps:256;}
+    internal static string Mp3Codec(int kbps){return "-c:a libmp3lame -b:a "+Mp3Rate(kbps)+"k";}
+    public static RecordingLevel.Reading SaveSelected(string target,float[] v,int channels,bool level=false,Action<int> progress=null,int kbps=256){
         RecordingLevel.Reading reading=null;
         string ext=Path.GetExtension(target).ToLowerInvariant();
         if(ext!=".mp3"&&ext!=".wav")throw new Exception("Choose a .wav or .mp3 filename.");
         string temp=Path.Combine(Path.GetDirectoryName(target),"VoiceRoom-"+Guid.NewGuid().ToString("N")+ext);
         try{
-            if(level)reading=RecordingLevel.Export(temp,v,channels,progress);
+            if(level)reading=RecordingLevel.Export(temp,v,channels,progress,kbps);
             else if(ext==".wav")Save(temp,v,channels);
             else{
-                var info=new ProcessStartInfo(Ffmpeg,"-loglevel error -nostdin -f s16le -ar 48000 -ac "+channels+" -i pipe:0 -c:a libmp3lame -b:a 256k \""+temp+"\""){
+                var info=new ProcessStartInfo(Ffmpeg,"-loglevel error -nostdin -f s16le -ar 48000 -ac "+channels+" -i pipe:0 "+Mp3Codec(kbps)+" \""+temp+"\""){
                     UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardError=true};
                 using(var p=Process.Start(info)){
                     var errors=p.StandardError.ReadToEndAsync();
