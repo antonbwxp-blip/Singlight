@@ -61,3 +61,16 @@ copy.onclick = async () => {
     setTimeout(() => copy.textContent = 'Copy download link for your PC',3000);
   } catch { window.prompt('Copy the Windows download link',link) }
 };
+
+const film = find('#film');
+const reel = film.querySelector('video');
+find('.watch').onclick = event => {
+  if (!film.showModal || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  event.preventDefault();
+  film.showModal();
+  reel.currentTime = 0;
+  reel.play().catch(() => {});
+};
+film.querySelector('.close').onclick = () => film.close();
+film.addEventListener('click', event => { if (event.target === film) film.close() });
+film.addEventListener('close', () => reel.pause());
