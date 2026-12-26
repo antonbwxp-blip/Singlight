@@ -74,9 +74,13 @@ namespace VoiceRoom {
                 // Single voice: keep vocal resonances in place and pad both
                 // edges so short consonants survive the pitch shifter.
                 string ratio=Math.Pow(2,shift/12.0).ToString("0.############",System.Globalization.CultureInfo.InvariantCulture);
-                filter+="aresample=48000,adelay=4800S:all=1,apad=pad_len=4800,"+
+                // Keep a silent copy as the exact duration reference. The
+                // padded tail flushes the shifter but must not lengthen a take.
+                filter+="aresample=48000,asplit=2[clock][dry];[clock]volume=0[span];"+
+                    "[dry]adelay=4800S:all=1,apad=pad_len=4800,"+
                     "rubberband=formant=preserved:pitchq=quality:transients=smooth:pitch="+ratio+
-                    ",atrim=start_sample=4800,asetpts=PTS-STARTPTS,";
+                    ",atrim=start_sample=4800,asetpts=PTS-STARTPTS[voice];"+
+                    "[span][voice]amix=inputs=2:duration=first:normalize=0,asetpts=N/SR/TB,";
             }else filter+=SongKey.Filter(shift,legacy);
             if(leadIn)filter+="adelay=3000:all=1,";
         }
