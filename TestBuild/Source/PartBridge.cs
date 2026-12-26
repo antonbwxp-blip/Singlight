@@ -70,8 +70,22 @@ namespace VoiceRoom {
         if(mode<0||mode>=LiveModes.Length)throw new ArgumentOutOfRangeException("mode");
         var other=(PartRequest)MemberwiseClone();other.Mode=mode;return other;
     }
+    // File-loaded scores have no editor revision. A reload or undo can also
+    // give the same arrangement a new revision without changing the mix.
+    internal bool MatchesScore(Arrangement other){
+        if(!WordTiming.Same(Score,other)||Score.Lead!=other.Lead||Score.Glow!=other.Glow||
+            Score.Size!=other.Size||Score.Height!=other.Height||Score.Color!=other.Color||Score.Font!=other.Font)return false;
+        for(int i=0;i<Score.Words.Length;i++){
+            var a=Score.Words[i];var b=other.Words[i];
+            if(a.Row!=b.Row||a.Group!=b.Group||a.Voice!=b.Voice||a.Section!=b.Section||a.Cast!=b.Cast||
+                a.TextEdited!=b.TextEdited||a.Manual!=b.Manual||a.Estimate!=b.Estimate||a.Sound!=b.Sound||
+                a.BreakBefore!=b.BreakBefore||a.BreakEdited!=b.BreakEdited)return false;
+        }
+        return true;
+    }
     internal static PartRequest FromFile(Singlight.Project song,string file){
         var book=PartBook.Read(song,file);var source=PartAudio.Load(song,book,0,CancellationToken.None);
+        source.ApplyStops(book);
         return new PartRequest{Audio=source,Score=book.Active,Song=song,File=file,
             Mode=ValidMode(Preferences.Data.LiveMonitorMode),FinalMode=ValidMode(Preferences.Data.LiveFinalMode),Plan=new PartPlan(book.Active,0,source.Shared,source)};
     }
@@ -156,6 +170,24 @@ namespace VoiceRoom {
             }));
         };
     }
+    async void ChangeHarmony(Singlight.Project song){
+        string file=song.PathFor("Song.singlight");
+        var prior=recordParts;
+        bool refresh=prior!=null&&SongKey.SameFile(prior.File,file);
+        if(refresh)PauseRecordAudio();
+        if(livePane!=null)livePane.ReloadHarmony(file,song.SkipHarmonies);
+        if(!refresh)return;
+        try{
+            Working("Switching instrumental");
+            PartRequest next;
+            try{
+                next=await Task.Run(()=>PartRequest.FromFile(Singlight.Project.Open(file),file));
+            }finally{busy=false;Refresh();}
+            if(prior!=recordParts||Locked||!Win.IsLoaded)return;
+            next.Mode=prior.Mode;next.FinalMode=prior.FinalMode;
+            await LoadTrack(next.Song.PathFor("Instrumental.mp3"),next.Song,false,sessionKey,false,next);
+        }catch(Exception ex){Alert(ex);}
+    }
     internal void OpenParts(string explicitFile){
         if(Locked||ToolsOpen||!Win.IsEnabled)return;
         pendingSong=explicitFile;
@@ -167,20 +199,44 @@ namespace VoiceRoom {
             livePane=new LiveLyricsPane(Win,ExpandParts,RecordFromEditor);
             LinkVolume((Slider)livePane.View.FindName("LiveMonitor"),Slide("Monitor"));
             LinkVolume((Slider)livePane.View.FindName("Volume"),Slide("PreviewVolume"));
-            livePane.TakeForSong=()=>Have&&result!=null&&result.Mix!=null&&recordParts!=null&&
-                SongKey.SameFile(recordParts.File,livePane.CurrentFile)?result:null;
+            livePane.HasTakeForSong=()=>Have&&recordParts!=null&&SongKey.SameFile(recordParts.File,livePane.CurrentFile);
+            livePane.TakeForSong=()=>livePane.HasTakeForSong()&&result!=null&&result.Mix!=null?result:null;
             livePane.TakeCue=()=>takeStart/(double)Audio.Rate;
             livePane.PrepareReview=PrepareLiveReview;
+            livePane.BeforePlayback=delegate{PauseRecordAudio();if(maker.Playing)maker.Stop();};
+            livePane.PauseRecord=PauseRecordAudio;
             Get<ContentControl>("LivePane").Content=livePane.View;
         }
-        var p=fromRecord?songProject:maker.Song;
+        var p=fromRecord||trackPreview!=null||play!=null?songProject:maker.Song;
         string file=pendingSong;pendingSong=null;
+        if(file==null&&livePane.IsPlaying)file=livePane.CurrentFile;
         if(file==null&&p!=null)file=p.PathFor("Song.singlight");
         var paths=new List<string>();
         if(file!=null)paths.Add(file);
         paths.AddRange(Preferences.Data.RecentVideos??new string[0]);
-        if(livePane.CurrentFile==null)foreach(var entry in Existing(paths.ToArray(),true,Preferences.Data.Destination))paths.Add(entry.FileName);
-        livePane.Enter(paths,file,maker.OnlineParts);
+        // Start the chosen song immediately. Read the rest of the library
+        // off the UI thread and append names without changing the selection.
+        if(file==null&&livePane.CurrentFile==null)file=paths.FirstOrDefault(File.Exists);
+        livePane.Enter(file==null?new string[0]:new[]{file},file,maker.OnlineParts);
+        PopulateSongList(paths.ToArray());
+    }
+    int listGeneration;
+    bool scannedSongList;
+    async void PopulateSongList(string[] paths){
+        int generation=++listGeneration;
+        string root=Preferences.Data.Destination;
+        bool scan=!scannedSongList;
+        var known=livePane.KnownSongs();
+        var missing=paths.Where(p=>!known.Contains(p)).ToArray();
+        if(!scan&&missing.Length==0)return;
+        try{
+            var entries=await Task.Run(()=>Existing(missing,scan,root,false,true));
+            if(generation!=listGeneration||!Win.IsLoaded)return;
+            foreach(var item in entries)
+                livePane.AppendSong(item.FileName,item.Caption+"   /   "+item.Artist);
+            livePane.FinishSongList();
+            scannedSongList=true;
+        }catch(Exception ex){System.Diagnostics.Trace.WriteLine(ex.Message);}
     }
     bool CanUseVideoRecording(){
         if(!Have||!HasTrack||Locked||ToolsOpen||stage!=null||recordParts==null||songProject==null)return false;
@@ -197,8 +253,8 @@ namespace VoiceRoom {
     }
     bool remixingLive;
     async Task<bool> PrepareLiveReview(int mode,int revision){
-        if(!OnLive||Locked||ToolsOpen||livePane.TakeForSong()==null)return false;
-        if(recordParts.FinalMode==mode&&recordParts.Revision==revision){
+        if(!OnLive||Locked||ToolsOpen||!livePane.HasTakeForSong())return false;
+        if(recordParts.FinalMode==mode&&(recordParts.Revision==revision||livePane.MatchesRecord(recordParts))){
             if(dirty)await UpdateBackingMix();
             return !dirty&&OnLive&&livePane.TakeForSong()!=null;
         }
@@ -220,8 +276,8 @@ namespace VoiceRoom {
             bool same=HasTrack&&songProject!=null&&SongKey.SameFile(request.File,songProject.PathFor("Song.singlight"));
             sendingParts=true;
             try{pages.SelectedIndex=1;}finally{sendingParts=false;}
-            await LoadTrack(request.Song.PathFor("Instrumental.mp3"),request.Song,!same,same?sessionKey:0,false,request);
-            if(recordParts==request&&Have&&dirty&&!Locked)await UpdateBackingMix();
+            await LoadTrack(request.Song.PathFor("Instrumental.mp3"),request.Song,!same,same?(int?)sessionKey:null,false,request);
+            if(recordParts==request&&Have&&result!=null&&dirty&&!Locked)await UpdateBackingMix();
         }catch(Exception ex){Alert(ex);}
     }
     async void BringPartsToRecord(){
@@ -229,7 +285,7 @@ namespace VoiceRoom {
         if(Have&&(recordParts==null||!SongKey.SameFile(recordParts.File,livePane.CurrentFile)))return;
         var pending=livePane.Ready;var prior=back;
         await pending;
-        if(pending!=livePane.Ready||back!=prior||trackPreview!=null||stage!=null&&stage.Previewing)return;
+        if(pending!=livePane.Ready||back!=prior||play!=null||trackPreview!=null||stage!=null&&stage.Previewing)return;
         if(!OnRecord||Locked||sendingParts||Win==null||!Win.IsLoaded)return;
         var request=livePane.Request(recordParts,false);
         if(request!=null)SendParts(request);

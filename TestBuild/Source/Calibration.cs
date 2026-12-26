@@ -156,12 +156,10 @@ namespace VoiceRoom {
         var popup=Get<Popup>("SettingsPopup");
         var bar=Get<ProgressBar>("TestProgress");
         var token=new CancellationTokenSource();
-        StopVocalMeter();
         calibration=token;
         try{
-            FinishTone.Stop();maker.Stop();
-            if(play!=null){position=play.Seconds;StopPlaying();}
-            if(stage!=null)stage.StopPreview();
+            FinishTone.Stop();maker.Stop();PauseRecordAudio();
+            if(livePane!=null)livePane.PauseAudio();
             Btn("StartCalibration").Content="Cancel";
             Btn("BackSettings").IsEnabled=Btn("ClearCalibration").IsEnabled=false;
             Get<Border>("TopBar").IsEnabled=Get<ScrollViewer>("PageScroll").IsEnabled=false;

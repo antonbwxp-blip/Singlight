@@ -8,21 +8,7 @@ using System.Windows.Input;
 namespace VoiceRoom {
  internal sealed partial class LiveLyricsPane {
     const int DefaultFont=17;
-    sealed class SheetTypeface {
-        public string Name{get;private set;}
-        public System.Windows.Media.FontFamily Face{get;private set;}
-        public FontWeight Weight{get;private set;}
-        internal SheetTypeface(string name,string family=null,FontWeight? weight=null){
-            Name=name;Face=new System.Windows.Media.FontFamily(family??name);Weight=weight??FontWeights.Normal;
-        }
-        public override string ToString(){return Name;}
-    }
-    static readonly SheetTypeface[] sheetFonts={
-        new SheetTypeface("Segoe UI Semilight","Segoe UI",FontWeight.FromOpenTypeWeight(350)),
-        new SheetTypeface("Calibri Light","Calibri",FontWeights.Light),
-        new SheetTypeface("Segoe UI"),new SheetTypeface("Arial"),new SheetTypeface("Times New Roman"),
-        new SheetTypeface("Match Record","Segoe UI")
-    };
+    static readonly SheetTypeface[] sheetFonts=SheetTypeface.All;
     SheetTypeface sheetFont;
     System.Windows.Media.FontFamily SheetFace{get{return sheetFont.Name=="Match Record"?LyricStage.Face(A.Font):sheetFont.Face;}}
     int wordSize;
@@ -66,15 +52,16 @@ namespace VoiceRoom {
         Preferences.Data.LiveWordSize=size;
         if(save)StoreLayout();
     }
-    // At large sizes the font supplies most of the leading itself.
-    double LargeType{get{return Math.Max(0,wordSize-36)/24.0;}}
-    Thickness WordPadding(){
-        double inset=1-LargeType;
-        return new Thickness(4,3*inset,4,4*inset);
+    double SheetSize{get{return wordSize*sheetFont.Scale;}}
+    Thickness WordPadding(System.Windows.Media.FontFamily face){
+        // Keep the natural ascent and descenders, including Hebrew marks.
+        // The border and margin already contribute 1 horizontal and 4 vertical units.
+        double gap=Math.Max(4,SheetSize*sheetFont.Space);
+        double leading=Math.Max(0,wordSize*1.30+6-SheetSize*face.LineSpacing-4);
+        return new Thickness((gap-1)/2,leading/2,(gap-1)/2,leading/2);
     }
     Thickness LineMargin(bool paragraph){
-        double inset=2*(1-LargeType);
-        return new Thickness(0,inset+(paragraph?26+20*LargeType:0),0,inset);
+        return new Thickness(0,paragraph?12+.6*wordSize:0,0,0);
     }
     void ApplySheetType(){
         var scroll=UI<ScrollViewer>("Scroll");
@@ -94,11 +81,11 @@ namespace VoiceRoom {
         if(book==null||chips.Count==0)return;
         foreach(WrapPanel row in rows.Children)row.Margin=LineMargin(Equals(row.Tag,true));
         var face=SheetFace;
-        var padding=WordPadding();
+        var padding=WordPadding(face);
         foreach(var chip in chips){
             chip.Padding=padding;
             var text=(TextBlock)chip.Child;
-            text.FontFamily=face;text.FontWeight=sheetFont.Weight;text.FontSize=wordSize;
+            text.FontFamily=face;text.FontWeight=sheetFont.At(wordSize);text.FontSize=SheetSize;
         }
         if(top!=null){
             scroll.UpdateLayout();
@@ -155,7 +142,7 @@ namespace VoiceRoom {
             takingInEditor=true;
             livePane.TakeState(true,false,"Preparing playback and the final backing. The microphone is still off.");
             // Retain the previous take until the microphone has actually started.
-            await LoadTrack(request.Song.PathFor("Instrumental.mp3"),request.Song,false,same?sessionKey:0,false,request);
+            await LoadTrack(request.Song.PathFor("Instrumental.mp3"),request.Song,false,same?(int?)sessionKey:null,false,request);
             if(!OnLive||Locked||recordParts!=request||!HasTrack||!Win.IsLoaded)return;
             await RunRecorder(true);
             if(Recording)livePane.TakeState(true,true,"Recording   ·   Press Stop or Ctrl + R to review your take.");
@@ -167,7 +154,7 @@ namespace VoiceRoom {
     void FinishEditorTake(bool review){
         takingInEditor=false;
         livePane.TakeState(false,false,review?(activeTake!=null&&activeTake.SaveFailed?TakeNotice:result!=null&&result.Mix!=null?
-            composite!=null?"Your mix includes the best phrases. In Record, uncheck Best take to hear this take alone.":"Choose Play mastered mix to hear your take. "+TakeNotice:"Open Record to review the original take."):
+            composite!=null?"Your mix includes the best phrases. In Record, uncheck Best take to hear this take alone.":"Choose Play mastered mix to hear your take. "+TakeNotice:"Original selected. Choose Play mastered mix to prepare a mix."):
             "Recording did not start or was too short. Check the input device in Settings.");
         Refresh();
     }

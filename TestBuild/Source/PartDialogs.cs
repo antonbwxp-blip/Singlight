@@ -32,10 +32,10 @@ namespace VoiceRoom {
         return form.ShowDialog()==true;
     }
     internal static void Caption(StackPanel box,string label){
-        box.Children.Add(new TextBlock{Text=label,TextWrapping=TextWrapping.Wrap,Foreground=StudioColors.Get("Subtle"),Margin=new Thickness(0,7,0,6)});
+        box.Children.Add(new TextBlock{Text=label,TextWrapping=TextWrapping.Wrap,Foreground=StudioColors.Get("UiSubtle"),Margin=new Thickness(0,7,0,6)});
     }
     TextBox Field(StackPanel box,string name,string value){
-        Caption(box,name);var field=new TextBox{Text=value,FontSize=16,Padding=new Thickness(9,6,9,6),Background=playing,BorderThickness=new Thickness(0),Foreground=StudioColors.Get("Text"),CaretBrush=StudioColors.Get("Text")};
+        Caption(box,name);var field=new TextBox{Text=value,FontSize=16,Padding=new Thickness(9,6,9,6),Background=playing,BorderThickness=new Thickness(0),Foreground=StudioColors.Get("UiText"),CaretBrush=StudioColors.Get("UiText")};
         box.Children.Add(field);return field;
     }
     static double Seconds(string text){

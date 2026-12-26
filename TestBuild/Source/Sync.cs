@@ -83,13 +83,57 @@ namespace Singlight {
         }
         return levels.ToArray();
     }
+    // A late catalog cue may include the attack of the next line in the
+    // previous one. Snap clear entrances first, then estimate individual words.
+    internal static void SingerEntries(Project song,double[] e){
+        if(song.LyricSource==null||!song.LyricSource.StartsWith("LRCLIB #")||e.Length<50)return;
+        Line prior=null;
+        foreach(var line in song.Lines){
+            if(line.Check=="Synced"&&line.Marks==null){
+                int at=(int)Math.Round(50*line.A),lo=Math.Max(12,at-21);
+                int hi=Math.Min(e.Length-6,at+24);
+                int best=-1;
+                for(int j=lo;j<=hi;j++){
+                    if(!Boundary(e,j,false)||e[j]<.012||e[j+1]<.012)continue;
+                    int quiet=0;
+                    for(int k=j-12;k<j;k++)if(e[k]<Math.Max(.009,e[j]*.13))quiet++;
+                    if(quiet>=9&&(best<0||Math.Abs(j-at)<Math.Abs(best-at)))best=j;
+                }
+                if(best>=0){
+                    double start=best*.02;
+                    if(start<line.B-.45&&(prior==null||start>prior.B||prior.Check=="Synced"&&prior.Marks==null&&start>prior.A+.45)){
+                        if(prior!=null&&prior.B>start)prior.B=start;
+                        line.A=start;
+                    }
+                }
+            }
+            prior=line;
+        }
+    }
     internal static void Import(Project song,string path,System.Threading.CancellationToken cancel){
         var bins=RawLevels(path,cancel);
+        SingerEntries(song,bins);
         foreach(var line in song.Lines){
             if(line.Marks!=null||line.Check=="Edited"||line.Check=="Restored")continue;
             var words=System.Text.RegularExpressions.Regex.Split(line.Text.Trim(),@"\s+");
             double[] times=Estimate(bins,line.A,line.B,words);
             if(times==null)continue;
+            // Two sustained responses often have separate attacks. A uniform
+            // split in the middle of the rest makes the second fill too early.
+            if(words.Length==2&&Lyrics.NonLexical(line.Text)&&times[2]-line.A>1.1){
+                int first=(int)Math.Round(line.A*50),end=(int)Math.Round(times[2]*50);
+                int entry=-1;
+                for(int i=first+15;i<end-12;i++){
+                    if(bins[i]<.018||bins[i+1]<.02||bins[i+2]<.02)continue;
+                    double after=(bins[i]+bins[i+1]+bins[i+2])/3;
+                    if(bins[i-1]>.32*after||bins[i]<.18*after)continue;
+                    int quiet=0;
+                    for(int j=i-10;j<i;j++)if(bins[j]<Math.Max(.012,after*.18))quiet++;
+                    if(quiet<8)continue;
+                    if(entry>=0){if(i-entry<5)continue;entry=-1;break;}entry=i;
+                }
+                if(entry>0)times[1]=entry*.02;
+            }
             line.B=times.Last();
             line.Marks=times.Take(words.Length).Select(t=>(t-line.A)/(line.B-line.A)).ToArray();
             line.EstimatedMarks=true;
@@ -149,6 +193,14 @@ namespace Singlight {
         var weight=words.Select(t=>Math.Sqrt(Math.Max(2,t.Count(Char.IsLetterOrDigit)))).ToArray();
         weight[n-1]*=1.28;
         double total=weight.Sum(),sum=0;
+        // Only replace the initial guess. Keep measured timestamps intact,
+        // and let actual vocal attacks refine the blended estimate below.
+        var learned=known==null?WordSpacing.Estimate(words,end-start):null;
+        if(learned!=null){
+            double scale=total/learned.Sum();
+            double blend=WordSpacing.Blend(end-start,n);
+            for(int k=0;k<n;k++)weight[k]=(1-blend)*weight[k]+blend*scale*learned[k];
+        }
         for(int j=1;j<n;j++){
             sum+=weight[j-1];
             double guess=known==null?start+(end-start)*sum/total:known[j];

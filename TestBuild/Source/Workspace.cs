@@ -56,6 +56,16 @@ namespace VoiceRoom {
  }
  internal sealed class Preferences {
     public string Destination,AudioFolder,DataRoot;
+    public Dictionary<string,int> SingingKeys=new Dictionary<string,int>();
+    static string KeyId(string path){return Path.GetFullPath(path).ToUpperInvariant();}
+    internal int? SingingKey(string path){
+        int key;
+        return SingingKeys!=null&&SingingKeys.TryGetValue(KeyId(path),out key)&&key==SongKey.Clamp(key)?(int?)key:null;
+    }
+    internal void RememberKey(string path,int key){
+        if(SingingKeys==null)SingingKeys=new Dictionary<string,int>();
+        SingingKeys[KeyId(path)]=SongKey.Clamp(key);
+    }
     // This preference belongs to the current Windows user. A portable copy
     // on another PC continues to use that PC's folders.
     internal static string DataPath(string name,string fallback){
@@ -70,6 +80,7 @@ namespace VoiceRoom {
     // Preserve the existing settings keys. RecordVolume is for headphone
     // monitoring and LiveVolume is the shared preview level across tabs.
     public double RecordVolume=85,LiveVolume=68;
+    public bool MasterMix=true;
     public bool VocalStudioHidden,HideCueBall,MuteBetweenLyrics,DisableAutoBestTake;
     public bool PlayOnWaveClick;
     public bool HideVideoBranding;
@@ -77,7 +88,7 @@ namespace VoiceRoom {
     public Dictionary<string,double> ConversionRates=new Dictionary<string,double>();
     public bool ShowWordLane=true;
     public int CueBallPercent=100,LetterOutlinePercent=100;
-    public bool OuterGlow,ShowVocalMeter,VocalMeterLeft;
+    public bool OuterGlow;
     public string LyricFont="";
     public string LyricEffect="Liquid Light";
     public string MusicBackground="Silk Waves";
@@ -112,17 +123,18 @@ namespace VoiceRoom {
         mask=enabled?mask|flag:mask&~flag;
         MusicBackground=mask==0?"Off":String.Join("|",MusicBackdrop.Styles.Skip(1).Where((s,i)=>(mask&(1<<i))!=0));
     }
-    public string LiveSheetFont="Segoe UI Semilight";
+    public string LiveSheetFont="Assistant";
     public int LiveWordSize=17,LiveEditorPercent=55,RecordLyricPercent=100,LiveLyricPercent=100;
     public int LiveMonitorMode,LiveFinalMode;
     public int Mp3Kbps=256;
     public int AudioFormat=1,TimelineHeight=200,SongTimelineHeight=148,ExportMode=0,VideoVersions;
     public string[] RecentVideos=new string[0];
+    public bool SkipHarmonies,MuteTabClick;
     public bool HideRecents,RecentsInitialized,MuteCompletion,EnhancedRemoval,UltraRemoval;
     public string MagicSound=FinishTone.DefaultMagic;
     public Snapshot Last;
     public SingerProfile Singer;
-    public bool UseSinger,AutoMic=true,SkipLongIntros,HideKey;
+    public bool UseSinger,AutoMic=true,SkipLongIntros,SkipLongInstrumentals,HideKey;
     public string InputDevice;
     public MicCalibration Calibration;
     public int FontPercent=100;
@@ -274,26 +286,6 @@ namespace VoiceRoom {
         var font=Pick("LyricFont");
         var show=Get<CheckBox>("ThemeShow");
         var sceneArt=Get<CheckBox>("SceneArtwork");
-        var meter=Get<CheckBox>("ShowVocalMeter");
-        var side=Pick("VocalMeterSide");
-        side.ItemsSource=new[]{"Left","Right"};
-        side.SelectedIndex=Preferences.Data.VocalMeterLeft?0:1;
-        meter.IsChecked=Preferences.Data.ShowVocalMeter;
-        Action showSide=delegate{
-            side.IsEnabled=meter.IsChecked==true;
-            side.Opacity=side.IsEnabled?1:.5;
-        };
-        showSide();
-        Action setMeter=delegate{
-            showSide();
-            Preferences.Data.ShowVocalMeter=meter.IsChecked==true;
-            Preferences.Data.VocalMeterLeft=side.SelectedIndex==0;
-            if(!Preferences.Data.ShowVocalMeter)StopVocalMeter();
-            if(recordDisplay!=null)recordDisplay.ConfigureMeter();
-            if(!Preferences.Save())Say("Vocal meter changed for this session only.");
-        };
-        meter.Click+=delegate{setMeter();};
-        side.SelectionChanged+=delegate{if(side.SelectedIndex>=0)setMeter();};
         var effect=Pick("LyricEffect");
         var ball=Get<CheckBox>("ShowCueBall");
         var glow=Get<CheckBox>("OuterGlow");
@@ -448,7 +440,13 @@ namespace VoiceRoom {
         };
         dismiss.Click+=delegate{hideGraphics();};
         graphicsCard.PreviewKeyDown+=(s,e)=>{
-            if(e.Key==Key.Escape&&!font.IsDropDownOpen&&!effect.IsDropDownOpen&&!side.IsDropDownOpen){hideGraphics();e.Handled=true;}
+            if(e.Key==Key.Escape&&!font.IsDropDownOpen&&!effect.IsDropDownOpen){hideGraphics();e.Handled=true;}
+        };
+        var clickSound=Get<CheckBox>("TabClickSound");
+        clickSound.IsChecked=!Preferences.Data.MuteTabClick;
+        clickSound.Click+=delegate{
+            Preferences.Data.MuteTabClick=clickSound.IsChecked!=true;
+            if(!Preferences.Save())Say("Tab sound changed for this session only.");
         };
         var magicSound=Pick("MagicSound");
         magicSound.ItemsSource=FinishTone.MagicSounds;
@@ -495,14 +493,14 @@ namespace VoiceRoom {
         card.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&!Pick("AppColors").IsDropDownOpen&&!Pick("Mic").IsDropDownOpen&&!magicSound.IsDropDownOpen){close();e.Handled=true;}};
         Win.PreviewMouseDown+=delegate{
             if(popup.IsOpen&&!card.IsMouseOver&&!button.IsMouseOver&&!Pick("AppColors").IsDropDownOpen&&!Pick("Mic").IsDropDownOpen&&!magicSound.IsDropDownOpen)popup.IsOpen=false;
-            if(graphics.IsOpen&&!graphicsCard.IsMouseOver&&!graphics.PlacementTarget.IsMouseOver&&!font.IsDropDownOpen&&!effect.IsDropDownOpen&&!side.IsDropDownOpen)graphics.IsOpen=false;
+            if(graphics.IsOpen&&!graphicsCard.IsMouseOver&&!graphics.PlacementTarget.IsMouseOver&&!font.IsDropDownOpen&&!effect.IsDropDownOpen)graphics.IsOpen=false;
         };
         Action closePopups=delegate{popup.IsOpen=graphics.IsOpen=false;};
         Win.Deactivated+=delegate{closePopups();};
         Win.LocationChanged+=delegate{closePopups();};
         Win.SizeChanged+=delegate{closePopups();};
         Win.PreviewKeyDown+=(s,e)=>{
-            if(graphics.IsOpen&&e.Key==Key.Escape&&!font.IsDropDownOpen&&!effect.IsDropDownOpen&&!side.IsDropDownOpen){hideGraphics();e.Handled=true;}
+            if(graphics.IsOpen&&e.Key==Key.Escape&&!font.IsDropDownOpen&&!effect.IsDropDownOpen){hideGraphics();e.Handled=true;}
         };
         pages.SelectionChanged+=(s,e)=>{if(e.OriginalSource==pages)graphics.IsOpen=false;};
         Btn("SmallerFont").Click+=delegate{ApplyFontSize(Preferences.Data.FontPercent-10,true);};
@@ -623,7 +621,7 @@ namespace VoiceRoom {
     }
     void AutoSwitch(StackPanel parent,string name,string field,int level,string help){
         var info=typeof(Effects).GetField(field);
-        var button=new CheckBox{Content=name,VerticalContentAlignment=VerticalAlignment.Center,Height=32,FontSize=13,ToolTip=help,Foreground=BrushFor("Text")};
+        var button=new CheckBox{Content=name,VerticalContentAlignment=VerticalAlignment.Center,Height=32,FontSize=13,ToolTip=help,Foreground=BrushFor("UiText")};
         int last=level;
         button.Click+=delegate{
             int old=(int)info.GetValue(fx);
@@ -637,7 +635,7 @@ namespace VoiceRoom {
         var info=typeof(Effects).GetField(field);
         var line=new Grid{Height=40,ToolTip=help};
         var title=new TextBlock{Text=name,VerticalAlignment=VerticalAlignment.Center,FontSize=13};
-        var label=new TextBlock{HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center,Foreground=lilac,FontSize=13};
+        var label=new TextBlock{HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center,Foreground=BrushFor("UiSecond"),FontSize=13};
         var slider=new Slider{Minimum=min,Maximum=max,Margin=new Thickness(129,0,57,0),SmallChange=1,LargeChange=5};
         System.Windows.Automation.AutomationProperties.SetName(slider,name);
         Action display=()=>{int v=(int)slider.Value;label.Text=(field=="Decay"?(v*.01).ToString("0.00"):v.ToString())+suffix;
@@ -666,7 +664,7 @@ namespace VoiceRoom {
     }
     StackPanel Group(string title,Func<bool> enabled,Action<bool> toggle){
         var group=new StackPanel{Margin=new Thickness(0,6,0,3)};
-        var pane=new Expander{Header=title,Foreground=BrushFor("Text"),FontWeight=FontWeights.SemiBold,FontSize=15,Content=group};
+        var pane=new Expander{Header=title,Foreground=BrushFor("UiText"),FontWeight=FontWeights.SemiBold,FontSize=15,Content=group};
         var box=new CheckBox{HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,
             VerticalContentAlignment=VerticalAlignment.Center,FontSize=13,Height=23};
         // Sibling controls keep expansion independent of audio bypass.
@@ -735,14 +733,16 @@ namespace VoiceRoom {
         ControlRow(smart,"Dynamic EQ","SmartEq",0,100,"%","Ease low boom, harsh high notes and sharp consonants only while they stand out.");
         AutoSwitch(smart,"Adapt to this take","Adapt",70,"Adjust compression, leveling, de-essing and noise control to the recording. Zero settings stay off.");
         AutoSwitch(smart,"Repair clipped peaks","Declip",85,"Only works on short, flattened peaks. For severe clipping, record again with lower mic gain.");
-        micNote=new TextBlock{TextWrapping=TextWrapping.Wrap,FontSize=12,LineHeight=17,Foreground=mint,FontWeight=FontWeights.Normal,Margin=new Thickness(0,5,0,4)};
+        micNote=new TextBlock{TextWrapping=TextWrapping.Wrap,FontSize=12,LineHeight=17,Foreground=BrushFor("UiAccentText"),FontWeight=FontWeights.Normal,Margin=new Thickness(0,5,0,4)};
         smart.Children.Add(micNote);
         var dyn=Group("Tone & dynamics",()=>fx.DynamicsOn,on=>fx.DynamicsOn=on);
         var space=Group("Space & colour",()=>fx.SpaceOn,on=>fx.SpaceOn=on);
+        ControlRow(dyn,"AI mastering","LearnedMaster",0,100,"%","Balance tone and strong notes using a model trained on isolated vocals. Try 50%. Each take is analyzed automatically. Zero turns it off.");
         ControlRow(dyn,"Body","Body",-6,6," dB","At 175 Hz, add fullness to a thin voice or cut boom from close miking.");
         ControlRow(dyn,"Presence","Clarity",-6,6," dB","Around 3 kHz, add definition to lyrics. Reduce this if high notes sound harsh.");
         ControlRow(dyn,"Air","Air",-6,6," dB","Lift or soften the top end above 9 kHz. Too much can emphasize hiss.");
         ControlRow(dyn,"De-esser","Ess",0,100,"%","Soften sharp S and T sounds. Back off if consonants lose clarity.");
+        ControlRow(dyn,"Soften breaths","Breath",0,100,"%","Gently lower airy inhales between sung phrases. Set to 0% to leave breaths unchanged. Lower this for whispered vocals.");
         ControlRow(dyn,"Leveling","Level",0,100,"%","Smooth volume differences between phrases. Keep this low for expressive dynamics.");
         ControlRow(dyn,"Compression","Comp",0,100,"%","Soften sudden loud entrances and control peaks. Increase gently to preserve the expression in your voice.");
         ControlRow(space,"Saturation","Drive",0,100,"%","Blend in soft harmonic distortion. Start low for warmth or push it for a rock vocal.");

@@ -26,6 +26,8 @@ namespace VoiceRoom {
     [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
     internal Action CompletedSound;
     internal Action<string> LiveOpen;
+    internal Action<Project> HarmonyChanged;
+    internal Func<bool> CanChangeHarmony;
     internal Func<string,Task> RevealCreated;
     bool revealing;
     internal bool Revealing{get{return revealing;}}
@@ -321,6 +323,24 @@ namespace VoiceRoom {
             if(Preferences.Data.MuteCompletion)FinishTone.Stop();
             if(!Preferences.Save())Say("Ready sound changed for this session only.");
         };
+        var harmonies=Get<CheckBox>("KeepHarmonies");
+        harmonies.Click+=delegate{
+            bool keep=harmonies.IsChecked==true;
+            if(Song==null){
+                Preferences.Data.SkipHarmonies=!keep;
+                if(!Preferences.Save())Say("Harmony setting changed for this session only.");
+                return;
+            }
+            if(CanChangeHarmony!=null&&!CanChangeHarmony()){
+                harmonies.IsChecked=!Song.SkipHarmonies;
+                Say("Finish recording or processing before switching harmonies.");return;
+            }
+            try{
+                Stop();Song.SetHarmonies(keep);stale=true;
+                Say(keep?"Sustained harmonies enabled.":"Clean instrumental selected. Previously exported files stay unchanged.");
+                if(HarmonyChanged!=null)HarmonyChanged(Song);
+            }catch(Exception ex){harmonies.IsChecked=!Song.SkipHarmonies;Warn(ex.Message);}
+        };
         Options("Quality","Standard|Enhanced (slower)|Ultra (slowest)");
         Choice("Quality").SelectedIndex=Preferences.Data.UltraRemoval?2:Preferences.Data.EnhancedRemoval?1:0;
         Choice("Quality").ToolTip="Standard is fastest. Enhanced repairs the instrumental after two passes. Ultra checks four passes for residual vocals and preserves stereo detail. Results vary by song.";
@@ -348,7 +368,7 @@ namespace VoiceRoom {
             }else PreviewSong();
         });
         Bind("Change",ChangeFolder);Bind("Edit",()=>Edit(Song!=null&&Song.Pending));
-        Bind("Listen",()=>Play(Song.PathFor(Song.ACappella?"ACappella.mp3":"Instrumental.mp3")));
+        Bind("Listen",()=>Play(Song.ForListening(Song.ACappella?"ACappella.mp3":"Instrumental.mp3")));
         Bind("OpenFolder",()=>Launch(Song.Folder));Bind("Go",Start);
         Btn("Send").Click+=async delegate{if(CanSend){Stop();await send(Song,false);}};
         View.PreviewDragOver+=(o,e)=>{e.Effects=!Busy&&active==null&&e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;};
@@ -817,11 +837,14 @@ namespace VoiceRoom {
     }
     void Progress(int percent,string text){Get<ProgressBar>("Progress").Value=percent;Say(text);}
     void Warn(string text){Say(text);if(View.IsVisible)MessageBox.Show(owner,text,"Singlight Studio",MessageBoxButton.OK,MessageBoxImage.Information);}
+    internal Action BeforePlayback;
+    internal bool Playing{get{return playing;}}
+    internal void LeaveTab(){CloseColorPreview();}
     public void Stop(){CloseColorPreview();if(playing)Player.Stop();playing=false;Btn("Preview").Content="Preview";Btn("Listen").Content=Song!=null&&Song.ACappella?"A cappella":Song!=null&&Song.KeepVocals?"Full mix":"Backing MP3";}
     string playingPath;
     void Play(string file){
         if(playing&&playingPath==file){Stop();return;}
-        Stop();Player.Play(file);playing=true;playingPath=file;
+        Stop();if(BeforePlayback!=null)BeforePlayback();Player.Play(file);playing=true;playingPath=file;
         Btn(file==path?"Preview":"Listen").Content="Stop";
     }
 
@@ -836,7 +859,7 @@ namespace VoiceRoom {
             double distance=Math.Sqrt(dx*dx+dy*dy);
             double u=Math.Min(1,Math.Max(0,(distance-79)/75));
             double w=1-u*u*u*(10+u*(-15+6*u));
-            double a=.285*w*Math.Exp(-Math.Max(0,distance-90)/34);
+            double a=.70*w*Math.Exp(-Math.Max(0,distance-90)/49);
             int alpha=(int)(a*c.A+rng.NextDouble());
             int r=(c.R*alpha+127)/255;
             int g=(c.G*alpha+127)/255;
@@ -857,7 +880,7 @@ namespace VoiceRoom {
     int pendingW,pendingH,stable;
     WriteableBitmap sky;
     Point spotCenter;
-    Color tint,skyGlow;
+    Color tint,skyGlow,haloTint;
 
     const double GlowPeriod=22;
     readonly TranslateTransform haloOffset=new TranslateTransform();
@@ -873,7 +896,7 @@ namespace VoiceRoom {
         var ground=StudioColors.Get("Canvas").Color;
         for(int y=0;y<GH;y++){
             double dy=y/(double)GH-cy,other=dy+2*cy-1;
-            double a=.43*Math.Exp(-4*dy*dy),b=.36*Math.Exp(-4*other*other);
+            double a=.58*Math.Exp(-4*dy*dy),b=.45*Math.Exp(-4*other*other);
             double p=a*Math.Exp(-4*cx*cx),q=b*Math.Exp(-4*(1-cx)*(1-cx));
             int r=(int)(65536*(ground.R+p*(tint.R-ground.R)+q*(skyGlow.R-ground.R)));
             int g=(int)(65536*(ground.G+p*(tint.G-ground.G)+q*(skyGlow.G-ground.G)));
@@ -936,6 +959,14 @@ namespace VoiceRoom {
 
     readonly RotateTransform spin=new RotateTransform();
     
+    static double GlowLuma(Color c){return .2126*c.R+.7152*c.G+.0722*c.B;}
+    static Color GlowTone(Color c,double target){
+        double y=GlowLuma(c),edge=target>y?255:0;
+        if(Math.Abs(y-target)<.5)return c;
+        double f=Math.Min(1,(target-y)/(edge-y));
+        return Color.FromRgb((byte)Math.Round(c.R+(edge-c.R)*f),
+            (byte)Math.Round(c.G+(edge-c.G)*f),(byte)Math.Round(c.B+(edge-c.B)*f));
+    }
     void MoveGlow(){
         if(glowPreview&&lightTime.Elapsed.TotalSeconds>=6){EndGlowPreview();return;}
         if(!lightTime.IsRunning||disposed||!View.IsVisible||owner.WindowState==WindowState.Minimized)return;
@@ -945,11 +976,20 @@ namespace VoiceRoom {
         glowSeconds+=Math.Min(.08,now-lastGlowTick);lastGlowTick=now;
         var halo=Get<System.Windows.Shapes.Rectangle>("DiscLight");
         var accent=StudioColors.Get("Accent").Color;
-        if(halo.Fill==null||tint!=accent){
-            tint=accent;
-            halo.Fill=DiscBloom(tint);
+        var secondary=StudioColors.Get("Second").Color;
+        double baseY=GlowLuma(StudioColors.Get("Canvas").Color);
+        // Two nearly identical lights make the moving wash look stationary.
+        // Separate their brightness while retaining the theme's hue.
+        bool light=baseY>=128;
+        double key=GlowLuma(accent);
+        tint=GlowTone(accent,light?Math.Min(key,baseY-92):Math.Max(key,baseY+96));
+        skyGlow=Math.Abs(GlowLuma(secondary)-GlowLuma(tint))<78?
+            GlowTone(secondary,light?Math.Min(255,baseY+44):Math.Max(0,baseY-44)):secondary;
+        var rim=GlowTone(accent,Math.Max(228,GlowLuma(accent)));
+        if(halo.Fill==null||rim!=haloTint){
+            haloTint=rim;
+            halo.Fill=DiscBloom(rim);
         }
-        skyGlow=StudioColors.Get("Second").Color;
         SizeSky(false);PaintSky(glowSeconds);
         spin.Angle=(glowSeconds*360/GlowPeriod)%360;
         haloOffset.X=24*(spotCenter.X-.5);
@@ -1001,7 +1041,7 @@ namespace VoiceRoom {
     }
     void ArrangeSongOptions(){
         var options=Get<System.Windows.Controls.Primitives.UniformGrid>("SongOptions");
-        bool compact=Song!=null||Get<Grid>("SetupCard").ActualHeight<295;
+        bool compact=Song!=null||Get<Grid>("SetupCard").ActualHeight<331;
         options.Columns=compact?2:1;
         options.Height=compact?82:Math.Min(198,168+Math.Max(0,Get<Grid>("SetupCard").ActualHeight-373)*.6);
     }
@@ -1054,6 +1094,7 @@ namespace VoiceRoom {
         Btn("Go").Content=Busy?"Cancel conversion":recovery!=null?"Cancel lookup":
             opening?"Open live lyrics":has&&Song.ReviewRequired?(onlineLyrics?"Retry lyrics":"Edit lyrics"):has&&Song.Pending&&!guided?(onlineLyrics?"Retry lyrics":"Edit lyrics"):"Create live lyrics";
         Btn("Go").IsEnabled=!web&&path!=null;
+        Get<CheckBox>("KeepHarmonies").IsChecked=!(has?Song.SkipHarmonies:Preferences.Data.SkipHarmonies);
         Choice("Quality").IsEnabled=!has;Choice("Language").IsEnabled=!has;
         ArrangeMaker((ContentControl)owner.FindName("VideoMaker"));
         Show("SetupHelp",!has);
@@ -1068,7 +1109,7 @@ namespace VoiceRoom {
         Btn("Watch").IsEnabled=idle&&has&&(!held||canReview||onlineLyrics&&Song.ReviewRequired);
         Show("Send",false);Btn("Send").IsEnabled=false;
         Label("Destination").ToolTip=Label("Destination").Text=web?Singlight.Downloads.Imports():has?Song.Folder:destination;
-        Label("LyricTitle").Foreground=Studio.BrushFor(held&&!Busy?"Danger":"Text");
+        Label("LyricTitle").Foreground=Studio.BrushFor(held&&!Busy?"Danger":"UiText");
         Label("LyricTitle").Text=held?(Busy||recovery!=null?"Checking lyrics...":Song.ReviewRequired?"Lyrics not matched":transcript?(Song.PartialTranscript?"Partial draft available.":"Detected words ready."):guided?"Estimated timing ready.":"Lyrics unconfirmed."):has?Song.Lines.Count+(Song.Lines.Count==1?" timed line":" timed lines"):"";
         if(has){
             Choice("Quality").SelectedIndex=Song.UsingUltra?2:Song.EnhancedRemoval||Song.VocalMode==1?1:0;
@@ -1181,7 +1222,7 @@ namespace VoiceRoom {
             }else{
                 if(work.TimingPreview!=null){
                     original.TimingPreview=work.TimingPreview;original.TranscriptPreview=work.TranscriptPreview;
-                    original.PartialTranscript=work.PartialTranscript;original.WordAgreement=work.WordAgreement;
+                    original.PartialTranscript=work.PartialTranscript;original.WordAgreement=work.WordAgreement;original.OnlineSheets=work.OnlineSheets;
                 }
                 original.VerificationIssue=work.VerificationIssue;original.VocalReview=work.VocalReview;
                 original.Report=work.Report;
@@ -1251,7 +1292,7 @@ namespace VoiceRoom {
             if(Song!=null){
                 if(acceptPreview){Singlight.Lyrics.AcceptTimingPreview(Song);stale=true;}
                 else if(readyDraft){
-                    if(!Singlight.Lyrics.PrepareAutomatic(Song,false)){State();Edit(true);return;}
+                    if(!Singlight.Lyrics.PrepareAutomatic(Song,false)&&!(onlineLyrics&&Singlight.Lyrics.KeepDraft(Song))){State();Edit(true);return;}
                     Singlight.AutoSync.Align(Song);stale=true;
                 }
             }
@@ -1276,6 +1317,7 @@ namespace VoiceRoom {
             }));
         };
         job.Report=(n,m)=>job.DetailedReport(n,m,-1,false);
+        job.SkipHarmonies=Get<CheckBox>("KeepHarmonies").IsChecked!=true;
         job.CreateLive=true;job.AcceptAutomaticLyrics=!review;
         job.SelectVersions(false,false,false);
         job.VideoSheet=videoSheet;job.WebCheck=onlineLyrics;job.Duets=detectDuets;
@@ -1296,7 +1338,7 @@ namespace VoiceRoom {
                     job.Song.Save();
                 }
                 token.ThrowIfCancellationRequested();
-                if(job.Song.Pending&&Singlight.Lyrics.PrepareAutomatic(job.Song,review))Singlight.AutoSync.Align(job.Song);
+                if(job.Song.Pending&&(Singlight.Lyrics.PrepareAutomatic(job.Song,review)||onlineLyrics&&!review&&Singlight.Lyrics.KeepDraft(job.Song)))Singlight.AutoSync.Align(job.Song);
                 if(repackage&&!job.Song.Pending){
                     token.ThrowIfCancellationRequested();
                     job.Report(1,"Preparing the selected outputs in a separate project");
@@ -1312,7 +1354,7 @@ namespace VoiceRoom {
             }else{
                 success=true;stale=true;
                 if(analyze)estimate.Learn(Preferences.Data);
-                Progress(100,"Live project ready. Open Live lyrics to sing or change parts.");
+                Progress(100,job.Song.VocalReview?job.Song.Report:"Live project ready. Open Live lyrics to sing or change parts.");
             }
         }catch(OperationCanceledException){Progress(0,"Conversion cancelled. Your original recording is unchanged.");}
         catch(Exception ex){

@@ -61,6 +61,16 @@ namespace VoiceRoom {
         Check(MusicalKey.Estimate(new float[96000],1)==-1&&MusicalKey.Move(-1,-3)==-1,"unknown original key");
         var voice=new SingerProfile{Count=3,Center=55,LowNote=50,HighNote=60};
         var notes=Enumerable.Repeat((byte)120,200).ToArray();
+        var section=new Singlight.Project{Duration=8};
+        section.Lines.Add(new Singlight.Line(1,5,"test"));
+        var noisy=new byte[550];
+        for(int i=150;i<550;i++)noisy[i]=(byte)(i>=200&&i<400&&i%10!=0?120:60);
+        var clean=SongKey.SingingNotes(section,noisy);
+        Check(clean.Count(n=>n==120)>=175&&clean[220]==0&&clean.All(n=>n==120||n==0)&&noisy[220]==60,
+            "exclude jumps and non-lyric music after count-in without changing playback");
+        Check(SongKey.Recommend(voice,clean).Backing==-3,"stable lead determines key");
+        section.Lines[0].B=1.1;
+        Check(SongKey.SingingNotes(section,noisy)==noisy,"sparse lyric fallback");
         var fit=SongKey.Recommend(voice,notes);
         Check(fit.Backing==-3&&fit.Octaves==0&&SongKey.Recommend(null,notes)==null,"key suggestion");
         Check(SongKey.Recommend(voice,new byte[500])==null&&SongKey.Recommend(voice,notes.Take(99).ToArray())==null,"insufficient pitched audio");
@@ -72,6 +82,10 @@ namespace VoiceRoom {
         var high=new SingerProfile{Count=3,Center=70,LowNote=64,HighNote=76};
         Check(SongKey.Recommend(high,notes).Octaves==1,"higher octave");
         var spread=Enumerable.Repeat((byte)56,30).Concat(notes).Concat(Enumerable.Repeat((byte)175,30)).ToArray();
+        var wide=Enumerable.Repeat((byte)96,100).Concat(Enumerable.Repeat((byte)144,180))
+            .Concat(Enumerable.Repeat((byte)172,120)).ToArray();
+        var balance=SongKey.Recommend(new SingerProfile{Count=4,Center=48,LowNote=41,HighNote=55},wide);
+        Check(balance.Octaves==-1&&balance.Backing>=-3&&balance.Backing<=0,"protect low phrases in a wide melody");
         var robust=SongKey.Recommend(low,spread);
         Check(robust.Backing==0&&robust.Octaves==-1,"sustained melody outweighs extreme notes");
         Check(SongKey.Guide(new byte[]{0,120},-3).SequenceEqual(new byte[]{0,108}),"transposed guide");
@@ -101,7 +115,7 @@ namespace VoiceRoom {
             }
             Check(window.FindName("AppColors")!=null&&StudioColors.All.Length>=10,"studio colors");
             Check(window.FindName("HebrewTimingOptions")==null&&window.FindName("HebrewDownload")==null,"no Hebrew download setting");
-            foreach(string name in new[]{"RecordGraphics","GraphicsPopup","GraphicsCard","GraphicsScroll","CloseGraphics","ShowVocalMeter","VocalMeterSide","SceneArtwork"})
+            foreach(string name in new[]{"RecordGraphics","GraphicsPopup","GraphicsCard","GraphicsScroll","CloseGraphics","SceneArtwork"})
                 Check(window.FindName(name)!=null,name);
             foreach(string name in new[]{"ProjectsTab","ProjectsPane","ProjectCards","CardSize","DeleteSelected","ReadySound","MagicSound","ListenMagic","GlowPreview","TransitionPreview","SkipLongIntros","LyricFont","LyricEffect","MusicBackground","BackgroundOff","LayerCount","LetterOutline","ResetOutline","OutlineOptions","RecordTransport","ShowCueBall","ThemeShow","LyricPosition","ResetPosition","BallOptions","BallSize","BallSample","DefaultBallSize","SettingsScroll","DeleteTheme","DeleteThemePanel","DeleteThemePrompt","CancelDeleteTheme","ConfirmDeleteTheme","SettingsButton","SettingsPopup","CloseSettings","SmallerFont","DefaultFont","LargerFont","Workspace","PageScroll","OpenCalibration","CalibratePanel","StartCalibration","TestResult","BackSettings","ClearCalibration"})
                 Check(window.FindName(name)!=null,name);

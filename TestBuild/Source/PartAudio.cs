@@ -5,8 +5,136 @@ using System.Threading;
 using Singlight;
 
 namespace VoiceRoom {
+ // Look for overlapping voices that continue after the final sung word.
+ // A printed response is itself a lyric, never a backing-only passage.
+ internal static class ChoirReplies {
+    internal sealed class Tail {
+        internal Line Source;
+        internal double A,B,WordStart;
+    }
+    internal static Tail[] Find(Project song){
+        var lines=song.Lines;
+        if(lines==null)return new Tail[0];
+        var tails=new System.Collections.Generic.List<Tail>();
+        for(int i=0;i<lines.Count;i++){
+            var line=lines[i];
+            if(line.Marks==null||line.Marks.Length<3||String.IsNullOrWhiteSpace(line.Text)||
+               Lyrics.NonLexical(line.Text)||line.B<=line.A||line.A<0||line.B>song.Duration+.05)continue;
+            double last=line.A+line.Marks.Last()*(line.B-line.A);
+            double next=i+1<lines.Count?lines[i+1].A:song.Duration;
+            double start=last+.32,stop=Math.Min(next-.13,Math.Min(line.B+.12,last+6));
+            if(start>=0&&stop-start>=1.55)tails.Add(new Tail{A=start,B=stop,WordStart=last,Source=line});
+        }
+        // A short cluster distinguishes repeated answers from an isolated
+        // sustained last syllable in a verse.
+        return tails
+            .Where(t=>tails.Count(u=>Math.Abs(t.A-u.A)<15)>=3).ToArray();
+    }
+    internal static void Release(Project song,Tail tail,double stop){
+        var line=tail.Source;
+        int last=line.Marks.Length-1;
+        if(line.Releases==null||line.Releases.Length!=last+1)
+            line.Releases=line.Marks.Skip(1).Concat(new[]{1.0}).ToArray();
+        double end=(stop-line.A)/(line.B-line.A);
+        if(line.Releases[last]<=line.Marks[last]||line.Releases[last]>end)line.Releases[last]=end;
+        song.HarmonyStops=(song.HarmonyStops??new double[0]).Concat(new[]{line.A+line.Releases[last]*(line.B-line.A)}).ToArray();
+    }
+    // Inspect overlapping windows for two distinct sung pitches. A single
+    // held note and its octave harmonics are not evidence of a choir.
+    internal static bool Blend(float[] bed,float[] voices,int first,int end,int rate){
+        double stop;
+        return Blend(bed,voices,first,end,rate,out stop);
+    }
+    internal static bool Blend(float[] bed,float[] voices,int first,int end,int rate,out double stop){
+        stop=0;
+        end=Math.Min(end,Math.Min(bed.Length,voices.Length)/2);
+        if(end-first<rate)return false;
+        var fft=new VoiceMask();
+        var re=new double[2048];var im=new double[2048];
+        var mono=new float[2048];
+        int hop=rate/10,step=Math.Max(1,rate/8000);
+        double bin=rate/(2048.0*step);
+        int hits=0,begin=-1,finish=-1,attack=first;
+        for(int at=first+hop;at<end;at+=hop){
+            double mid=0,side=0;
+            for(int i=0;i<mono.Length;i++){
+                int k=at+(i-1024)*step;
+                double l=0,r=0;
+                if(k>=first&&k+step<=end){
+                    for(int j=0;j<step;j++){l+=voices[2*(k+j)];r+=voices[2*(k+j)+1];}
+                }
+                mono[i]=(float)((l+r)/(2*step));
+                mid+=(l+r)*(l+r);side+=(l-r)*(l-r);
+            }
+            if(mid<.16*step*step)continue;
+            fft.Analyze(mono,0,re,im);
+            int peak=0;
+            for(int k=1;k<1024;k++){
+                re[k]=re[k]*re[k]+im[k]*im[k];
+                if(k*bin>80&&(peak==0||re[k]>re[peak]))peak=k;
+            }
+            // Wait for the final consonants and bright lead syllables to clear.
+            if(at-first<rate*1.15){
+                double high=0,total=0;
+                for(int k=1;k<1024;k++){
+                    total+=re[k];if(k*bin>1050)high+=re[k];
+                }
+                if(high>total*.029)attack=at+hop;
+            }
+            if(side<.045*mid||peak*bin<155||peak*bin>700)continue;
+            bool pair=false;
+            for(int k=(int)(110/bin);k*bin<850;k++){
+                if(re[k]<re[peak]*.035||re[k]<=re[k-1]||re[k]<re[k+1])continue;
+                double ratio=Math.Max(k,peak)/(double)Math.Min(k,peak);
+                if(ratio<1.12||ratio>1.43)continue;
+                // A strong lower fundamental suggests the lead is still present.
+                int lower=Math.Min(k,peak);
+                bool solo=false;
+                for(int j=(int)(75/bin);j<lower*.81;j++)if(re[j]>.12*re[peak]){solo=true;break;}
+                if(!solo){pair=true;break;}
+            }
+            if(!pair)continue;
+            if(begin<0)begin=at;
+            finish=at;hits++;
+        }
+        if(hits<6||finish-begin<rate*.65||hits*hop<(end-first)*.34)return false;
+        first=Math.Max(attack,begin-hop);
+        end=Math.Min(end,finish+2*hop);
+        if(end-first<rate*.7)return false;
+        stop=(double)first/rate;
+        // Ease the upper harmonics in later to suppress trailing consonants.
+        var low=new float[8];
+        float alpha=(float)(1-Math.Exp(-2*Math.PI*1000/rate));
+        for(int i=first;i<end;i++){
+            float elapsed=(i-first)/(float)rate;
+            float envelope=SingerAttack.Ease(Math.Min(1,Math.Min(elapsed,(end-1-i)/(float)rate)/.18f));
+            float bright=SingerAttack.Ease(Math.Min(1,Math.Max(0,(elapsed-.20f)/.35f)));
+            for(int ch=0;ch<2;ch++){
+                int j=2*i+ch;
+                float v=voices[j];
+                if(bright<1){
+                    for(int k=ch;k<8;k+=2)v=low[k]+=alpha*(v-low[k]);
+                    v+=(voices[j]-v)*bright;
+                }
+                bed[j]=Math.Max(-1,Math.Min(1,bed[j]+.90f*envelope*v));
+            }
+        }
+        return true;
+    }
+ }
  // All inputs start at song time zero. No video preroll or separate media clocks.
  internal sealed class PartAudio {
+    readonly System.Collections.Generic.Dictionary<double,double> harmony=new System.Collections.Generic.Dictionary<double,double>();
+    internal bool ApplyStops(PartBook book){
+        bool changed=false;
+        foreach(var item in harmony)foreach(var version in book.Versions){
+            var w=version.Words.FirstOrDefault(x=>Math.Abs(x.Start-item.Key)<.002);
+            if(w==null||w.TimingEdited||w.End<item.Value-.01)continue;
+            w.End=Math.Min(w.End,item.Value);
+            w.HarmonyAfter=true;changed=true;
+        }
+        return changed;
+    }
     internal float[] Music,Lead,Backing,Original;
     internal string Info;
     internal bool Shared;
@@ -71,6 +199,16 @@ namespace VoiceRoom {
             for(int i=0;i<size;i++)voices[i]-=result.Lead[i];
             result.Info="Imported lead vocal";return result.Analyzed(token);
         }else{
+            // Older projects retain their original files. Add the replies
+            // only to the instrumental layer, never to the pitch reference.
+            if(!song.SkipHarmonies&&!song.HarmonyBed&&result.Original!=null&&File.Exists(solo)){
+                foreach(var line in ChoirReplies.Find(song)){
+                    token.ThrowIfCancellationRequested();
+                    double stop;
+                    if(ChoirReplies.Blend(music,voices,(int)(line.A*Audio.Rate),(int)(line.B*Audio.Rate),Audio.Rate,out stop))
+                        result.harmony[line.WordStart]=stop;
+                }
+            }
             result.Backing=EstimateBacking(voices,token);result.Info+="  /  Stereo estimate";
         }
         result.Lead=voices;

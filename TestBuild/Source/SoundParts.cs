@@ -261,9 +261,58 @@ namespace VoiceRoom {
             for(int i=p.Start;i<p.Start+p.Count;i++)roles[i]=group;
         }
     }
+    // Use the two distinct verse performances as local examples. A repeated
+    // hook can be doubled, sung solo, then doubled again in the same song.
+    static int[] VerseEvidence(List<Phrase> phrases,Arrangement a){
+        var rows=phrases.ToArray();
+        if(rows.Length<12)return null;
+        var keys=rows.Select(p=>String.Join(" ",a.Words.Skip(p.Start).Take(p.Count).Select(w=>SingerCredits.Key(w.Text)))).ToArray();
+        var repeats=new HashSet<string>(keys.GroupBy(k=>k).Where(g=>g.Count()>1&&g.Key.Length>=8).Select(g=>g.Key));
+        var verses=new List<Phrase[]>();
+        for(int i=0;i<rows.Length;){
+            if(repeats.Contains(keys[i])){i++;continue;}
+            int start=i++;
+            while(i<rows.Length&&!repeats.Contains(keys[i])&&rows[i].Start==rows[i-1].Start+rows[i-1].Count)i++;
+            if(i-start>=4)verses.Add(rows.Skip(start).Take(i-start).ToArray());
+        }
+        if(verses.Count!=2||repeats.Count<2)return null;
+        var width=rows.Select(p=>p.Features[4]).ToArray();
+        Scale(rows);
+        foreach(var p in rows)p.Features=p.Features.Skip(7).ToArray();
+        var x=Center(verses[0]);var y=Center(verses[1]);
+        double gap=Distance(x,y);
+        if(gap<2||verses.Any(v=>v.Count(p=>Distance(p.Features,v==verses[0]?x:y)+.25*gap<Distance(p.Features,v==verses[0]?y:x))<.8*v.Length))return null;
+        int first=1;
+        var known=verses.SelectMany(v=>v).SelectMany(p=>a.Words.Skip(p.Start).Take(p.Count)).Where(w=>w.Manual).ToArray();
+        if(known.Length>0)return null;
+        var lead=verses[0].Select(p=>a.Words[p.Start].Voice).FirstOrDefault(v=>v!=null&&!SingerCredits.Shared(v));
+        if(lead!=null&&a.Lead!=null&&!String.Equals(lead,a.Lead,StringComparison.OrdinalIgnoreCase))first=2;
+        var evidence=new int[a.Words.Length];
+        Action<Phrase,int> set=(p,id)=>{for(int k=p.Start;k<p.Start+p.Count;k++)evidence[k]=id;};
+        foreach(var p in verses[0])set(p,first);
+        foreach(var p in verses[1])set(p,3-first);
+        // A solo reprise needs a pause, a narrower stereo image than the
+        // earlier renditions and two consecutive lines voting for one voice.
+        for(int i=1;i<rows.Length-1;i++){
+            if(a.Words[rows[i].Start].Start-a.Words[rows[i].Start-1].End<3)continue;
+            int end=i;double margin=0;
+            while(end<rows.Length&&repeats.Contains(keys[end])){
+                var prior=Enumerable.Range(0,i).Where(k=>keys[k]==keys[end]).ToArray();
+                if(prior.Length<2||prior.Average(k=>width[k])-width[end]<1.2)break;
+                double vote=Distance(rows[end].Features,y)-Distance(rows[end].Features,x);
+                if(vote*margin<0)break;
+                margin+=vote;end++;
+            }
+            if(end-i>=2&&Math.Abs(margin)>.10*gap*(end-i))
+                for(int j=i;j<end;j++)set(rows[j],margin>0?first:3-first);
+        }
+        return evidence;
+    }
+    internal int[] VerseRoles;
     internal static SoundParts Analyze(PartAudio audio,Arrangement a,CancellationToken cancel,bool collaboration=false){
         var result=new SoundParts(a.Words.Length);
         cancel.ThrowIfCancellationRequested();
+        int[] evidence=null;
         if(!audio.Shared){
             for(int i=0;i<a.Words.Length;i++){
                 cancel.ThrowIfCancellationRequested();
@@ -276,6 +325,7 @@ namespace VoiceRoom {
                 var features=listener.Measure(audio,a.Words,row.Offset,row.Offset+row.Count,cancel);
                 if(features!=null)phrases.Add(new Phrase{Start=row.Offset,Count=row.Count,Features=features});
             }
+            if(collaboration)evidence=VerseEvidence(phrases.Select(p=>new Phrase{Start=p.Start,Count=p.Count,Features=(double[])p.Features.Clone()}).ToList(),a);
             if(Classify(phrases,a,cancel,collaboration)){
                 // A repeated lyric is only supporting evidence when both
                 // performances sound alike and no clear example disagrees.
@@ -294,21 +344,45 @@ namespace VoiceRoom {
         }
         if(a.Lead!=null&&a.Words.Any(w=>w.Voice!=null&&!SingerCredits.Shared(w.Voice)&&!String.Equals(w.Voice,a.Lead,StringComparison.OrdinalIgnoreCase))){
             for(int k=0;k<a.Words.Length;k++){
-                var w=a.Words[k];if(w.Voice==null||SingerCredits.Shared(w.Voice))continue;
+                var w=a.Words[k];if(w.Voice==null)continue;
+                if(SingerCredits.Shared(w.Voice)){result.Roles[k]=0;continue;}
                 result.Roles[k]=String.Equals(w.Voice,a.Lead,StringComparison.OrdinalIgnoreCase)?1:2;
             }
         }
+        result.VerseRoles=evidence;
+        if(evidence!=null)for(int i=0;i<evidence.Length;i++){
+            var w=a.Words[i];
+            if(evidence[i]!=0&&(w.Voice==null||SingerCredits.Shared(w.Voice)))result.Roles[i]=evidence[i];
+        }
         return result;
+    }
+    internal bool ApplyVerses(Arrangement a){
+        if(VerseRoles==null||VerseRoles.Length!=a.Words.Length)return false;
+        bool changed=false;
+        for(int i=0;i<VerseRoles.Length;i++){
+            int id=VerseRoles[i];var w=a.Words[i];
+            if(id==0||w.Manual||w.Cast!=null||w.Voice!=null&&!SingerCredits.Shared(w.Voice))continue;
+            if(w.Voice!=null){
+                var names=SingerCredits.Names(w.Voice);
+                if(names.Length!=2||String.Equals(names[0],names[1],StringComparison.OrdinalIgnoreCase)||!names.Contains(a.Lead,StringComparer.OrdinalIgnoreCase))continue;
+                w.Voice=id==1?a.Lead:names.First(v=>!String.Equals(v,a.Lead,StringComparison.OrdinalIgnoreCase));
+            }
+            w.Role=id==1?PartRole.Me:PartRole.Backing;
+            w.Group=id;w.Sound=true;changed=true;
+        }
+        return changed;
     }
     internal void Apply(Arrangement a){
         Matched=Changed=Protected=0;
+        var prior=a.Words.Select(w=>w.Role).ToArray();
+        ApplyVerses(a);
         for(int i=0;i<Roles.Length;i++){
             var word=a.Words[i];
             if(word.Manual){Protected++;continue;}
             if(Roles[i]==0)continue;
             Matched++;
             var role=Roles[i]==1?PartRole.Me:PartRole.Backing;
-            if(word.Role!=role){word.Role=role;Changed++;}
+            if(prior[i]!=role)Changed++;word.Role=role;
             if(word.Voice==null&&word.Cast==null)word.Group=Roles[i];
             word.Sound=word.Voice==null;
         }

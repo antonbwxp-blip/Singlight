@@ -9,7 +9,9 @@
    <Setter Property="Template"><Setter.Value>
     <ControlTemplate TargetType="Slider">
      <Grid Background="Transparent">
+      <Border Height="12" CornerRadius="6" Margin="5,0" Background="{DynamicResource SwitchRim}" Opacity=".55"/>
       <Border Height="10" CornerRadius="5" Margin="6,0" Background="{TemplateBinding Background}"/>
+      <Border Height="10" CornerRadius="5" Margin="6,0" BorderThickness="1" BorderBrush="{DynamicResource SlSliderShadowEdge}" Background="{DynamicResource SlSliderShadowWell}" Opacity=".4" IsHitTestVisible="False"/>
       <Track Name="PART_Track" IsDirectionReversed="False">
        <Track.Thumb><Thumb Width="16" Height="16">
         <Thumb.Template><ControlTemplate TargetType="Thumb">
@@ -78,6 +80,7 @@
     <Slider x:Name="Sat" Style="{StaticResource tone}" Maximum="100" AutomationProperties.Name="Saturation"/>
     <DockPanel><TextBlock x:Name="LVal" DockPanel.Dock="Right"/><TextBlock Text="Lightness"/></DockPanel>
     <Slider x:Name="Light" Style="{StaticResource tone}" Maximum="100" AutomationProperties.Name="Lightness"/>
+    <TextBlock x:Name="AllTextHint" Visibility="Collapsed" Margin="0,6,0,0" Foreground="{DynamicResource EditorLabel}" Text="Changes interface text only. Lyrics keep their colors." TextWrapping="Wrap"/>
     <CheckBox x:Name="Linked" Foreground="{DynamicResource EditorLabel}" Margin="0,6,0,0" IsChecked="False" Content="Adjust related shades together"/>
     <Border BorderBrush="{DynamicResource SlLine}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,9,0,0">
      <StackPanel>

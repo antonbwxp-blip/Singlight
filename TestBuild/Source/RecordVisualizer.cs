@@ -536,7 +536,11 @@ namespace VoiceRoom {
  internal sealed class SpinningRecord : FrameworkElement {
     const int Bars=RecordSpectrum.Bands*2;
     static readonly Point Center=new Point(0,0);
-    static readonly BitmapSource Vinyl=Grooves();
+    const int DiscSize=860;
+    static readonly byte[] grooveMap=Grooves();
+    static readonly BitmapSource originalVinyl=TintVinyl(StudioColors.DefaultVinyl);
+    BitmapSource vinyl=originalVinyl;
+    Color vinylColor=StudioColors.DefaultVinyl;
     static readonly Rect Face=new Rect(-100,-100,200,200);
     static readonly Rect Light=new Rect(-185,-185,370,370);
     readonly Geometry Label=new EllipseGeometry(Center,80,80);
@@ -584,7 +588,12 @@ namespace VoiceRoom {
     internal void SetPicture(ImageBrush value){
         picture=value;last=-10;spin.Angle=0;orbit.Angle=0;spectrum.Clear();InvalidateVisual();
     }
-    internal void Palette(Color accent,Color alternate,bool paper,bool preview=false,Color? label=null,Color? logo=null){
+    internal void Palette(Color accent,Color alternate,bool paper,bool preview=false,Color? label=null,Color? logo=null,Color? disc=null){
+        var tint=disc??StudioColors.DefaultVinyl;
+        if(tint!=vinylColor){
+            vinyl=tint==StudioColors.DefaultVinyl?originalVinyl:TintVinyl(tint);
+            vinylColor=tint;InvalidateVisual();
+        }
         Color stock=label??StudioColors.LabelPaper(accent,alternate,paper);
         Color mark=logo??StudioColors.LabelLogo(stock);
         if(printed==null||stock!=labelColor||mark!=markColor){
@@ -665,22 +674,31 @@ namespace VoiceRoom {
         }
         return Image(n,pixels);
     }
+    const double BarSpacing=9.5,BarWidth=5.7;
     static readonly double[] heights={4.75,14.25,21.85,10.45,4.75};
     internal string PickLabel(Point point){
-        if(showPicture&&picture!=null)return null;
         double scale=Math.Min(ActualWidth,ActualHeight)/200;
         if(scale<=0)return null;
-        // A single stationary target covers the five spinning bars, the
-        // gaps and the spindle. Keep a separate outer ring for paper.
-        double radius=(point-new Point(ActualWidth/2,ActualHeight/2)).Length/scale;
-        if(showPicture)radius*=31.0/80;
-        if(radius>31)return null;
-        return radius<=24.7?"RecordLogo":"RecordPaper";
+        // Pick in the same coordinates as the rotating printed label.
+        var offset=(point-new Point(ActualWidth/2,ActualHeight/2))/scale;
+        if(offset.LengthSquared>100*100)return null;
+        if(showPicture)offset*=31.0/80;
+        if(offset.LengthSquared>31*31)return "Vinyl";
+        if(showPicture&&picture!=null)return null;
+        var inverse=spin.Value;inverse.Invert();
+        var local=inverse.Transform(offset);
+        // The ink is a set of round-ended strokes. Gaps are exposed paper.
+        for(int i=0;i<heights.Length;i++){
+            double dx=local.X-(i-2)*BarSpacing;
+            double dy=Math.Max(0,Math.Abs(local.Y)-heights[i]);
+            if(dx*dx+dy*dy<=BarWidth*BarWidth/4)return "RecordLogo";
+        }
+        return "RecordPaper";
     }
     static DrawingGroup PrintedLabel(Color paper,Color logoColor){
         Color ink=StudioColors.LabelInk(paper);
         var rule=Stroke(Blend(paper,ink,.52),.45);
-        var logo=Stroke(logoColor,5.7);
+        var logo=Stroke(logoColor,BarWidth);
         var label=new DrawingGroup();
         using(var dc=label.Open()){
             dc.DrawEllipse(new SolidColorBrush(paper),null,Center,31,31);
@@ -688,29 +706,45 @@ namespace VoiceRoom {
             dc.DrawEllipse(null,rule,Center,28.6,28.6);
             // Center the five-bar Singlight mark on the spindle.
             for(int i=0;i<heights.Length;i++){
-                double x=(i-2)*9.5;
+                double x=(i-2)*BarSpacing;
                 dc.DrawLine(logo,new Point(x,-heights[i]),new Point(x,heights[i]));
             }
         }
         label.Freeze();return label;
     }
-    static BitmapSource Grooves(){
-        const int n=860;
-        var pixels=new int[n*n];
+    static byte[] Grooves(){
+        const int n=DiscSize;
+        var pixels=new byte[n*n];
         for(int y=0;y<n;y++)for(int x=0;x<n;x++){
             double u=(2*x+1-n)/(double)n,v=(2*y+1-n)/(double)n,r=Math.Sqrt(u*u+v*v);
             if(r>1)continue;
-            if(r<.30){pixels[y*n+x]=unchecked((int)0xff0d0c14);continue;}
+            if(r<.30){pixels[y*n+x]=1;continue;}
             double sheen=Math.Abs((.806*u-.592*v)/r);
             double beam=Math.Pow(sheen,34),glint=Math.Pow(sheen,300);
             double groove=Math.Pow(.5+.5*Math.Cos(2*Math.PI*r*47),4);
             double gloss=10+34*beam+21*glint+10*Math.Pow(Math.Abs((.592*u+.806*v)/r),14);
             if(r>.814&&r<.983||r>.33&&r<.79)gloss+=groove*(39+33*beam);
             else if(r>.986&&r<.993||r>.805&&r<.811)gloss+=22+30*beam;
-            int value=(int)gloss;
-            pixels[y*n+x]=unchecked((int)0xff000000)|(value<<16)|((value+2)<<8)|(value+10);
+            pixels[y*n+x]=(byte)gloss;
         }
-        return Image(n,pixels);
+        return pixels;
+    }
+    // Reuse the groove geometry and only recolor it when the theme changes.
+    static BitmapSource TintVinyl(Color tint){
+        var shades=new int[256];
+        double light=Math.Max(tint.R,Math.Max(tint.G,tint.B))/255.0;
+        double baseScale=1-.27*light*light;
+        for(int i=1;i<shades.Length;i++){
+            double shine=Math.Max(0,i-10)*(1-.46*light);
+            int r=Math.Min(255,(int)Math.Round(tint.R*baseScale+shine));
+            int g=Math.Min(255,(int)Math.Round(tint.G*baseScale+shine));
+            int b=Math.Min(255,(int)Math.Round(tint.B*baseScale+shine));
+            shades[i]=unchecked((int)0xff000000)|(r<<16)|(g<<8)|b;
+            if(tint==StudioColors.DefaultVinyl)shades[i]=i==1?unchecked((int)0xff0d0c14):unchecked((int)0xff000000)|(i<<16)|((i+2)<<8)|(i+10);
+        }
+        var pixels=new int[grooveMap.Length];
+        for(int i=0;i<pixels.Length;i++)pixels[i]=shades[grooveMap[i]];
+        return Image(DiscSize,pixels);
     }
     // A smooth, fixed subpixel falloff avoids a visible outer circle or
     // moving noise when the bass changes. Build once per theme.
@@ -768,7 +802,7 @@ namespace VoiceRoom {
         if(!Exporting)dc.Pop();
         // Rotate the grooves and reflections, keeping the artwork upright.
         dc.PushTransform(spin);
-        dc.DrawImage(Vinyl,Face);
+        dc.DrawImage(vinyl,Face);
         dc.Pop();
         dc.DrawEllipse(null,rim,Center,99.7,99.7);
         dc.PushTransform(orbit);

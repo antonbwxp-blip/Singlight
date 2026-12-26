@@ -17,7 +17,7 @@ namespace VoiceRoom {
     }
     void CompareVersion(int index){
         if(Locked||index==selected||Samples(index)==null)return;
-        bool resume=play!=null;
+        bool resume=play!=null,looping=SelectionLooping;
         double now=VideoPosition(resume?play.Seconds:position);
         double left=viewStart,span=viewSpan;
         int oldBase=WaveOffset();
@@ -32,7 +32,8 @@ namespace VoiceRoom {
             markStart=from+delta;markEnd=to+delta;
         }else markStart=markEnd=-1;
         Draw(Samples(index),Channels(index));
-        Seek(position,resume);
+        if(looping)RestoreSelectionLoop(Math.Min(from,to)+oldBase/48000.0,Math.Max(from,to)+oldBase/48000.0);
+        else Seek(position,resume);
     }
     void InitInsights(){
         var area=Get<Grid>("StudioArea");
@@ -68,7 +69,7 @@ namespace VoiceRoom {
         Get<CheckBox>("MatchLevel").IsEnabled=!Locked&&a!=null;
         if(a!=plotted){plotted=a;DrawEq();}
         if(Recording){status.Text="Listening";note.Text="Checking the input level as you sing.";return;}
-        status.Text=dirty?(play!=null&&play.Feed!=null?"Live preview":"Updating sound"):!Have?"Input check":result==null?"Waiting for audio":a==null?"Filters off":
+        status.Text=Have&&result==null?"Original":dirty?(play!=null&&play.Feed!=null?"Live preview":"Updating sound"):!Have?"Input check":result==null?"Waiting for audio":a==null?"Filters off":
            a.Estimated?"AI Auto EQ   /   dB":a.AutoOn?"Auto EQ skipped":"Auto EQ off";
         string detail;
         if(!Have)detail="Sing a few lines to check your input level. You’ll see EQ adjustments after the take.";
@@ -76,6 +77,12 @@ namespace VoiceRoom {
         else if(result.Quiet)detail="No clear voice detected. Check your microphone or try moving closer.";
         else{
             var facts=new System.Collections.Generic.List<string>();
+            if(fx.DynamicsOn&&fx.LearnedMaster>0&&!dirty){
+                var m=result.Learned;
+                facts.Add(m==null?"AI mastering needs more clear singing.":
+                    m.Largest<.02&&m.Strength<.01?"AI mastering kept the original balance.":
+                    "AI mastering   "+fx.LearnedMaster+"%"+(m.Strength>=.01?" · Strong notes softened":""));
+            }
             if(a.LongClips>0)facts.Add("Sustained clipping. Lower the input gain and retake.");
             if(a.RepairCount>0)facts.Add("Peaks softened  "+a.RepairCount);
             if(a.Estimated){

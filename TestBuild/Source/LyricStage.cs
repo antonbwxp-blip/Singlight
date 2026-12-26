@@ -12,17 +12,42 @@ using System.Windows.Documents;
 namespace VoiceRoom {
  internal enum VideoStyle { Karaoke, Lyrics, NoLyrics }
 
- // Store a family name rather than an index into a computer-specific list.
- // Only installed, readable faces may be resolved from the saved preference.
+ internal sealed class SheetTypeface {
+        public string Name{get;private set;}
+        public System.Windows.Media.FontFamily Face{get;private set;}
+        public FontWeight Weight{get;private set;}
+        readonly int lightAt;
+        internal readonly double Scale,Space;
+        internal SheetTypeface(string name,double scale,double space,int lightAt=99,FontWeight? small=null){
+            Name=name;Scale=scale;Space=space;this.lightAt=lightAt;
+            Weight=small??FontWeights.Normal;
+            Face=name=="Match Record"?new System.Windows.Media.FontFamily("Segoe UI"):
+                new System.Windows.Media.FontFamily(System.IO.Packaging.PackUriHelper.Create(new Uri("application:///")),"./lyricfonts/#"+name);
+        }
+        internal FontWeight At(int size){
+            if(size>=lightAt)return FontWeights.Light;
+            return size<=20?Weight:FontWeights.Normal;
+        }
+        public override string ToString(){return Name;}
+    // Normalize apparent height and word space. Use lighter cuts only at display sizes.
+    internal static readonly SheetTypeface[] All={
+        new SheetTypeface("Assistant",1,.24,34),
+        new SheetTypeface("Heebo",.96,.25,30),
+        new SheetTypeface("Rubik",.97,.24,28),
+        new SheetTypeface("Alef",1,.23),
+        new SheetTypeface("Miriam Libre",.94,.23),
+        new SheetTypeface("Frank Ruhl Libre",1.06,.245,99,FontWeights.Medium),
+        new SheetTypeface("Match Record",1,.24)
+    };
+ }
  internal sealed class LyricFontChoice {
     public string Name{get;private set;}
     public FontFamily Face{get;private set;}
     public FontFamily PreviewFace{get{return Face??SystemFonts.MessageFontFamily;}}
     public string Example{get;private set;}
     public bool StartsOtherFonts{get;private set;}
-    // The order is editorial. Keep the rest of the installed list alphabetical.
-    static readonly string[] favorites={"Open Sans","Bahnschrift","Trebuchet MS","Georgia","Segoe UI","Segoe Print","Verdana","Calibri","Arial","Tahoma"};
-    internal string Key{get{return Face==null?"":Face.Source;}}
+    internal SheetTypeface Bundled{get;private set;}
+    internal string Key{get{return Face==null?"":Name;}}
     public override string ToString(){return Name;}
     static readonly Lazy<LyricFontChoice[]> choices=new Lazy<LyricFontChoice[]>(Build);
     internal static LyricFontChoice[] All{get{return choices.Value;}}
@@ -34,9 +59,12 @@ namespace VoiceRoom {
     static LyricFontChoice[] Build(){
         var list=new System.Collections.Generic.List<LyricFontChoice>();
         list.Add(new LyricFontChoice{Name="Use song font",Example=""});
+        foreach(var f in SheetTypeface.All.Where(x=>x.Name!="Match Record"))
+            list.Add(new LyricFontChoice{Name=f.Name,Face=f.Face,Bundled=f,Example="Sing  שיר"});
+        int next=list.Count;
         foreach(var family in System.Windows.Media.Fonts.SystemFontFamilies.OrderBy(x=>x.Source,StringComparer.CurrentCultureIgnoreCase)){
             var name=family.Source;
-            if(string.IsNullOrWhiteSpace(name)||name.StartsWith("@")||
+            if(list.Any(f=>String.Equals(f.Key,name,StringComparison.OrdinalIgnoreCase))||string.IsNullOrWhiteSpace(name)||name.StartsWith("@")||
                 name=="Segoe UI Emoji"||name=="Segoe UI Symbol"||name=="Cambria Math")continue;
             try{
                 GlyphTypeface glyphs;
@@ -48,16 +76,6 @@ namespace VoiceRoom {
                 if(!latin&&!hebrew)continue;
                 list.Add(new LyricFontChoice{Name=name,Face=family,Example=latin?"Sing":"שיר"});
             }catch(System.IO.IOException){}catch(UnauthorizedAccessException){}catch(FormatException){}catch(ArgumentException){}catch(InvalidOperationException){}catch(NotSupportedException){}
-        }
-        // Keep the reset option first. Moving each pick instead of duplicating
-        // it keeps keyboard search and persisted names unambiguous.
-        int next=1;
-        foreach(string name in favorites){
-            int index=list.FindIndex(next,f=>String.Equals(f.Key,name,StringComparison.OrdinalIgnoreCase));
-            if(index<0)continue;
-            var pick=list[index];
-            list.RemoveAt(index);list.Insert(next++,pick);
-            if(next==7)break;
         }
         if(next>1&&next<list.Count)list[next].StartsOtherFonts=true;
         return list.ToArray();
@@ -665,15 +683,10 @@ namespace VoiceRoom {
     readonly LinearGradientBrush bg=new LinearGradientBrush();
     readonly Viewbox holder=new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.Both};
     readonly Grid body=new Grid();
-    internal readonly VocalMeter Meter=new VocalMeter();
-    internal void ConfigureMeter(){
-        var before=Meter.Visibility;
-        Meter.Configure(!cover.Exporting&&Preferences.Data.ShowVocalMeter,Preferences.Data.VocalMeterLeft,paperInk,LiveControls);
-        if(before!=Meter.Visibility)Place();
-    }
     readonly MusicBackdrop backdrop=new MusicBackdrop();
     internal bool LiveControls,RecordViewer;
     double textSize,extraHeight;
+    FontWeight lineWeight;
     bool[] phraseStart;
     bool[] measured;
     // Measure a source row only when it enters the carousel. These breaks
@@ -683,7 +696,7 @@ namespace VoiceRoom {
         int first=word,end=word+1;
         while(first>0&&!StartsRow(first))first--;
         while(end<display.Words.Length&&!StartsRow(end))end++;
-        var face=new Typeface(family,FontStyles.Normal,FontWeights.SemiBold,FontStretches.Normal);
+        var face=new Typeface(family,FontStyles.Normal,lineWeight,FontStretches.Normal);
         var widths=new double[end-first];
         double remaining=0;
         for(int i=first;i<end;i++){
@@ -974,7 +987,7 @@ namespace VoiceRoom {
         band.Children.Add(mine);band.Children.Add(cover);band.Children.Add(second);
         Grid.SetRowSpan(backdrop,2);body.Children.Add(backdrop);
         body.Children.Add(band);Grid.SetRow(holder,1);body.Children.Add(holder);
-        Grid.SetRowSpan(Meter,2);body.Children.Add(Meter);Child=body;
+        Child=body;
         holder.Margin=new Thickness(14,0,14,0);
         sweep.GradientStops.Add(trail);sweep.GradientStops.Add(surge);sweep.GradientStops.Add(bloom);
         sweep.GradientStops.Add(glint);sweep.GradientStops.Add(core);
@@ -1061,12 +1074,10 @@ namespace VoiceRoom {
         double buttons=LiveControls&&w<1050?57:8;
         double space=Math.Max(0,h-buttons);
         double side=Math.Floor(Math.Min(w*.56,Math.Min(h*.395,space*.46)));
-        // Keep cues and long lyric lines clear of the meter on either side.
-        double edge=Meter.Visibility==Visibility.Visible?Meter.PlaceAtEdge(w):0;
         // Make room above tall lines without letting the Viewbox undo
         // the requested zoom on a short, wide viewer.
         if(RecordViewer)side*=Math.Max(.66,1-extraHeight*.004);
-        double available=w-2*edge;
+        double available=w;
         if(duet)side=Math.Min(side,Math.Max(64,Math.Floor((available-152)/1.26)));
         double slack=Math.Max(0,space-side*1.32-w*.33-2*extraHeight*available/WidthUnits);
         double shift=(score.Height-50)*Math.Max(0,h-150)/100;
@@ -1076,7 +1087,7 @@ namespace VoiceRoom {
         double limit=Math.Max(0,(h-top-gap-bottom)*.53);
         side=Math.Floor(Math.Min(side,limit));
         band.Visibility=side>=62?Visibility.Visible:Visibility.Collapsed;
-        band.Margin=new Thickness(edge,top,edge,gap);
+        band.Margin=new Thickness(0,top,0,gap);
         band.Height=side;
         cover.Width=cover.Height=side;
         // Reserve the spectrum tips on both sides, then center each cue
@@ -1090,7 +1101,7 @@ namespace VoiceRoom {
         double font=Math.Max(1,Math.Min(desired,width/(split?3.65:7.2)));
         mine.Fit(split?"Your\nturn":"Your turn",font);
         second.Fit(split?"Second\nsinger":"Second singer",font);
-        double margin=Math.Max(14,edge);
+        const double margin=14;
         holder.Margin=new Thickness(margin,side>=62?0:buttons,margin,bottom);
     }
     double scale=1;
@@ -1109,7 +1120,7 @@ namespace VoiceRoom {
     int sceneDensity;
     internal void PrepareExport(VideoStyle choice=VideoStyle.Karaoke,int density=1){
         sceneDensity=density;
-        cover.Exporting=true;ConfigureMeter();
+        cover.Exporting=true;
         style=choice;
     }
     internal void SetScale(int percent){
@@ -1248,7 +1259,6 @@ namespace VoiceRoom {
     string effect;
     internal void Reset(Arrangement a,int mode=0){
         StopMotion();
-        lastSceneTick=double.NegativeInfinity;
         score=a;previous=-1;runs=null;
         var option=FillOptions.FirstOrDefault(o=>o.Name==Preferences.Data.ActiveEffect)??FillOptions[1];
         effect=option.Name;
@@ -1265,7 +1275,11 @@ namespace VoiceRoom {
         // Never edit the arrangement used to render the soundtrack.
         duet=false;
         display=Karaoke?ShownLyrics(a,mode,out duet):a;
-        textSize=Math.Max(12,Math.Min(130,score.Size*scale));
+        var choice=LyricFontChoice.Current;
+        var font=choice==null?null:choice.Bundled;
+        double size=score.Size*scale;
+        textSize=Math.Max(12,Math.Min(130,size*(font==null?1:font.Scale)));
+        lineWeight=font!=null?font.At((int)Math.Round(size)):LiveControls?FontWeights.Normal:FontWeights.SemiBold;
         if(RecordViewer){
             // Keep the scene and vinyl on their own surfaces so moving text
             // doesn't repaint the road, stars, rings and bars underneath.
@@ -1376,7 +1390,7 @@ namespace VoiceRoom {
             muted=Color.FromRgb(181,194,219);
         }
         if(!themed&&StudioColors.Customized("LeadIn"))muted=StudioColors.Get("LeadIn").Color;
-        paperInk=paper;ConfigureMeter();
+        paperInk=paper;
         mineLit=LitInk(myInk,paper,out mineGlass);
         secondLit=LitInk(secondInk,paper,out secondGlass);
         // Keep the singer's glass shading on prior lines but detach their
@@ -1389,7 +1403,7 @@ namespace VoiceRoom {
         Color label=themed||StudioColors.Customized("RecordPaper")?StudioColors.Get("RecordPaper").Color:
             StudioColors.LabelPaper(glow,secondInk.Color,paper);
         Color logo=themed||StudioColors.Customized("RecordLogo")?StudioColors.Get("RecordLogo").Color:StudioColors.LabelLogo(label);
-        cover.Palette(glow,secondInk.Color,paper,preview,label,logo);
+        cover.Palette(glow,secondInk.Color,paper,preview,label,logo,StudioColors.Get("Vinyl").Color);
         lightCue.InvalidateVisual();
         string[] shades=new[]{"","4C2B42 302237 654738","1B3146 182031 244466","1A1B27 1C1E29 151620","244E50 202A43 453568"}[Math.Max(0,Math.Min(4,a.Color))].Split(' ');
         string[] palette={"AccentWash","Panel","SecondWash"};
@@ -1422,6 +1436,10 @@ namespace VoiceRoom {
             if(w.Start-shownEnd>=CountInSeconds){
                 earliest=w.Start-LongLead;
                 fadeLead[visible]=LongLead;
+            }else if(visible>0&&display.Words[visible-1].HarmonyAfter&&w.Start-shownEnd>.55){
+                // Clear the lead, then cue the next line over the remaining harmony.
+                fadeLead[visible]=Math.Min(1.15,(w.Start-shownEnd)*.55);
+                earliest=w.Start-fadeLead[visible];
             }else if(rest||(gap>=ShortRest&&display.StartsLine(visible)))
                 fadeLead[visible]=Math.Min(gap,Singlight.Timing.LyricLead);
             revealAt[visible++]=earliest;
@@ -1446,7 +1464,7 @@ namespace VoiceRoom {
         var row=new Row{First=first,Last=last,Words=new Run[last-first+1]};
         var line=row.Line;
         line.FontSize=textSize;
-        if(LiveControls)line.FontWeight=FontWeights.Normal;
+        line.FontWeight=lineWeight;
         // Let glyphs move through fractional pixels while the line grows.
         TextOptions.SetTextHintingMode(line,TextHintingMode.Animated);
         line.FontFamily=family;line.FlowDirection=Flow(words[first].Text);
@@ -1538,15 +1556,21 @@ namespace VoiceRoom {
     readonly System.Diagnostics.Stopwatch frameClock=new System.Diagnostics.Stopwatch();
     internal void StopMotion(){
         if(moving!=null)CompositionTarget.Rendering-=RenderScroll;
-        moving=null;lastPresentation=null;frameClock.Reset();
+        moving=null;animateScene=false;lastPresentation=null;frameClock.Reset();
     }
-    void MoveRows(double seconds,Device playback,double deviceAtTick){
-        if(playback==null||playback.Ended||!IsVisible||lyrics.Visibility!=Visibility.Visible){
-            StopMotion();Scroll(seconds);return;
+    bool animateScene;
+    void MoveRows(double seconds,Device playback,double deviceAtTick,bool scene){
+        bool show=style!=VideoStyle.NoLyrics;
+        if(playback==null||playback.Ended||!IsVisible||(!scene&&lyrics.Visibility!=Visibility.Visible)){
+            StopMotion();
+            if(show)Scroll(seconds);
+            return;
         }
         if(moving==playback&&Math.Abs(seconds-renderTime)<.10)return;
-        StopMotion();Scroll(seconds);
-        if(!Animating&&!CueMoving(seconds))return;
+        StopMotion();
+        if(show)Scroll(seconds);
+        if(!scene&&(!show||!Animating&&!CueMoving(seconds)))return;
+        animateScene=scene;
         scrollClock.Reset(seconds);
         moving=playback;renderTime=seconds;sampleTime=deviceAtTick;
         clockOffset=seconds-sampleTime;lastFrame=lastBuffer=0;
@@ -1573,10 +1597,16 @@ namespace VoiceRoom {
         }
         renderTime=NextFrame(renderTime,sample+clockOffset,dt,RecordViewer);
         lastFrame=elapsed;
+        if(animateScene){
+            // The output cursor advances in chunks. Use the same interpolated
+            // display time for both layers, even between sung phrases.
+            DrawScene(renderTime,moving,null);
+            if(style==VideoStyle.NoLyrics)return;
+        }
         SelectRow(renderTime);
         Scroll(RecordViewer?scrollClock.Advance(renderTime):renderTime);
         PaintInk(renderTime);
-        if(!Animating&&!CueMoving(renderTime))StopMotion();
+        if(!animateScene&&!Animating&&!CueMoving(renderTime))StopMotion();
     }
     static double NextFrame(double prior,double audio,double dt,bool record=false){
         double predicted=prior+dt;
@@ -1612,6 +1642,7 @@ namespace VoiceRoom {
         if(coming==null){
             double start=display.Words[right].End+.18;
             double span=StartsSection(right+1)?Math.Min(2.30,Math.Max(.1,revealAt[right+1]-start)):2.30;
+            if(display.Words[right].HarmonyAfter){start=display.Words[right].End;span=.18;}
             tail=Glide((seconds-start)/span);
         }
         // Spread long entrances over the whole count-in. Keep the quicker
@@ -1633,7 +1664,12 @@ namespace VoiceRoom {
         double start=(second?127:155)+1.5*extraHeight;
         double history=.61*54/(54+extraHeight);
         double previewScale=RecordViewer?1:.68;
-        if(leaving!=null){
+        // In Record and karaoke exports a sung phrase recedes during the handoff.
+        // Keep the row objects for layout continuity, but never bring a
+        // completed phrase back on the next handoff or after a seek.
+        bool singleExit=RecordViewer||(cover.Exporting&&Karaoke);
+        if(leaving!=null&&singleExit)leaving.Position(0,0,0);
+        else if(leaving!=null){
             // Keep departing words below a visible count-in.
             double gap=display.Words[left].Start-display.Words[left-1].End;
             bool counting=duet?(mine.Count.Visibility==Visibility.Visible||this.second.Count.Visibility==Visibility.Visible):
@@ -1643,9 +1679,14 @@ namespace VoiceRoom {
         }
         if(finished!=null){
             double from=second?opening:center;
-            double y=from+(25-from)*t;
-            double depart=1-(1-outro)*(1-outro);
-            finished.Position(y+(artworkEdge-y)*depart,(1-(1-history)*t)*(1-depart),1-.24*t);
+            if(singleExit){
+                double remaining=1-t;
+                finished.Position(from*remaining,remaining,remaining);
+            }else{
+                double y=from+(25-from)*t;
+                double depart=1-(1-outro)*(1-outro);
+                finished.Position(y+(artworkEdge-y)*depart,(1-(1-history)*t)*(1-depart),1-.24*t);
+            }
         }
         double focus=first?opening+16*(1-t):start+(center-start)*t;
         double brightness=WaitingOpacity+(1-WaitingOpacity)*readiness;
@@ -1661,29 +1702,24 @@ namespace VoiceRoom {
             coming.Position(target+(entry-target)*(1-t),previewScale,Math.Min(preview,.67*brightness));
         }
     }
-    double lastSceneTick=double.NegativeInfinity;
-    bool drawBackdropNext;
-    internal void Paint(double seconds,Device playback=null,OutputWindow exportAudio=null,bool directClock=false,bool recording=false){
+    void DrawScene(double seconds,Device playback,OutputWindow exportAudio){
+        cover.Update(seconds,playback==null?exportAudio:playback.Output,
+            playback==null?(int)(seconds*Audio.Rate)*2:playback.Samples,playback==null?1:playback.Volume);
+        DrawBackdrop(seconds);
+    }
+    internal void Paint(double seconds,Device playback=null,OutputWindow exportAudio=null,bool directClock=false,bool recording=false,double clockOrigin=0){
         if(score==null)return;
         // Record and backing preview already pass an absolute device position.
         // Sampling again after layout can bake a whole audio buffer into the offset.
-        double deviceAtTick=directClock?seconds:playback==null?0:playback.Seconds;
+        double deviceAtTick=directClock?seconds-clockOrigin:playback==null?0:playback.Seconds;
         lastTime=seconds;
-        // Split the two decorative passes during microphone capture. Seeks,
-        // stills and exports always refresh both layers together.
-        bool split=recording&&RecordViewer&&playback!=null&&backdrop.Visibility==Visibility.Visible;
-        if(!split||seconds!=lastSceneTick){
-            bool both=!split||seconds<lastSceneTick||seconds-lastSceneTick>.12;
-            if(both||!drawBackdropNext)
-                cover.Update(seconds,playback==null?exportAudio:playback.Output,playback==null?(int)(seconds*Audio.Rate)*2:playback.Samples,playback==null?1:playback.Volume);
-            if(both||drawBackdropNext)DrawBackdrop(seconds);
-            drawBackdropNext=!both&&!drawBackdropNext;
-            lastSceneTick=split?seconds:double.NegativeInfinity;
-        }
+        bool scene=recording&&RecordViewer&&playback!=null&&!playback.Ended&&IsVisible;
+        if(moving!=null&&(moving!=playback||playback.Ended||animateScene!=scene||Math.Abs(seconds-renderTime)>=.10))StopMotion();
+        if(!scene||moving==null)DrawScene(seconds,playback,exportAudio);
+        if(style==VideoStyle.NoLyrics&&!scene)return;
+        if(moving==null&&style!=VideoStyle.NoLyrics)SelectRow(seconds);
+        MoveRows(seconds,playback,deviceAtTick,scene);
         if(style==VideoStyle.NoLyrics)return;
-        if(moving!=null&&(moving!=playback||playback.Ended||Math.Abs(seconds-renderTime)>=.10))StopMotion();
-        if(moving==null)SelectRow(seconds);
-        MoveRows(seconds,playback,deviceAtTick);
         if(moving==null||previous<0||inkTime!=renderTime)PaintInk(moving==null?seconds:renderTime);
     }
     void DrawBackdrop(double seconds){

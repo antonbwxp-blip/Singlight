@@ -13,14 +13,76 @@ namespace VoiceRoom {
     public static float[] Decode(string input,bool stereo,bool timestamps=false,double from=0,int sampleSeconds=0,int shift=0,bool leadIn=false){
         return DecodeCore(input,stereo,timestamps,from,sampleSeconds,shift,leadIn,false);
     }
+    // File names are often temporary. Key the cached stereo backing by the
+    // actual audio, including arrangement edits, and by the decoder settings.
+    // Never keep copies of mono vocal takes.
+    const long CacheBudget=768L*1024*1024;
+    static string ShiftPath(string input,string filter,bool timestamps){
+        try{
+            var exe=new FileInfo(Ffmpeg);
+            string tag="stereo48-v1|"+timestamps+"|"+filter+"|"+exe.Length+"|"+exe.LastWriteTimeUtc.Ticks;
+            using(var hash=System.Security.Cryptography.SHA256.Create())
+            using(var stream=File.OpenRead(input)){
+                var prefix=Encoding.UTF8.GetBytes(tag);
+                hash.TransformBlock(prefix,0,prefix.Length,prefix,0);
+                var digest=hash.ComputeHash(stream);
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Singlight Studio","KeyCache",BitConverter.ToString(digest).Replace("-","")+".pcm");
+            }
+        }catch(IOException){}catch(UnauthorizedAccessException){}catch(System.Security.Cryptography.CryptographicException){}
+        return null;
+    }
+    internal static float[] CachedShift(string path){
+        if(path==null)return null;
+        try{
+            using(var file=new BinaryReader(File.OpenRead(path))){
+                long size=file.BaseStream.Length-4;
+                if(size<=0||size%4!=0||size>Rate*MaxSeconds*4L||file.ReadInt32()!=size)return null;
+                var bytes=file.ReadBytes((int)size);
+                if(bytes.Length!=size)return null;
+                using(var pcm=new MemoryStream(bytes,0,bytes.Length,false,true))return Unpack(pcm,Rate);
+            }
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+        return null;
+    }
+    static void KeepShift(string path,MemoryStream pcm){
+        if(path==null)return;
+        string temp=path+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            var folder=Directory.CreateDirectory(Path.GetDirectoryName(path));
+            using(var writer=new BinaryWriter(new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))){
+                writer.Write((int)pcm.Length);writer.Write(pcm.GetBuffer(),0,(int)pcm.Length);
+            }
+            if(File.Exists(path))File.Replace(temp,path,null);
+            else File.Move(temp,path);
+            var files=folder.GetFiles("*.pcm");
+            Array.Sort(files,(a,b)=>b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc));
+            long total=0;
+            foreach(var file in files){
+                total+=file.Length;
+                if(total>CacheBudget)file.Delete();
+            }
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+        finally{try{File.Delete(temp);}catch(IOException){}catch(UnauthorizedAccessException){}}
+    }
     static float[] DecodeCore(string input,bool stereo,bool timestamps,double from,int sampleSeconds,int shift,bool leadIn,bool legacy){
         if(!File.Exists(Ffmpeg))throw new Exception("Extract the whole ZIP including the engine folder.");
         string filter=timestamps?"aresample=48000:async=1:first_pts=0,":"";
         if(shift!=0){
             if(leadIn)filter+="atrim=start=3,asetpts=PTS-STARTPTS,";
-            filter+=SongKey.Filter(shift,legacy);
+            if(!stereo&&!legacy){
+                // Single voice: keep vocal resonances in place and pad both
+                // edges so short consonants survive the pitch shifter.
+                string ratio=Math.Pow(2,shift/12.0).ToString("0.############",System.Globalization.CultureInfo.InvariantCulture);
+                filter+="aresample=48000,adelay=4800S:all=1,apad=pad_len=4800,"+
+                    "rubberband=formant=preserved:pitchq=quality:transients=smooth:pitch="+ratio+
+                    ",atrim=start_sample=4800,asetpts=PTS-STARTPTS,";
+            }else filter+=SongKey.Filter(shift,legacy);
             if(leadIn)filter+="adelay=3000:all=1,";
         }
+        string cache=stereo&&shift!=0&&!legacy&&from==0&&sampleSeconds==0?ShiftPath(input,filter,timestamps):null;
+        var cached=CachedShift(cache);
+        if(cached!=null)return cached;
         string args="-hide_banner -loglevel error -nostdin -y -protocol_whitelist file,pipe -i \""+input+"\" -map 0:a:0 -vn -ar 48000 "+(from>0?"-ss "+Singlight.Studio.F(from):"")+" -t "+(sampleSeconds>0?sampleSeconds:1201)+" -ac "+(stereo?"2":"1")+
             (filter.Length==0?"":" -af "+filter.TrimEnd(','))+
             " -c:a pcm_s16le -f s16le pipe:1";
@@ -37,6 +99,7 @@ namespace VoiceRoom {
                 throw new Exception("Could not open audio. "+error.Substring(0,Math.Min(240,error.Length)));
             }
             if(pcm.Length/2>Rate*MaxSeconds*(stereo?2:1))throw new Exception("Choose a recording up to 20 minutes long.");
+            KeepShift(cache,pcm);
             return Unpack(pcm,Rate);
         }
     }
@@ -54,9 +117,9 @@ namespace VoiceRoom {
         }
         return output;
     }
-    public static int Pack(float[] v,int start,byte[] b,float volume=1f,int limit=int.MaxValue){
-        int n=Math.Min(limit,Math.Min(v.Length-start,b.Length/2));
-        for(int j=0;j<n;j++){int x=(int)Math.Round(Math.Min(1,Math.Max(-1,v[start+j]*volume))*32767);b[j*2]=(byte)x;b[j*2+1]=(byte)(x>>8);}
+    public static int Pack(float[] v,int start,byte[] b,float volume=1f,int limit=int.MaxValue,int destination=0){
+        int n=Math.Min(limit,Math.Min(v.Length-start,(b.Length-destination)/2));
+        for(int j=0;j<n;j++){int x=(int)Math.Round(Math.Min(1,Math.Max(-1,v[start+j]*volume))*32767);b[destination+j*2]=(byte)x;b[destination+j*2+1]=(byte)(x>>8);}
         return n*2;
     }
     static void WritePcm(Stream output,float[] v){
@@ -180,9 +243,72 @@ namespace VoiceRoom {
     int index,channels,rate,chunk,queued,offset;
     byte[] buffer;
     MemoryStream captureBuffer;
-    internal volatile PitchWindow PitchInput;
     float[] playback;
-    internal LiveFeed Feed;
+    LiveFeed initialFeed;
+    internal LiveFeed Feed{get{return requestedLoop==null?initialFeed:null;}}
+    sealed class LoopTake {
+        internal readonly float[] Audio;
+        internal readonly int Start;
+        internal LoopTake(float[] audio,int start){Audio=audio;Start=start;}
+    }
+    volatile LoopTake requestedLoop;
+    LoopTake playingLoop;
+    internal int LoopFrames{get{return repeatLength/channels;}}
+    internal bool SwitchLoopTake(float[] samples,int first){
+        if(!RepeatingSelection||disposed||Ended||first<0||first>samples.Length-LoopFrames)return false;
+        requestedLoop=new LoopTake(samples,first);
+        return true;
+    }
+    // The output clock and queued buffers keep running. Only the audio pump
+    // touches playingLoop. Crossfade one buffer at the same phase in both takes.
+    int FillLoop(){
+        var next=requestedLoop;
+        float gain=Volume;
+        if(playingLoop==null)
+            PackSelection(playback,initialFeed,repeatStart,repeatLength,offset,buffer,gain);
+        if(next!=null){
+            int phase=(offset-repeatStart)%repeatLength/channels;
+            int frames=buffer.Length/(2*channels),length=LoopFrames;
+            for(int i=0,p=0;i<frames;i++){
+                double v=next.Audio[next.Start+phase];
+                double mix=next==playingLoop?1:(i+1.0)/frames;
+                mix=mix*mix*(3-2*mix);
+                for(int c=0;c<channels;c++,p+=2){
+                    double sample=v*gain;
+                    if(next!=playingLoop){
+                        double old=playingLoop==null?BitConverter.ToInt16(buffer,p)/32767.0:
+                            playingLoop.Audio[playingLoop.Start+phase]*gain;
+                        sample=old+(sample-old)*mix;
+                    }
+                    int pcm=(int)Math.Round(Math.Max(-1,Math.Min(1,sample))*32767);
+                    buffer[p]=(byte)pcm;buffer[p+1]=(byte)(pcm>>8);
+                }
+                if(++phase==length)phase=0;
+            }
+            if(playingLoop==null){
+                if(initialFeed!=null)initialFeed.Close();
+                initialFeed=null;playback=null;
+            }
+            playingLoop=next;
+        }
+        return buffer.Length;
+    }
+    // Bounds are interleaved sample offsets. The visualizer keeps its
+    // continuous output clock while the playhead wraps at the selection.
+    int repeatStart,repeatLength;
+    internal bool RepeatingSelection{get{return repeatLength>0;}}
+    internal static int PackSelection(float[] samples,LiveFeed feed,int start,int length,int offset,byte[] bytes,float gain){
+        int written=0;
+        while(written<bytes.Length){
+            int at=start+(offset-start+written/2)%length;
+            int count=Math.Min(start+length-at,(bytes.Length-written)/2);
+            int n=feed==null?Audio.Pack(samples,at,bytes,gain,count,written):
+                feed.Read(at/2,bytes,gain,count/2,written);
+            if(n<=0)throw new InvalidOperationException("Selection no longer available.");
+            written+=n;
+        }
+        return written;
+    }
     internal OutputWindow Output;
     PartPipe parts;
     Thread worker;
@@ -204,7 +330,18 @@ namespace VoiceRoom {
         return new Device{capture=true,channels=1,rate=Audio.Rate,Samples=Audio.Rate*8,captureBuffer=pcm};
     }
 #endif
-    public double Seconds{get{return Math.Max(0,Samples/(double)(rate*channels)+(Feed==null?0:Feed.Offset));}}
+    internal InstrumentalSkips Skips;
+    public double Seconds{get{
+        int at=Samples;
+        if(Skips!=null)return Skips.SongFrame(at/channels)/(double)rate;
+        if(RepeatingSelection){
+            int phase=(at-repeatStart)%repeatLength;
+            var take=requestedLoop;
+            if(take!=null)return (take.Start+phase/channels)/(double)rate;
+            at=repeatStart+phase;
+        }
+        return Math.Max(0,at/(double)(rate*channels)+(Feed==null?0:Feed.Offset));
+    }}
     static void Check(int code,bool mic){
         if(code!=0)throw new Exception((mic?"Cannot access the microphone. Check Windows microphone permissions for desktop apps and the input device.":"Cannot open audio output. Check your playback device.")+" (Audio error "+code+")");
     }
@@ -241,10 +378,17 @@ namespace VoiceRoom {
         }catch{d.Dispose();throw;}
     }
     public volatile float Volume=1f;
-    public static Device Playback(float[] samples,int channels,double seconds,float volume=1f,LiveFeed feed=null,PartPipe pipe=null,bool visualize=false){
-        var d=new Device{rate=48000,channels=feed==null?channels:2,playback=samples,Volume=volume,Feed=feed,parts=pipe};
+    public static Device Playback(float[] samples,int channels,double seconds,float volume=1f,LiveFeed feed=null,PartPipe pipe=null,bool visualize=false,int repeatEnd=-1){
+        var d=new Device{rate=48000,channels=feed==null?channels:2,playback=samples,Volume=volume,initialFeed=feed,parts=pipe};
         try{
             d.offset=Math.Max(0,Math.Min(feed==null?samples.Length:feed.Frames*2,(int)(seconds*d.rate)*d.channels));d.Samples=d.offset;
+            if(repeatEnd>=0){
+                int first=(int)Math.Round(seconds*d.rate);
+                int last=Math.Min(repeatEnd,feed==null?samples.Length/d.channels:feed.Frames);
+                if(first<0||last<=first||pipe!=null)throw new ArgumentException("Select a range of the take to loop.");
+                d.offset=d.Samples=d.repeatStart=first*d.channels;
+                d.repeatLength=(last-first)*d.channels;
+            }
             if(visualize)d.Output=new OutputWindow(d.channels,d.offset);
             var fmt=new Format(d.channels,d.rate);
             int selected=WindowsMic.ResolveIndex(-1,false);
@@ -266,7 +410,8 @@ namespace VoiceRoom {
     void Queue(int i){
         if(capture)Check(waveInAddBuffer(handle,heads[i],size),true);
         else{
-            int n=parts!=null?parts.Read(offset/2,buffer,Volume):Feed==null?Audio.Pack(playback,offset,buffer,Volume):Feed.Read(offset/2,buffer,Volume);if(n==0)return;
+            int n=RepeatingSelection?FillLoop():
+                parts!=null?parts.Read(offset/2,buffer,Volume):Feed==null?Audio.Pack(playback,offset,buffer,Volume):Feed.Read(offset/2,buffer,Volume);if(n==0)return;
             if(Output!=null)Output.Write(buffer,n);
             offset+=n/2;
             Marshal.Copy(buffer,0,data[i],n);Marshal.WriteInt32(heads[i],P.Size,n);
@@ -283,8 +428,6 @@ namespace VoiceRoom {
         if(capture&&n>0){
             Marshal.Copy(data[index],buffer,0,n);
             if(captureBuffer!=null)captureBuffer.Write(buffer,0,n);
-            var pitch=PitchInput;
-            if(pitch!=null)pitch.Write(buffer,n,rate,Samples);
             int high=0;for(int j=0;j<n;j+=2)high=Math.Max(high,Math.Abs((int)(short)(buffer[j]|buffer[j+1]<<8)));
             Level=high/32768f;if(high>=32760)Clipped=true;
             int last;
@@ -306,7 +449,7 @@ namespace VoiceRoom {
         }finally{Ended=true;}
     }
     public void Dispose(){
-        if(disposed)return;disposed=true;stopping=true;if(Feed!=null)Feed.Close();if(worker!=null)worker.Join();
+        if(disposed)return;disposed=true;stopping=true;if(worker!=null)worker.Join();if(initialFeed!=null)initialFeed.Close();
         try{
             if(handle!=P.Zero){
                 if(capture){

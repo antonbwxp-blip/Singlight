@@ -14,7 +14,8 @@ namespace VoiceRoom {
     internal int StoredLength,From=-1,To=-1;
     internal bool SaveFailed,Crop;
     internal float[] Raw;
-    internal bool Recorded;
+    internal bool Recorded,Stitched;
+    internal int CleanedFrom,BoostedFrom;
     internal TakeComp.Lane Analysis;
     WeakReference checkedAgainst;
     internal PlaybackCheck Leakage;
@@ -63,6 +64,28 @@ namespace VoiceRoom {
         return samples;
     }
     internal float[] Load(){return Raw??(Raw=Read(0,Length));}
+    WeakReference shifted;
+    int shiftedKey;
+    internal float[] ForKey(int key){
+        var raw=Load();
+        if(key==Key)return raw;
+        var cached=shifted==null?null:shifted.Target as float[];
+        if(shiftedKey==key&&cached!=null)return cached;
+        string temp=null;
+        try{
+            string path=Stored==null?null:Stored+".wav";
+            if(path==null){
+                temp=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".wav");
+                Audio.Save(temp,raw,1);path=temp;
+            }
+            var samples=Audio.Decode(path,false,false,0,0,key-Key);
+            if(Math.Abs(samples.Length-raw.Length)>Audio.Rate/5)
+                throw new InvalidDataException("The shifted take did not keep its original duration.");
+            if(samples.Length!=raw.Length)Array.Resize(ref samples,raw.Length);
+            shiftedKey=key;shifted=new WeakReference(samples);
+            return samples;
+        }finally{if(temp!=null)Singlight.SafeFiles.Discard(temp);}
+    }
     public void Dispose(){if(cache!=null)cache.Dispose();cache=null;Raw=null;Analysis=null;}
     internal string File;
     internal int Key,Start,Latency,Correction,Number;
@@ -161,8 +184,8 @@ namespace VoiceRoom {
         internal KeptVocal Take;
         internal double[] Rms,Note,Clip,Peak;
         internal double Average;
-        internal Lane(KeptVocal take){
-            Take=take;var x=take.Raw??take.Read(0,take.Length);
+        internal Lane(KeptVocal take,float[] samples=null){
+            Take=take;var x=samples??take.Raw??take.Read(0,take.Length);
             int n=x.Length/Hop;
             Rms=new double[n];Note=new double[n];Clip=new double[n];Peak=new double[n];
             var down=new float[x.Length/6];
@@ -184,6 +207,47 @@ namespace VoiceRoom {
             }
             var loud=Rms.Where(p=>p>.003).OrderBy(p=>p).ToArray();
             Average=loud.Length==0?.02:loud[loud.Length*2/3];
+        }
+        // Evaluate only the captured passage. Rests and the other singer's
+        // lines do not count as missed notes. Allow singing in another octave.
+        internal double Rating(byte[] melody,int origin,int from,int to){
+            int begin=Math.Max(0,from)/Hop,end=to>from&&to>0?Math.Min(Note.Length,to/Hop):Note.Length;
+            int voiced=0,matched=0,clipped=0,stable=0,overlap=0,close=0;
+            double pitch=0,steady=0;
+            bool guided=melody!=null&&melody.Length>0;
+            for(int i=begin;i<end;i++){
+                if(Note[i]==0||Rms[i]<Math.Max(.002,Average*.12))continue;
+                voiced++;
+                if(Clip[i]>0)clipped++;
+                if(i>begin&&i+1<end&&Note[i-1]>0&&Note[i+1]>0&&Math.Abs(Note[i-1]-Note[i+1])<=1.5){
+                    stable++;
+                    // A smooth bend or vibrato has small local curvature.
+                    double bend=Math.Abs(Note[i]-(Note[i-1]+Note[i+1])*.5);
+                    steady+=Math.Exp(-Math.Max(0,bend-.15)*2);
+                }
+                if(!guided)continue;
+                int j=i+(int)Math.Round(origin/(double)Hop);
+                if(j<2||j+2>=melody.Length||melody[j]==0)continue;
+                overlap++;
+                // Avoid grading consonants and transitions in the reference.
+                if(Math.Abs(melody[j-2]-melody[j])>3||Math.Abs(melody[j+2]-melody[j])>3||
+                    melody[j-2]==0||melody[j+2]==0)continue;
+                double d=Math.Abs(Math.IEEERemainder(Note[i]-(28+melody[j]*.25),12));
+                // The guide resolves quarter semitones. Allow one step for
+                // quantization and differences between pitch detectors.
+                if(d<=.5)close++;
+                d=Math.Max(0,d-.25);
+                pitch+=1/(1+d*d);
+                matched++;
+            }
+            if(voiced<80||stable<45||guided&&matched<45)return 0;
+            double quality=steady/stable;
+            if(guided)quality=.25*quality+.45*pitch/matched+.30*Math.Min(1,overlap/(voiced*.85));
+            // When the vocal closely tracks the guide, its own ornamentation
+            // is part of the performance. Do not penalize it again as wobble.
+            if(guided&&pitch>=.99*matched&&close>=.97*matched&&overlap>=.85*voiced&&matched>=.4*overlap)quality=1;
+            quality-=Math.Min(.25,2.0*clipped/voiced);
+            return Math.Max(1,Math.Min(10,Math.Round(10*quality,1)));
         }
         // A late or missing first syllable barely moves a whole-line average.
         // Count real voiced frames at the pickup separately. A tap cannot win it.
@@ -326,14 +390,14 @@ namespace VoiceRoom {
     float[] RenderInput{get{return RepairedInput(composite??protectedSource??source);}}
     async Task ProtectMicrophone(){
         var take=activeTake;
-        if(recordParts==null||take==null||!take.Recorded||take.Raw!=source||protectedSource!=null)return;
-        var audio=recordParts.Audio;
+        if(recordParts==null||take==null||!take.Recorded||take.Raw==null||protectedSource!=null)return;
+        var audio=recordParts.Audio;var audible=source;
         if(audio==null)return;
         var clean=await Task.Run(()=>{
             take.Inspect(audio.PlaybackReference(take.Key),recordingWithSpeakers);
-            return take.Leakage==null?take.Raw:take.Leakage.Protect(take.Raw);
+            return take.Leakage==null?audible:take.Leakage.Protect(audible);
         });
-        if(activeTake==take&&source==take.Raw)protectedSource=clean;
+        if(activeTake==take&&source==audible)protectedSource=clean;
     }
     string PlaybackNotice{
         get{
@@ -381,16 +445,21 @@ namespace VoiceRoom {
             take.SaveFailed=true;
         }
     }
+    IEnumerable<KeptVocal> SongTakes(){
+        string file=TakeSong;
+        return keeps.Where(t=>String.Equals(t.File,file,StringComparison.OrdinalIgnoreCase));
+    }
+    // Comparisons and bulk removal stay scoped to the current singing key.
     IEnumerable<KeptVocal> AvailableTakes(){
-        string file=TakeSong;int key=HasTrack?sessionKey:0;
-        return keeps.Where(t=>String.Equals(t.File,file,StringComparison.OrdinalIgnoreCase)&&t.Key==key);
+        int key=HasTrack?sessionKey:0;
+        return SongTakes().Where(t=>t.Key==key);
     }
     void RememberTake(KeptVocal restored,bool recorded){
         activeTake=restored;
         if(restored!=null)return;
         activeTake=new KeptVocal{Raw=source,File=TakeSong,Key=HasTrack?sessionKey:0,
             Start=takeStart,Latency=takeDelay,Recorded=recorded};
-        activeTake.Number=AvailableTakes().Select(t=>t.Number).DefaultIfEmpty(0).Max()+1;keeps.Add(activeTake);
+        activeTake.Number=SongTakes().Select(t=>t.Number).DefaultIfEmpty(0).Max()+1;keeps.Add(activeTake);
     }
     void EndTakeSession(){
         foreach(var take in keeps)take.Dispose();
@@ -406,31 +475,69 @@ namespace VoiceRoom {
             if(take.Park())used-=size;
         }
     }
+    int shownKey;
     KeptVocal[] shownTakes=new KeptVocal[0];
     KeptVocal highlighted;
     TextBlock playingMark;
+    readonly Dictionary<KeptVocal,TextBlock> takeRatings=new Dictionary<KeptVocal,TextBlock>();
+    bool ratingInProgress;
+    async void RateTakes(){
+        if(ratingInProgress)return;
+        ratingInProgress=true;
+        try{
+            while(!Locked&&OnRecord){
+                var item=shownTakes.FirstOrDefault(t=>t.Recorded&&t.Analysis==null&&
+                    (t.Raw!=null||t.Stored!=null)&&takeRatings[t].Tag==null);
+                if(item==null)break;
+                var label=takeRatings[item];
+                label.Tag=true;
+                // Keep disk reads and pitch detection off the dispatcher. Use
+                // the same unprocessed analysis as Best take, one take at a time.
+                var raw=item.Raw;int length=item.Length;
+                TakeComp.Lane lane;
+                try{lane=await Task.Run(()=>new TakeComp.Lane(item,raw??ProjectTakes.Read(item,0,length)));}
+                catch(InvalidDataException){continue;}
+                catch(IOException){continue;}
+                catch(UnauthorizedAccessException){continue;}
+                if(!keeps.Contains(item))continue;
+                if(item.Analysis==null)item.Analysis=lane;
+                if(takeRatings.TryGetValue(item,out label))ShowRating(item,label);
+            }
+        }finally{ratingInProgress=false;}
+    }
+    void ShowRating(KeptVocal item,TextBlock label){
+        if(item.Analysis==null)return;
+        var recordedGuide=item.Key==sessionKey||guide==null?guide:SongKey.Guide(originalGuide,item.Key);
+        double value=item.Analysis.Rating(recordedGuide,item.Origin,item.From,item.To);
+        label.Text=value==0?"":value.ToString("0.#")+"/10";
+        label.ToolTip=value==0?null:guide!=null&&guide.Length>0?
+            "Estimated from pitch, timing, steadiness and clipping in this take’s recorded key.":
+            "Estimated from pitch steadiness and clipping. No melody guide available.";
+    }
     void RefreshComp(bool idle){
         var button=Get<CheckBox>("BestTake");
         button.Visibility=!Recording&&(composite!=null||CanCompare())?Visibility.Visible:Visibility.Collapsed;
         if(idle)button.IsChecked=BestActive;
         button.IsEnabled=idle&&!ToolsOpen;
         var rows=Get<StackPanel>("TakeRows");
-        var items=AvailableTakes().Reverse().ToArray();
+        var items=SongTakes().Reverse().ToArray();
         var current=composite==null?activeTake:null;
         rows.IsEnabled=idle&&!ToolsOpen;
-        Btn("ClearTakes").IsEnabled=rows.IsEnabled&&items.Length>0;
+        Btn("ClearTakes").Visibility=cleaningTake==null?Visibility.Visible:Visibility.Collapsed;
+        Btn("ClearTakes").IsEnabled=rows.IsEnabled&&items.Any(t=>t.Key==sessionKey)&&cleaningTake==null;
+        Btn("CancelCleanup").Visibility=cleaningTake==null?Visibility.Collapsed:Visibility.Visible;
+        Btn("CancelCleanup").IsEnabled=cleaningTake!=null&&!cleaningTake.IsCancellationRequested;
         Label("TakeHeader").Text=items.Length==0?"Takes":"Takes ("+items.Length+")";
         Label("NoTakes").Visibility=items.Length==0?Visibility.Visible:Visibility.Collapsed;
-        if(items.Length==0){
-            string song=TakeSong;
-            string keys=String.Join(", ",keeps.Where(t=>String.Equals(t.File,song,StringComparison.OrdinalIgnoreCase))
-                .Select(t=>t.Key).Distinct().OrderBy(k=>k).Select(SongKey.Label));
-            Label("NoTakes").Text=keys.Length>0?"Change singing key to find takes in "+keys+".":
-                TakeDirectory!=null?"Takes save automatically in this project.":"Your takes will appear here.";
-        }
-        if(highlighted!=current||!items.SequenceEqual(shownTakes)){
-            rows.Children.Clear();playingMark=null;highlighted=current;shownTakes=items;
+        if(items.Length==0)Label("NoTakes").Text=TakeDirectory!=null?"Takes save automatically in this project.":"Your takes will appear here.";
+        if(shownKey!=sessionKey||highlighted!=current||!items.SequenceEqual(shownTakes)){
+            shownKey=sessionKey;
+            takeRatings.Clear();rows.Children.Clear();playingMark=null;highlighted=current;shownTakes=items;
             foreach(var item in items)rows.Children.Add(TakeRow(item,item==current));
+        }
+        if(idle&&OnRecord){
+            foreach(var pair in takeRatings)ShowRating(pair.Key,pair.Value);
+            RateTakes();
         }
         if(playingMark!=null)playingMark.Text=play!=null&&!Recording?"Ⅱ":"▶";
     }
@@ -480,13 +587,14 @@ namespace VoiceRoom {
         int left=cutIn,right=cutOut;bool crop=trimMusic;
         punch=null;
         Adopt(joined.Samples,Math.Max(0,-joined.Origin),Math.Max(0,joined.Origin));
+        activeTake.Stitched=true;
         takeShift=0;
         if(left>=0&&right>left){
             cutIn=Math.Min(lead+left,joined.From-joined.Origin);
             cutOut=Math.Max(lead+right,joined.To-joined.Origin);
             trimMusic=crop;
         }
-        await PrepareTake(false);
+        await PrepareTake();
         position=TakePosition(Math.Max(0,joined.From/(double)Hz-1));
         pausedTake=true;ShowPosition();
         if(stage!=null)stage.ShowFrame(VideoPosition(position));
@@ -501,58 +609,175 @@ namespace VoiceRoom {
             bool use=best.IsChecked==true;
             if(!use&&bestUnchanged){bestUnchanged=false;Say("Using this take alone.");}
             else if(use!=BestActive)await CombineTakes();
-            Preferences.Data.DisableAutoBestTake=!BestActive;
-            Preferences.Save();
             best.IsChecked=BestActive;
         };
         Btn("ClearTakes").Click+=delegate{ConfirmRemoval(null);};
+        Btn("CancelCleanup").Click+=delegate{
+            if(cleaningTake==null)return;
+            cleaningTake.Cancel();Btn("CancelCleanup").IsEnabled=false;Say("Stopping take processing…");
+        };
+    }
+    System.Threading.CancellationTokenSource cleaningTake;
+    async Task CleanTakeCopy(KeptVocal item){
+        if(Locked||ToolsOpen||!OnRecord||cleaningTake!=null)return;
+        if((item!=activeTake||composite!=null)&&!await RestoreLane(item))return;
+        var original=activeTake;
+        if(Locked||ToolsOpen||!OnRecord||composite!=null||original==null||original.CleanedFrom!=0||
+            original.Raw==null||!SongTakes().Contains(original))return;
+        var job=cleaningTake=new System.Threading.CancellationTokenSource();
+        int correction=takeShift.HasValue?takeShift.Value*48:original.Correction;
+        const string status="Isolating vocals locally";
+        try{
+            BeforeRecordPlayback();Working("Cleaning take");Say(status+"…");
+            Action<int> report=n=>Win.Dispatcher.BeginInvoke(new Action(()=>{
+                if(cleaningTake!=job||job.IsCancellationRequested)return;
+                Get<ProgressBar>("Progress").Value=n;
+                Say(status+"   "+n+"%");
+            }));
+            var isolated=await Task.Run(()=>Instrumental.CleanTake(original.Raw,job.Token,report));
+            job.Token.ThrowIfCancellationRequested();
+            if(original!=activeTake||!SongTakes().Contains(original))return;
+            cleaningTake=null;Btn("CancelCleanup").Visibility=Visibility.Collapsed;
+            var copy=new KeptVocal{Raw=isolated,File=original.File,Key=original.Key,Recorded=original.Recorded,
+                Start=original.Start,Latency=original.Latency,Correction=correction,
+                Number=SongTakes().Max(t=>t.Number)+1,CleanedFrom=original.Number,
+                From=cutIn,To=cutOut,Crop=trimMusic};
+            copy.Repairs.AddRange(original.Repairs);
+            var playback=await Task.Run(()=>copy.ForKey(sessionKey));
+            string dir=TakeDirectory;
+            if(dir!=null)await Task.Run(()=>ProjectTakes.SaveNew(dir,copy));
+            int? manualShift=takeShift;
+            keeps.Add(copy);
+            Adopt(playback,copy.Latency,copy.Start,copy);
+            takeShift=manualShift;
+            cutIn=copy.From;cutOut=copy.To;trimMusic=copy.Crop;
+            Choose(0);
+            var all=keeps.ToArray();
+            await Task.Run(()=>LimitTakeMemory(all,copy,SessionSamples));
+            Say("Cleaned copy selected. The original is unchanged. "+TakeNotice);
+        }catch(OperationCanceledException){Say("Cleanup cancelled. Your original is unchanged.");}
+        catch(Exception ex){Alert(ex);}
+        finally{cleaningTake=null;job.Dispose();busy=false;Refresh();}
     }
     DockPanel TakeRow(KeptVocal item,bool current){
         var row=new DockPanel{Margin=new Thickness(0,0,0,4)};
         string name=(item.Recorded?"Take ":"Import ")+item.Number;
-        var trash=new Button{Width=29,Height=32,Padding=new Thickness(0),Margin=new Thickness(5,0,0,0),
-            FontFamily=new System.Windows.Media.FontFamily("Segoe MDL2 Assets"),FontSize=15,Content="\uE74D",
-            ToolTip="Remove "+name+(item.Stored!=null?" from this project":" from this session")};
-        trash.SetResourceReference(Control.BackgroundProperty,"SlDangerWash");
-        trash.SetResourceReference(Control.ForegroundProperty,"SlDanger");
-        System.Windows.Automation.AutomationProperties.SetName(trash,"Remove "+name);
-        trash.Click+=delegate{ConfirmRemoval(item);};
-        DockPanel.SetDock(trash,Dock.Right);row.Children.Add(trash);
+        if(item.BoostedFrom>0)name+=" · Processed";
+        else if(item.CleanedFrom>0)name+=" · Clean";
+        string recordedKey=SongKey.Label(item.Key);
+        var more=RowOptions("Take",name,32,0);
+        var menu=more.ContextMenu;
+        var clean=new MenuItem{Header="Clean take",Foreground=BrushFor("UiText"),
+            Template=(ControlTemplate)Win.Resources["CardOption"],IsEnabled=item.Length>=Audio.Rate&&item.CleanedFrom==0,
+            ToolTip="Isolate vocals locally and save a separate copy. The original stays unchanged."};
+        clean.Click+=async delegate{await CleanTakeCopy(item);};
+        menu.Items.Add(clean);
+        var remove=new MenuItem{Header="Remove take…",Foreground=BrushFor("Danger"),
+            Template=(ControlTemplate)Win.Resources["ProjectDelete"]};
+        remove.Click+=delegate{ConfirmRemoval(item);};
+        menu.Items.Add(remove);
+        DockPanel.SetDock(more,Dock.Right);row.Children.Add(more);
         var content=new DockPanel();
         var mark=new TextBlock{Text="▶",Width=21,FontSize=12,VerticalAlignment=VerticalAlignment.Center};
-        mark.SetResourceReference(TextBlock.ForegroundProperty,current?"SlAccentText":"SlSecond");
+        mark.SetResourceReference(TextBlock.ForegroundProperty,"SlUiSecond");
         if(current)playingMark=mark;
         content.Children.Add(mark);
         var time=new TextBlock{Text=Time(item.Length/48000.0),FontSize=12,VerticalAlignment=VerticalAlignment.Center};
         DockPanel.SetDock(time,Dock.Right);content.Children.Add(time);
-        content.Children.Add(new TextBlock{Text=name,FontSize=13,TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center});
-        var listen=new Button{Content=content,Padding=new Thickness(8,0,8,0),Height=32,HorizontalContentAlignment=HorizontalAlignment.Stretch,
-            ToolTip=(current?"Play or pause this take":"Select and play "+name)+(item.Stored!=null?" · Saved in project":" · Session only")};
-        listen.SizeChanged+=delegate{content.Width=Math.Max(40,listen.ActualWidth-20);};
-        listen.SetResourceReference(Control.BackgroundProperty,current?"SlAccentWash":"SlTray");
+        if(HasTrack){
+            var keyLabel=new TextBlock{Text=recordedKey,FontSize=11,Margin=new Thickness(3,0,7,0),VerticalAlignment=VerticalAlignment.Center};
+            keyLabel.SetResourceReference(TextBlock.ForegroundProperty,item.Key==sessionKey?"SlUiSubtle":"SlUiAccentText");
+            DockPanel.SetDock(keyLabel,Dock.Right);content.Children.Add(keyLabel);
+        }
+        if(item.Recorded){
+            var rating=new TextBlock{FontSize=11,Opacity=.78,Margin=new Thickness(4,0,10,0),VerticalAlignment=VerticalAlignment.Center};
+            rating.SetResourceReference(TextBlock.ForegroundProperty,"SlUiSubtle");
+            DockPanel.SetDock(rating,Dock.Right);content.Children.Add(rating);
+            takeRatings[item]=rating;
+        }
+        content.Children.Add(new TextBlock{Text=name,FontSize=14,TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center});
+        var face=new Grid{Height=32};
+        content.Margin=new Thickness(9,0,17,0);
+        face.Children.Add(content);
+        face.Children.Add(new ContentPresenter{Content=current,ContentTemplate=(DataTemplate)Win.Resources["StatusLight"],
+            HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,5,5,0)});
+        var listen=new Button{Content=face,Padding=new Thickness(0),Height=32,FontWeight=FontWeights.Normal,
+            ToolTip=(current?"Play or pause this take":"Select and play "+name)+(item.BoostedFrom>0?" · Processed copy of "+(item.Recorded?"Take ":"Import ")+item.BoostedFrom:item.CleanedFrom>0?" · Vocals isolated from "+(item.Recorded?"Take ":"Import ")+item.CleanedFrom:"")+(HasTrack?" · Recorded in "+recordedKey+" · Playing in "+SongKey.Label(sessionKey):"")+(item.Stored!=null?" · Saved in project":" · Session only")};
+        listen.SizeChanged+=delegate{face.Width=Math.Max(40,listen.ActualWidth);};
+        listen.SetResourceReference(Control.BackgroundProperty,"SlTray");
+        System.Windows.Automation.AutomationProperties.SetItemStatus(listen,current?"Selected":"");
         System.Windows.Automation.AutomationProperties.SetName(listen,"Play or pause "+name+" "+time.Text);
         listen.Click+=async delegate{await ListenToTake(item);};
         row.Children.Add(listen);return row;
     }
     async Task ListenToTake(KeptVocal item){
-        if(Locked||ToolsOpen||!OnRecord||!AvailableTakes().Contains(item))return;
+        if(Locked||ToolsOpen||!OnRecord||!SongTakes().Contains(item))return;
         if(item!=activeTake||composite!=null){
+            if(SelectionLooping){await SwitchLoopTake(item);return;}
             if(!await RestoreLane(item)||!OnRecord)return;
-            if(selected==2)position=Math.Min(seconds,Math.Max(0,(takeStart-result.MixFrom)/48000.0));
         }
         Listen();
     }
+    async Task SwitchLoopTake(KeptVocal item){
+        var player=play;
+        int origin=selected==0||result==null?takeStart-takeDelay+(takeShift??0)*48:result.Shift;
+        int delta=WaveOffset()+origin-item.Origin;
+        int first=(int)Math.Round(MarkA*Audio.Rate)+delta;
+        if(first<0||first>item.Length-player.LoopFrames){
+            Say("That take doesn’t cover the full selection. The current take is still looping.");
+            return;
+        }
+        busy=true;
+        try{
+            var raw=await Task.Run(()=>item.ForKey(sessionKey));
+            if(play!=player||!OnRecord||!SongTakes().Contains(item))return;
+            if(!player.SwitchLoopTake(raw,first))return;
+            CancelUpdate();
+            double left=viewStart,span=viewSpan;
+            AdoptLane(item,raw);
+            player.Volume=ListeningVolume();
+            position=player.Seconds;
+            waveVersion=selected;
+            viewSpan=span;viewStart=span>0?left+delta/(double)Audio.Rate:0;
+            markStart=first/(double)Audio.Rate;
+            markEnd=(first+player.LoopFrames)/(double)Audio.Rate;
+            Draw(raw,1);
+            Say("Looping the same passage on "+(item.Recorded?"Take ":"Import ")+item.Number+".");
+            var all=keeps.ToArray();
+            await Task.Run(()=>LimitTakeMemory(all,item,SessionSamples));
+        }catch(Exception ex){Say("Could not switch the looping take. "+ex.Message);}
+        finally{busy=false;Refresh();}
+    }
+    // Always transpose from the immutable recording. No cumulative pitch
+    // shifts, changes to saved audio, or reuse of a mix from the prior key.
+    async Task<float[]> PrepareTakeKey(int key){
+        if(activeTake==null||key==sessionKey||activeTake.File!=TakeSong)return null;
+        var take=activeTake;
+        return await Task.Run(()=>take.ForKey(key));
+    }
+    void UseTakeKey(float[] samples){
+        if(samples==null)return;
+        source=samples;protectedSource=composite=null;bestUnchanged=false;
+        result=null;dirty=true;saved[1]=saved[2]=false;
+        selected=0;position=Math.Min(position,source.Length/(double)Audio.Rate);
+        Draw(source,1);
+    }
+    void AdoptLane(KeptVocal take,float[] raw){
+        Adopt(raw,take.Latency,take.Start,take);
+        takeShift=(int)Math.Round(take.Correction/48.0);
+        cutIn=take.From;cutOut=take.To;trimMusic=take.Crop;
+    }
     void ConfirmRemoval(KeptVocal item){
         if(Locked||ToolsOpen||!OnRecord)return;
-        var items=AvailableTakes().Where(t=>item==null||t==item).ToArray();
+        var items=(item==null?AvailableTakes():SongTakes().Where(t=>t==item)).ToArray();
         if(items.Length==0)return;
-        string which=item==null?"all "+items.Length+" takes for this song and key":(item.Recorded?"Take ":"Import ")+item.Number;
+        string which=item==null?(items.Length==1?"the only take":"all "+items.Length+" takes")+" for this song and key":(item.Recorded?"Take ":"Import ")+item.Number;
         string scope=items.Any(t=>t.Stored!=null)?"Delete "+which+" from this project, including the auto-saved audio and edits?":"Remove "+which+" from this session?";
         if(RemovalPrompt("Remove takes?",scope,"This cannot be undone. Original imports and exported files stay on disk.","Remove").ShowDialog()==true)
             RemoveSessionTakes(items);
     }
     void RemoveSessionTakes(KeptVocal[] items){
-        if(Locked||ToolsOpen||items.Length==0||items.Any(t=>!AvailableTakes().Contains(t)))return;
+        if(Locked||ToolsOpen||items.Length==0||items.Any(t=>!SongTakes().Contains(t)))return;
         var removed=new List<KeptVocal>();
         try{
             foreach(var item in items){ProjectTakes.Remove(item);removed.Add(item);}
@@ -571,22 +796,20 @@ namespace VoiceRoom {
 
 
     async Task<bool> RestoreLane(KeptVocal take){
-        if(Locked||!AvailableTakes().Contains(take))return false;
+        if(Locked||!SongTakes().Contains(take))return false;
         Working("Restoring");
         try{
             var all=keeps.ToArray();
             var raw=await Task.Run(()=>{
-                var samples=take.Load();
+                var samples=take.ForKey(sessionKey);
                 LimitTakeMemory(all,take,SessionSamples);
                 return samples;
             });
-            Adopt(raw,take.Latency,take.Start,take);
-            takeShift=(int)Math.Round(take.Correction/48.0);
-            cutIn=take.From;cutOut=take.To;trimMusic=take.Crop;
-            await Render();Say(PlaybackNotice??("Restored this take. "+TakeNotice));return true;
+            AdoptLane(take,raw);
+            Choose(0);Say((take.Key==sessionKey?"Original selected. ":"Playing in "+SongKey.Label(sessionKey)+" · Recorded in "+SongKey.Label(take.Key)+". ")+TakeNotice);return true;
         }catch(Exception ex){Recover(ex);return false;}finally{busy=false;Refresh();}
     }
-    async Task PrepareTake(bool compare=true){
+    async Task PrepareTake(){
         var latest=activeTake;var all=keeps.ToArray();
         string dir=TakeDirectory;
         if(dir!=null){
@@ -597,8 +820,9 @@ namespace VoiceRoom {
             }
         }
         await Task.Run(()=>LimitTakeMemory(all,latest,SessionSamples));
-        await Render();
-        if(compare&&!Preferences.Data.DisableAutoBestTake&&CanCompare())await CombineTakes(true);
+        // Audition the saved recording without processing or combining it.
+        if(!latest.Recorded){await Render();return;}
+        Choose(0);Say(TakeNotice);
     }
     async Task CombineTakes(bool automatic=false){
         if((!automatic&&Locked)||!Have)return;

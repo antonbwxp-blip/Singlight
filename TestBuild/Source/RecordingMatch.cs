@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Collections.Generic;
 
 namespace Singlight {
@@ -228,6 +229,10 @@ namespace Singlight {
                 r.Supported.Add(i);continue;
             }
             r.Disputed.Add(row);
+            var line=r.Lines[row];
+            int index=i-r.Starts[row];
+            if(index>=0&&index<Regex.Matches(line.Text,@"\S+").Count)
+                line.UncertainWords=(line.UncertainWords??new int[0]).Concat(new[]{index}).Distinct().ToArray();
         }
     }
     static void CompareReadings(Reading a,Reading b){

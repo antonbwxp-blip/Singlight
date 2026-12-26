@@ -8,6 +8,7 @@ namespace VoiceRoom {
  // Identical swatch layout for the two independent color selectors.
  internal class PaletteItem {
     public string Name{get;private set;}
+    public string ThemeGroup{get{return ThemePalette.GroupFor(Name);}}
     public Brush BaseColor{get;private set;}
     public Brush First{get;private set;}
     public Brush Second{get;private set;}
@@ -33,15 +34,18 @@ namespace VoiceRoom {
             Item=new PaletteItem(name,Colors["Canvas"],Colors["Accent"],Colors["Second"],Colors["Coral"]);
         }
         internal Look(string name,string tones,string pending=null,string accentText=null,string leadIn=null,
-            string recordPaper=null,string recordLogo=null,string playedInk=null,Color? pendingBase=null){
+            string recordPaper=null,string recordLogo=null,string playedInk=null,Color? pendingBase=null,string vinyl=null){
             if(pending!=null)PendingInk=(Color)ColorConverter.ConvertFromString("#"+pending);
             var keys=Roles.Split(' ');var values=tones.Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
             if(keys.Length!=values.Length)throw new ArgumentException(name);
             for(int i=0;i<keys.Length;i++)Colors[keys[i]]=(Color)ColorConverter.ConvertFromString("#"+values[i]);
+            Colors["Vinyl"]=vinyl==null?DefaultVinyl:(Color)ColorConverter.ConvertFromString("#"+vinyl);
             Colors["RecordPaper"]=recordPaper!=null?(Color)ColorConverter.ConvertFromString("#"+recordPaper):LabelPaper(Colors["Accent"],Colors["Second"],Colors["Panel"].R>145);
             Colors["RecordLogo"]=recordLogo!=null?(Color)ColorConverter.ConvertFromString("#"+recordLogo):LabelLogo(Colors["RecordPaper"]);
             // Deep fills can use lighter ink for small labels and icons.
             Colors["AccentText"]=accentText==null?Colors["Accent"]:(Color)ColorConverter.ConvertFromString("#"+accentText);
+            foreach(string key in new[]{"Text","Subtle","Accent","Second","AccentText"})Colors["Ui"+key]=Colors[key];
+            Colors["ButtonText"]=Colors["UiText"];
             Colors["PlayedInk"]=playedInk!=null?(Color)ColorConverter.ConvertFromString("#"+playedInk):PlayedColor(Colors["AccentText"],Colors["Panel"]);
             Colors["RecordingLight"]=DefaultRecordingLight;
             Colors["RepeatLight"]=DefaultRepeatLight(Colors["Accent"]);
@@ -54,6 +58,12 @@ namespace VoiceRoom {
             Colors["SheetSelection"]=SelectionColor(Colors["Accent"],Colors["Panel"]);
             Colors["LivePreview"]=Colors["Accent"];
             Colors["LivePreviewText"]=Colors["OnAccent"];
+            Colors["FolderIcon"]=Colors["Second"];
+            Colors["TabTrack"]=Colors["Track"];
+            Colors["TabShadow"]=System.Windows.Media.Colors.Black;
+            Colors["TabRim"]=System.Windows.Media.Colors.White;
+            Colors["SwitchOff"]=Colors["Tray"];
+            Colors["SwitchOn"]=DefaultSwitchOn(Colors["Accent"],Colors["Tray"],Colors["Text"]);
             Colors["SliderShadow"]=Colors["ToggleShadow"]=System.Windows.Media.Colors.Black;
             Colors["LeadIn"]=leadIn==null?(Colors["Panel"].R>145?Color.FromRgb(64,64,64):Color.FromRgb(208,208,208)):
                 (Color)ColorConverter.ConvertFromString("#"+leadIn);
@@ -62,6 +72,10 @@ namespace VoiceRoom {
     }
     internal static readonly Color DefaultRecordingLight=Color.FromRgb(186,56,63);
     internal static Color OffColor(Color face){return Blend(face,Colors.Black,.45);}
+    internal static Color DefaultSwitchOn(Color accent,Color tray,Color text){
+        double contrast=Math.Abs(.299*(accent.R-tray.R)+.587*(accent.G-tray.G)+.114*(accent.B-tray.B));
+        return contrast>=65?accent:Blend(accent,text,.62);
+    }
     internal static Color DefaultRepeatLight(Color accent){
         // Lift dark preset accents, but keep explicit user colors exact.
         int peak=Math.Max(accent.R,Math.Max(accent.G,accent.B));
@@ -92,45 +106,128 @@ namespace VoiceRoom {
         brush.Freeze();return brush;
     }
     // Used only to restore custom copies saved before Black was retired.
+    internal static Color DefaultVinyl{get{return Color.FromRgb(10,12,20);}}
     internal static readonly Look LegacyBlack=new Look("Black","000000 060101 020000 0C0202 100302 3C120F 240A08 210907 75241F  B60C1C B20C1B  6A211C DC383C 100303  B10C1C 000000 050101 A83C32  461512 D3363A D03539 220A08",pending:"C60A1C",accentText:"B60C1C",leadIn:"6A0A0B");
+    static Look MonoWhite(){
+        var look=new Look("Mono White","E8E8E8 FFFFFF E0E0E0 E7E7E7 D0D0D0 D4D4D4 E6E6E6 DDDDDD B8B8B8 888888 7F7F7F B6B6B6 414141 D2D2D2 9D9D9D 7F7F7F D6D6D6 B2B2B2 D9D9D9 944848 777777 E3E3E3",
+            pending:"A2A2A2",accentText:"9B9B9B",leadIn:"616161",recordPaper:"DDDCDC",recordLogo:"C1C1C1",playedInk:"CACACA",vinyl:"FFFFFF");
+        look.Colors["ButtonText"]=Color.FromRgb(105,105,105);
+        look.Colors["SheetSecond"]=(Color)ColorConverter.ConvertFromString("#525252");
+        look.Colors["RecordingLight"]=(Color)ColorConverter.ConvertFromString("#BB4248");
+        look.Colors["RecordingOff"]=(Color)ColorConverter.ConvertFromString("#727272");
+        look.Colors["LivePreview"]=(Color)ColorConverter.ConvertFromString("#D3D2D2");
+        look.Colors["LivePreviewText"]=(Color)ColorConverter.ConvertFromString("#707070");
+        look.Colors["TabShadow"]=look.Colors["SliderShadow"]=(Color)ColorConverter.ConvertFromString("#2F2F2F");
+        look.Colors["ToggleShadow"]=(Color)ColorConverter.ConvertFromString("#D2D2D2");
+        look.Colors["RepeatLight"]=(Color)ColorConverter.ConvertFromString("#B1FFE1");
+        look.Colors["RecordMe"]=(Color)ColorConverter.ConvertFromString("#858585");
+        look.Colors["SheetSelection"]=(Color)ColorConverter.ConvertFromString("#314F6D");
+        look.Colors["SmartText"]=(Color)ColorConverter.ConvertFromString("#6F6F6F");
+        look.Colors["SwitchOn"]=(Color)ColorConverter.ConvertFromString("#919191");
+        return look;
+    }
+    static Look MonoBlack(){
+        var look=new Look("Mono Black","111111 111111 131313 161616 131313 2F2F2F 3C3C3C 2B2B2B 424242 9B9B9B 9C9C9C 232323 707070 181818 5C5C5C EAEAEA 363636 525252 1B1B1B 411C1C FFFFFF 222222",
+            pending:"6E6E6E",accentText:"949494",leadIn:"EDEDED",recordPaper:"333335",recordLogo:"25221E",playedInk:"3C3C3C",vinyl:"000000");
+        look.Colors["ButtonText"]=Color.FromRgb(186,186,186);
+        look.Colors["RecordingLight"]=(Color)ColorConverter.ConvertFromString("#B5373D");
+        look.Colors["RecordingOff"]=(Color)ColorConverter.ConvertFromString("#171717");
+        look.Colors["SliderShadow"]=(Color)ColorConverter.ConvertFromString("#111111");
+        look.Colors["ToggleShadow"]=(Color)ColorConverter.ConvertFromString("#111111");
+        look.Colors["RepeatLight"]=(Color)ColorConverter.ConvertFromString("#794700");
+        look.Colors["RecordMe"]=(Color)ColorConverter.ConvertFromString("#464646");
+        look.Colors["RecordSecond"]=(Color)ColorConverter.ConvertFromString("#C3C3C3");
+        look.Colors["SheetSecond"]=(Color)ColorConverter.ConvertFromString("#C3C3C3");
+        look.Colors["SheetSelection"]=(Color)ColorConverter.ConvertFromString("#DCE6EF");
+        look.Colors["SwitchOn"]=(Color)ColorConverter.ConvertFromString("#505050");
+        look.Colors["TabTrack"]=(Color)ColorConverter.ConvertFromString("#282828");
+        look.Colors["TabShadow"]=(Color)ColorConverter.ConvertFromString("#111111");
+        look.Colors["TabRim"]=(Color)ColorConverter.ConvertFromString("#AFAFAF");
+        return look;
+    }
+    static Look DarkRed(){
+        var look=new Look("Dark Red","1B0000 170303 0D0D0D 180505 080202 270C0A 1C0706 2C0D09 4F1916 A61105 880914 59130D 200607 140404 860915 0A0A0A 120202 94251B 2D0E0C C42A2E BE2B2F 1A0906",
+            pending:"9C0816",accentText:"8B0915",leadIn:"450607",recordPaper:"4A0C0F",recordLogo:"261815",playedInk:"4C151B",vinyl:"160305");
+        look.Colors["RecordingLight"]=(Color)ColorConverter.ConvertFromString("#8E2C31");
+        look.Colors["RecordingOff"]=(Color)ColorConverter.ConvertFromString("#130502");
+        look.Colors["SliderShadow"]=(Color)ColorConverter.ConvertFromString("#070707");
+        look.Colors["ToggleShadow"]=(Color)ColorConverter.ConvertFromString("#070707");
+        look.Colors["RepeatLight"]=(Color)ColorConverter.ConvertFromString("#A41E2C");
+        look.Colors["SheetSelection"]=(Color)ColorConverter.ConvertFromString("#E8756D");
+        look.Colors["SmartButton"]=(Color)ColorConverter.ConvertFromString("#201918");
+        look.Colors["SmartText"]=(Color)ColorConverter.ConvertFromString("#971C21");
+        look.Colors["SwitchOn"]=(Color)ColorConverter.ConvertFromString("#88281E");
+        look.Colors["TabShadow"]=(Color)ColorConverter.ConvertFromString("#070707");
+        look.Colors["TabRim"]=(Color)ColorConverter.ConvertFromString("#646464");
+        return look;
+    }
+    static Look MonoGrey(){
+        var look=new Look("Mono Grey","AAAAAA AEAEAE A2A2A2 9C9C9D 9C9C9D A8ACB0 9DA2A6 A8ABAD C2C5CA 555555 596270 E6E7E9 727C88 989A9B 9FA6B0 687588 AAAAAA D0D0D0 C4C9CF 637486 DDE5EE 9D9D9D",
+            pending:"CDCFD0",accentText:"727272",leadIn:"D5D5D5",recordPaper:"C3C5C8",recordLogo:"5F5D66",playedInk:"74787B",vinyl:"31373F");
+        look.Colors["RecordingLight"]=(Color)ColorConverter.ConvertFromString("#D87E82");
+        look.Colors["RecordingOff"]=(Color)ColorConverter.ConvertFromString("#7F878B");
+        look.Colors["LivePreview"]=(Color)ColorConverter.ConvertFromString("#E8E8E8");
+        look.Colors["LivePreviewText"]=(Color)ColorConverter.ConvertFromString("#727C88");
+        look.Colors["SliderShadow"]=(Color)ColorConverter.ConvertFromString("#696969");
+        look.Colors["ToggleShadow"]=(Color)ColorConverter.ConvertFromString("#696969");
+        look.Colors["RepeatLight"]=(Color)ColorConverter.ConvertFromString("#DDE1E0");
+        look.Colors["RecordMe"]=(Color)ColorConverter.ConvertFromString("#DEDFE2");
+        look.Colors["RecordSecond"]=(Color)ColorConverter.ConvertFromString("#CED2D6");
+        look.Colors["SheetMe"]=(Color)ColorConverter.ConvertFromString("#CECECE");
+        look.Colors["SheetSecond"]=(Color)ColorConverter.ConvertFromString("#8A8A8A");
+        look.Colors["SheetSelection"]=(Color)ColorConverter.ConvertFromString("#D2D2D2");
+        look.Colors["SmartButton"]=(Color)ColorConverter.ConvertFromString("#9B9B9B");
+        look.Colors["SmartText"]=(Color)ColorConverter.ConvertFromString("#626262");
+        look.Colors["SwitchOn"]=(Color)ColorConverter.ConvertFromString("#B9B9B9");
+        look.Colors["SwitchOff"]=(Color)ColorConverter.ConvertFromString("#93969C");
+        look.Colors["TabTrack"]=(Color)ColorConverter.ConvertFromString("#999999");
+        look.Colors["TabShadow"]=(Color)ColorConverter.ConvertFromString("#696969");
+        look.Colors["TabRim"]=(Color)ColorConverter.ConvertFromString("#E8E8E8");
+        look.Colors["UiText"]=(Color)ColorConverter.ConvertFromString("#606060");
+        look.Colors["ButtonText"]=Color.FromRgb(73,73,73);
+        look.Colors["UiSubtle"]=(Color)ColorConverter.ConvertFromString("#6A7383");
+        look.Colors["UiAccent"]=(Color)ColorConverter.ConvertFromString("#E6E7E9");
+        look.Colors["UiSecond"]=(Color)ColorConverter.ConvertFromString("#59636E");
+        look.Colors["UiAccentText"]=(Color)ColorConverter.ConvertFromString("#828282");
+        look.Colors["FolderIcon"]=(Color)ColorConverter.ConvertFromString("#40464E");
+        return look;
+    }
     internal static readonly Look[] All={
-        new Look("Mono White","E8E8E8 FCFCFC E0E0E0 E7E7E7 D0D0D0 D4D4D4 E6E6E6 B4B4B4 B8B8B8 262626 7F7F7F 818181 E8E8E8 D2D2D2 1F1313 E8E8E8 D6D6D6 959595 D9D9D9 944848 777777 E3E3E3",
-            pending:"A2A2A2",accentText:"9B9B9B",leadIn:"616161",recordPaper:"C1BFBF",recordLogo:"A39FA6",playedInk:"545454"),
-        new Look("Mono Black","000000 0E0E0E 161616 171717 3D3D3D 444444 525252 404040 888888 A5A5A5 8E8E8E 2E2E2E 767676 242424 A6A6A6 CCCCCC 4C4C4C 818181 292929 5F2828 FFFFFF 353535",
-            pending:"969696",accentText:"898989",leadIn:"D0D0D0",recordPaper:"48484B",recordLogo:"D3D0CA",playedInk:"353535"),
-        new Look("Mono Grey","505255 56595C 46484B 5B5F64 63676C 80858B 70757A 81868B B3B8BF FAFCFE DEE2E7 FAFCFF 202327 5D636A C2C7CC 16191D 565A5E E1E5E9 ADB5BD 111417 F5F7FA 686B6F","B8C0C9"),
-        new Look("Studio",  "333439 393A45 2E3039 3E404B 464754 545566 494C5A 535466 6F728B  F6F3F0 C4C8D9  80DEB6 122D26 394D49  D3C8FF 241E34 4E4B64 BAAAF8  FF896F 291A20 FFAE9F 4A3A45"),
-        new Look("Dark Red","1A0000 180404 0A0A0A 1C0505 210604 3C120F 240A08 45130F 75241F  FA7B70 B20C1B  811B14 2E0809 100303  B10C1C 000000 050101 A83C32  461512 D3363A D03539 220A08",pending:"C60A1C",accentText:"B60C1C",leadIn:"6A0A0B"),
-        new Look("Daylight","D4E0ED E4EDF7 DCE7F2 CEDBEA CAD8E7 ACBFD6 C4D3E4 BECEE1 5E7289  15273E 435974  006765 FFFFFF D5EBEC  5142A6 FFFFFF E2E4F8 6755BA  C63F37 FFFFFF A32A38 EFE1E8"),
-        new Look("Lagoon",  "2E354A 344056 2A354A 374962 3C536F 567291 475A75 556F89 7493B1  F3F9FF BED1E7  5FDED5 09292D 2B4E57  94C8FF 092344 395072 75B6FB  FFB989 362410 FFA494 583C4A"),
-        new Look("Mulberry","3C3343 47374E 3C2F42 503B51 5B445F 7C5C7E 664967 765476 A080A7  FFF3FA DDC7D5  F4A7C3 391529 613A4E  F8D6A3 301B26 5D4651 F1BD8A  FF917B 3A1422 FFB499 613947"),
-        new Look("Grove",   "2F3D3A 344844 2A3D3A 39504B 405A53 5C766E 4A665E 59766D 7C9D92  F5F4E4 C3D6CA  C4E699 192A17 44593D  83DDCB 10352A 355950 71CEBB  FFB573 322217 FFA995 58433A"),
-        new Look("Linen",   "E1D8C1 F0E9D8 E9E1CD DCD3BC D8D0B8 BDB69D D3CBB3 CEC6AE 6E6957  302D22 5C5645  38603D FFFFFF DEE3CC  8B4528 FFFFFF EDDCC8 9F552E  AB374B FFFFFF 9E2947 F0DBD4"),
-        new Look("Bloom",   "EAD2DE F5E4EC F0DBE5 E7CCD9 E5C7D5 D4A5B9 E1C0D0 DEBACA 905772  411D31 704259  9F285B FFFFFF F4D6E3  713F8B FFFFFF EEDBEE 924F95  B23429 FFFFFF A51A40 F7DBE1"),
-        new Look("Seafoam", "C7E2D7 DEF0E7 D3E9DF C0DDD2 BBD9CE 95BDB0 B4D4C8 ACCEC2 487264  113833 385F59  006657 FFFFFF C3EAD8  185788 FFFFFF D0E7EB 2772A1  BA3C28 FFFFFF 972439 EAE1DD"),
-        new Look("Wisteria","DAD3EC EDE7FA E4DDF3 D5CDE9 D1C9E7 B6A9D8 CCC3E4 C7BCE1 6E6094  2B2048 534772  6232A0 FFFFFF E3D6F8  135A7E FFFFFF DBE2F4 1F6F93  B12A57 FFFFFF 952144 EFDCED"),
-        new Look("Sorbet",  "EDD4B5 F8E8D2 F3DEC4 EACFAD E7CBA8 D5AE7E E4C5A0 E0BF97 866038  452814 684529  973712 FFFFFF F8DAC0  126062 FFFFFF DFE6D7 187577  B82A44 FFFFFF A31736 F8DCCF"),
-        new Look("Afterglow","403441 4B3A47 3E303C 573D4D 644352 885C6E 714D5D 845767 B37B92 FFF4ED E2C9C8 FFB46B 311D13 674838 F398BE 331528 653A4E E38BB5 FF856C 341814 FFAB9D 62383D"),
-        new Look("Moonstone","35384A 3D4059 33364C 434765 474D6A 636B93 555A7B 5E648A 8C92C5 F5F5FF CCD0F0 C5B0FF 221744 534874 83E1F4 092E3E 37526A 74CBE5 FF91AA 390E23 FFABAE 603749"),
-        new Look("Espresso","3E3936 4B423D 3D3634 534942 5D5149 78665A 6D5A4E 826B5D A8917B FFF6E6 DFCCB7 EDC482 302310 60513B 9CDCCD 102C28 3B5751 83CABB FF936E 381D12 FFAC98 623F3A"),
-        new Look("Glacier","C7DFEC DBEDF6 D1E6F1 C0DAE8 BBD6E5 97B8CF B4D0E1 ADCADC 436E87  0F2D48 3B5973  005D91 FFFFFF CDE5F5  58448D FFFFFF DBE0F3 63549D  B62D52 FFFFFF A12543 EAE0EB"),
-        new Look("Pistachio","D4E0BC E8EFD9 DEE8CB CDDAB5 C8D6B0 A1B789 C0D0A8 B8CAA0 5C6F48  25361D 485C39  3E621E FFFFFF D9E9C0  67428C FFFFFF E4E1E4 7A559C  B63D2F FFFFFF A32E34 EFE3D1"),
-        new Look("Porcelain","D9D8D6 EAE9E7 E2E1DF D4D3D1 D0CFCE B4B4B5 CBCAC9 C5C5C4 69686C  20212B 55545E  253D78 FFFFFF DCE1ED  883951 FFFFFF ECDCE0 99506A  AD3231 FFFFFF 9B2434 EEDDDF"),
-        new Look("Black Gold","2D2D2D 353534 2D2D2C 3D3D3A 464540 736E61 5B584D 736F62 9F967E FFF9E6 DAD2BD F6D06D 281E03 554B30 E8E5DB 141411 484844 D8C9A3 FF9076 2B1009 FFA995 573A32"),
-        new Look("Neon Tide","28393F 2B454E 243940 2D4E59 2F5964 4A727D 3C636E 497482 71A9B6 E9FDFF BFDDE2 4FF0DD 032C2C 225857 B2CAFF 10244B 394E6E 79B7FF FF83B7 370D23 FFA0AE 5B3847"),
-        new Look("Velvet","402E36 4E323F 402B35 5A3544 693B4C 8F5868 744256 8F5468 B1768A FFF4F2 EECCD3 FFA4AC 380D1A 6C3345 FAD17F 30200A 604730 F1C575 FF866C 360D09 FFB1A0 663531"),
-        new Look("Ultraviolet","383050 40345E 352D51 493C69 56437A 7560A1 604E8B 7762A1 A48BD0 F9F5FF DDCFFB DEACFF 300D4C 603A77 7BF2E5 062D32 2C5560 63DBE5 FFA475 341505 FFACB1 633654"),
-        new Look("Marigold","EAD799 F7EBC4 F1E1AF E5D190 E1CD89 C6AC56 DCC67F D7C075 776829  35270C 5F5025  804200 FFFFFF F7DC98  174F70 FFFFFF DEE4D2 23668B  A42A34 FFFFFF 922235 F7D8C1"),
-        new Look("Blueberry","CED7F2 E2E9FA D8E0F6 C6D0EF C1CCEC 96A8DA B8C5E9 B0BEE5 516493  19254E 394F7D  293EA1 FFFFFF D4DCFA  8B285E FFFFFF E8DBF1 A03C74  B33242 FFFFFF 981F39 EDDDEC"),
-        new Look("Rosewood","E4CEC2 F4E4DA ECD9CE DFC6B9 DBC0B3 BF9585 D6B8AA D0AFA1 7C5446  3C1F1B 6C4038  87302B FFFFFF F5D7CD  14574C FFFFFF DBE2D7 246B5F  A92A45 FFFFFF 93203B F1D6D5"),
-        new Look("Silver Sage","CADCD3 E1ECE6 D6E4DD C2D5CC BDD1C7 92ADA1 B4CAC0 ACC3B8 4C6B5D  142F2A 3F5A51  215345 FFFFFF CCE4D9  523A77 FFFFFF DCDDE7 705294  A0332F FFFFFF 922634 EBDED9"),
-        new Look("Neon Road","2B333F 2C3B4B 273340 2E4354 324A5E 4C6A83 3C556A 48647C 6492A9  E9FDFF BDD7E3  42F9E7 042524 265054  FF9387 351416 5D3C45 FF8276  FF5748 270908 FFAB9D 603548"),
-        new Look("Midnight City","312D45 393353 2F2A48 40365F 4B3D6B 715E96 5C4978 625384 9175B3  F8F4FF D2C8ED  FFC376 291627 5C4451  F496CF 350D29 60395E EB68BC  AB94FF 1F103C FFA9AD 61354E"),
-        new Look("Solar Eclipse","362D31 412F35 36292D 4C3336 5C3B37 8C5749 6E413D 7F5146 BA6F4F  FFF4E9 E8C9B8  FFAC52 321203 643D2C  FF9064 300D08 683530 FF8F39  FF5632 290907 FFA68D 64312D"),
-        new Look("Golden Peaks","33394A 373F54 2F364A 3C465E 455068 666E86 555D74 666D82 949CAB  FFF8E8 D1D5E3  FFDC72 2E2107 584D3B  FF9667 311307 604444 FA903E  FF7454 310F07 FFAE98 613F48"),
-        new Look("Meteor Orbit","332C45 3D3153 332A47 463562 4F3B70 7757A2 5F4881 725596 9C78C6  F9F5FF DBCBF2  64EEFF 062335 274B5E  F68BCE 370D29 63365C BA96FF  EA60BA 320C29 FFA0B4 63344E"),
-        new Look("Frozen Peaks","2A313B 2F3B4D 273240 334358 3A4D66 546E8E 435974 516885 7C9DBD  F1FAFF C7D8ED  A0EDFF 0A2736 315165  B2BDF6 161C3D 3D4669 8A96CE  79AADE 091A34 FFAEBE 583C4C"),
-        new Look("Aurora Tide","2A343E 2B3F47 26353D 2D4951 32535C 4B727C 3A5C65 476C77 669BA7  ECFFF8 BEDFDC  75FFB0 082C21 265847  CF9DFF 230C3A 4B3A63 20DDB2  BB7DFF 210B39 FFA4B4 593949")
+        MonoWhite(),
+        MonoBlack(),
+        MonoGrey(),
+        new Look("Studio",  "333439 393A45 2E3039 3E404B 464754 545566 494C5A 535466 6F728B  F6F3F0 C4C8D9  80DEB6 122D26 394D49  D3C8FF 241E34 4E4B64 BAAAF8  FF896F 291A20 FFAE9F 4A3A45",vinyl:"24203F"),
+        DarkRed(),
+        new Look("Daylight","D4E0ED E4EDF7 DCE7F2 CEDBEA CAD8E7 ACBFD6 C4D3E4 BECEE1 5E7289  15273E 435974  006765 FFFFFF D5EBEC  5142A6 FFFFFF E2E4F8 6755BA  C63F37 FFFFFF A32A38 EFE1E8",vinyl:"17375A"),
+        new Look("Lagoon",  "2E354A 344056 2A354A 374962 3C536F 567291 475A75 556F89 7493B1  F3F9FF BED1E7  5FDED5 09292D 2B4E57  94C8FF 092344 395072 75B6FB  FFB989 362410 FFA494 583C4A",vinyl:"086574"),
+        new Look("Mulberry","3C3343 47374E 3C2F42 503B51 5B445F 7C5C7E 664967 765476 A080A7  FFF3FA DDC7D5  F4A7C3 391529 613A4E  F8D6A3 301B26 5D4651 F1BD8A  FF917B 3A1422 FFB499 613947",vinyl:"782448"),
+        new Look("Grove",   "2F3D3A 344844 2A3D3A 39504B 405A53 5C766E 4A665E 59766D 7C9D92  F5F4E4 C3D6CA  C4E699 192A17 44593D  83DDCB 10352A 355950 71CEBB  FFB573 322217 FFA995 58433A",vinyl:"164935"),
+        new Look("Linen",   "E1D8C1 F0E9D8 E9E1CD DCD3BC D8D0B8 BDB69D D3CBB3 CEC6AE 6E6957  302D22 5C5645  38603D FFFFFF DEE3CC  8B4528 FFFFFF EDDCC8 9F552E  AB374B FFFFFF 9E2947 F0DBD4",vinyl:"643723"),
+        new Look("Bloom",   "EAD2DE F5E4EC F0DBE5 E7CCD9 E5C7D5 D4A5B9 E1C0D0 DEBACA 905772  411D31 704259  9F285B FFFFFF F4D6E3  713F8B FFFFFF EEDBEE 924F95  B23429 FFFFFF A51A40 F7DBE1",vinyl:"9A335E"),
+        new Look("Seafoam", "C7E2D7 DEF0E7 D3E9DF C0DDD2 BBD9CE 95BDB0 B4D4C8 ACCEC2 487264  113833 385F59  006657 FFFFFF C3EAD8  185788 FFFFFF D0E7EB 2772A1  BA3C28 FFFFFF 972439 EAE1DD",vinyl:"155B54"),
+        new Look("Wisteria","DAD3EC EDE7FA E4DDF3 D5CDE9 D1C9E7 B6A9D8 CCC3E4 C7BCE1 6E6094  2B2048 534772  6232A0 FFFFFF E3D6F8  135A7E FFFFFF DBE2F4 1F6F93  B12A57 FFFFFF 952144 EFDCED",vinyl:"573987"),
+        new Look("Sorbet",  "EDD4B5 F8E8D2 F3DEC4 EACFAD E7CBA8 D5AE7E E4C5A0 E0BF97 866038  452814 684529  973712 FFFFFF F8DAC0  126062 FFFFFF DFE6D7 187577  B82A44 FFFFFF A31736 F8DCCF",vinyl:"AD4B2B"),
+        new Look("Afterglow","403441 4B3A47 3E303C 573D4D 644352 885C6E 714D5D 845767 B37B92 FFF4ED E2C9C8 FFB46B 311D13 674838 F398BE 331528 653A4E E38BB5 FF856C 341814 FFAB9D 62383D",vinyl:"963A43"),
+        new Look("Moonstone","35384A 3D4059 33364C 434765 474D6A 636B93 555A7B 5E648A 8C92C5 F5F5FF CCD0F0 C5B0FF 221744 534874 83E1F4 092E3E 37526A 74CBE5 FF91AA 390E23 FFABAE 603749",vinyl:"514888"),
+        new Look("Espresso","3E3936 4B423D 3D3634 534942 5D5149 78665A 6D5A4E 826B5D A8917B FFF6E6 DFCCB7 EDC482 302310 60513B 9CDCCD 102C28 3B5751 83CABB FF936E 381D12 FFAC98 623F3A",vinyl:"361D14"),
+        new Look("Glacier","C7DFEC DBEDF6 D1E6F1 C0DAE8 BBD6E5 97B8CF B4D0E1 ADCADC 436E87  0F2D48 3B5973  005D91 FFFFFF CDE5F5  58448D FFFFFF DBE0F3 63549D  B62D52 FFFFFF A12543 EAE0EB",vinyl:"265D85"),
+        new Look("Pistachio","D4E0BC E8EFD9 DEE8CB CDDAB5 C8D6B0 A1B789 C0D0A8 B8CAA0 5C6F48  25361D 485C39  3E621E FFFFFF D9E9C0  67428C FFFFFF E4E1E4 7A559C  B63D2F FFFFFF A32E34 EFE3D1",vinyl:"47642C"),
+        new Look("Porcelain","D9D8D6 EAE9E7 E2E1DF D4D3D1 D0CFCE B4B4B5 CBCAC9 C5C5C4 69686C  20212B 55545E  253D78 FFFFFF DCE1ED  883951 FFFFFF ECDCE0 99506A  AD3231 FFFFFF 9B2434 EEDDDF",vinyl:"203969"),
+        new Look("Black Gold","2D2D2D 353534 2D2D2C 3D3D3A 464540 736E61 5B584D 736F62 9F967E FFF9E6 DAD2BD F6D06D 281E03 554B30 E8E5DB 141411 484844 D8C9A3 FF9076 2B1009 FFA995 573A32",vinyl:"745018"),
+        new Look("Neon Tide","28393F 2B454E 243940 2D4E59 2F5964 4A727D 3C636E 497482 71A9B6 E9FDFF BFDDE2 4FF0DD 032C2C 225857 B2CAFF 10244B 394E6E 79B7FF FF83B7 370D23 FFA0AE 5B3847",vinyl:"007C84"),
+        new Look("Velvet","402E36 4E323F 402B35 5A3544 693B4C 8F5868 744256 8F5468 B1768A FFF4F2 EECCD3 FFA4AC 380D1A 6C3345 FAD17F 30200A 604730 F1C575 FF866C 360D09 FFB1A0 663531",vinyl:"790F30"),
+        new Look("Ultraviolet","383050 40345E 352D51 493C69 56437A 7560A1 604E8B 7762A1 A48BD0 F9F5FF DDCFFB DEACFF 300D4C 603A77 7BF2E5 062D32 2C5560 63DBE5 FFA475 341505 FFACB1 633654",vinyl:"6122A0"),
+        new Look("Marigold","EAD799 F7EBC4 F1E1AF E5D190 E1CD89 C6AC56 DCC67F D7C075 776829  35270C 5F5025  804200 FFFFFF F7DC98  174F70 FFFFFF DEE4D2 23668B  A42A34 FFFFFF 922235 F7D8C1",vinyl:"9E5510"),
+        new Look("Blueberry","CED7F2 E2E9FA D8E0F6 C6D0EF C1CCEC 96A8DA B8C5E9 B0BEE5 516493  19254E 394F7D  293EA1 FFFFFF D4DCFA  8B285E FFFFFF E8DBF1 A03C74  B33242 FFFFFF 981F39 EDDDEC",vinyl:"283B90"),
+        new Look("Rosewood","E4CEC2 F4E4DA ECD9CE DFC6B9 DBC0B3 BF9585 D6B8AA D0AFA1 7C5446  3C1F1B 6C4038  87302B FFFFFF F5D7CD  14574C FFFFFF DBE2D7 246B5F  A92A45 FFFFFF 93203B F1D6D5",vinyl:"782B26"),
+        new Look("Silver Sage","CADCD3 E1ECE6 D6E4DD C2D5CC BDD1C7 92ADA1 B4CAC0 ACC3B8 4C6B5D  142F2A 3F5A51  215345 FFFFFF CCE4D9  523A77 FFFFFF DCDDE7 705294  A0332F FFFFFF 922634 EBDED9",vinyl:"33574F"),
+        new Look("Neon Road","2B333F 2C3B4B 273340 2E4354 324A5E 4C6A83 3C556A 48647C 6492A9  E9FDFF BDD7E3  42F9E7 042524 265054  FF9387 351416 5D3C45 FF8276  FF5748 270908 FFAB9D 603548",vinyl:"006777"),
+        new Look("Midnight City","312D45 393353 2F2A48 40365F 4B3D6B 715E96 5C4978 625384 9175B3  F8F4FF D2C8ED  FFC376 291627 5C4451  F496CF 350D29 60395E EB68BC  AB94FF 1F103C FFA9AD 61354E",vinyl:"662E72"),
+        new Look("Solar Eclipse","362D31 412F35 36292D 4C3336 5C3B37 8C5749 6E413D 7F5146 BA6F4F  FFF4E9 E8C9B8  FFAC52 321203 643D2C  FF9064 300D08 683530 FF8F39  FF5632 290907 FFA68D 64312D",vinyl:"872906"),
+        new Look("Golden Peaks","33394A 373F54 2F364A 3C465E 455068 666E86 555D74 666D82 949CAB  FFF8E8 D1D5E3  FFDC72 2E2107 584D3B  FF9667 311307 604444 FA903E  FF7454 310F07 FFAE98 613F48",vinyl:"AC651B"),
+        new Look("Meteor Orbit","332C45 3D3153 332A47 463562 4F3B70 7757A2 5F4881 725596 9C78C6  F9F5FF DBCBF2  64EEFF 062335 274B5E  F68BCE 370D29 63365C BA96FF  EA60BA 320C29 FFA0B4 63344E",vinyl:"4229A0"),
+        new Look("Frozen Peaks","2A313B 2F3B4D 273240 334358 3A4D66 546E8E 435974 516885 7C9DBD  F1FAFF C7D8ED  A0EDFF 0A2736 315165  B2BDF6 161C3D 3D4669 8A96CE  79AADE 091A34 FFAEBE 583C4C",vinyl:"30699C"),
+        new Look("Aurora Tide","2A343E 2B3F47 26353D 2D4951 32535C 4B727C 3A5C65 476C77 669BA7  ECFFF8 BEDFDC  75FFB0 082C21 265847  CF9DFF 230C3A 4B3A63 20DDB2  BB7DFF 210B39 FFA4B4 593949",vinyl:"087459")
     };
     static readonly Dictionary<string,SolidColorBrush> Live=new Dictionary<string,SolidColorBrush>();
     internal const string DefaultName="Mono White";
@@ -257,7 +354,7 @@ namespace VoiceRoom {
             if(prior.Colors[pair.Key]==pair.Value)continue;
             switch(pair.Key){
             case "Panel":case "RecordMe":case "RecordSecond":case "SheetMe":case "SheetSecond":case "PendingInk":
-            case "AccentWash":case "SecondWash":case "LeadIn":case "RecordLogo":case "RecordPaper":case "PlayedInk":lyrics=true;break;
+            case "AccentWash":case "SecondWash":case "LeadIn":case "Vinyl":case "RecordLogo":case "RecordPaper":case "PlayedInk":lyrics=true;break;
             }
         }
         // A shared gradient avoids per-button opacity masks. The theme picker
@@ -269,11 +366,47 @@ namespace VoiceRoom {
         highlight.GradientStops.Add(new GradientStop(Color.FromArgb(0,panel.R,panel.G,panel.B),1));
         highlight.Freeze();
         next["SlButtonHighlight"]=highlight;
+        // Limit the reflected light on the lower lip against dark panels.
+        var rim=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(0,1)};
+        rim.GradientStops.Add(new GradientStop(Color.FromArgb(0x44,0,0,0),0));
+        rim.GradientStops.Add(new GradientStop(Color.FromArgb(0x18,0,0,0),.46));
+        bool darkPanel=ThemePalette.Luminance(panel)<=.23;
+        next["SlSwitchCapEdge"]=darkPanel?PaletteItem.Solid(Blend(look.Colors["Control"],look.Colors["Edge"],.8)):next["SlSubtle"];
+        next["SlRecessReflection"]=darkPanel?.32:1.0;
+        next["SlButtonGloss"]=darkPanel?.46:1.0;
+        next["SlGripReflection"]=darkPanel?.52:1.0;
+        byte reflection=!darkPanel?(byte)0x94:(byte)0x36;
+        rim.GradientStops.Add(new GradientStop(Color.FromArgb(reflection,255,255,255),1));
+        rim.Freeze();
+        next["SlButtonRim"]=rim;
         // On pale faces the ordinary divider blends into the metal. Give the thumb a stronger rim.
         bool pale=ThemePalette.Luminance(look.Colors["Control"])>.5;
         next["SlSelectorRim"]=pale?PaletteItem.Solid(Blend(look.Colors["Edge"],look.Colors["Text"],.47)):next["SlEdge"];
         next["SlSelectorGlint"]=pale?PaletteItem.Solid(Color.FromArgb(153,255,255,255)):Brushes.Transparent;
+        // Lift the bottom bevel only when the face and canvas are both very dark.
+        double light=Math.Max(ThemePalette.Luminance(look.Colors["Control"]),ThemePalette.Luminance(look.Colors["Canvas"]));
+        double lift=Math.Max(0,Math.Min(1,(.13-light)/.075));
+        var bevel=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(0,1)};
+        bevel.GradientStops.Add(new GradientStop(Colors.Transparent,.72));
+        bevel.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(32*lift),255,255,255),.94));
+        bevel.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(124*lift),255,255,255),1));
+        bevel.Freeze();next["SlSelectorBevel"]=bevel;
         next["SlBrushedMetal"]=brushedMetal;
+        // The taller tab channel needs a deeper upper recess than a slider.
+        var lip=look.Colors["TabRim"];
+        var shade=look.Colors["TabShadow"];
+        var well=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(0,1)};
+        well.GradientStops.Add(new GradientStop(Color.FromArgb(195,shade.R,shade.G,shade.B),0));
+        well.GradientStops.Add(new GradientStop(Color.FromArgb(97,shade.R,shade.G,shade.B),.2));
+        well.GradientStops.Add(new GradientStop(Color.FromArgb(12,shade.R,shade.G,shade.B),.62));
+        well.GradientStops.Add(new GradientStop(Color.FromArgb(50,lip.R,lip.G,lip.B),1));
+        well.Freeze();next["SlTabShadowWell"]=well;
+        next["SlTabShadowEdge"]=PaletteItem.Solid(Color.FromArgb(145,shade.R,shade.G,shade.B));
+        var tabRim=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(0,1)};
+        tabRim.GradientStops.Add(new GradientStop(Color.FromArgb(120,0,0,0),0));
+        tabRim.GradientStops.Add(new GradientStop(Color.FromArgb(22,0,0,0),.52));
+        tabRim.GradientStops.Add(new GradientStop(Color.FromArgb(196,lip.R,lip.G,lip.B),1));
+        tabRim.Freeze();next["SlTabRimBrush"]=tabRim;
         ShadowBrushes(next,"SlSliderShadow",look.Colors["SliderShadow"]);
         ShadowBrushes(next,"SlToggleShadow",look.Colors["ToggleShadow"]);
         next["SlLitLens"]=LitLens(look.Colors["RecordingLight"]);
@@ -285,11 +418,6 @@ namespace VoiceRoom {
         next["SlLoopGlow"]=halo;
         next["SlLoopIdleLens"]=IdleLens(OffColor(look.Colors["Control"]));
         next["SlIdleLens"]=IdleLens(look.Colors["RecordingOff"]);
-        // A dark accent can disappear against a dark trough. Keep the theme
-        // hue where possible and borrow contrast from its text otherwise.
-        var accent=look.Colors["Accent"];var tray=look.Colors["Tray"];
-        double contrast=Math.Abs(.299*(accent.R-tray.R)+.587*(accent.G-tray.G)+.114*(accent.B-tray.B));
-        next["SlSwitchOn"]=contrast>=65?next["SlAccent"]:PaletteItem.Solid(Blend(accent,look.Colors["Text"],.62));
         VinylColors(next,look);
         // Word blocks use translucent versions of the two role colors.
         foreach(string key in new[]{"SlRecordMe","SlRecordSecond"}){
@@ -336,7 +464,10 @@ namespace VoiceRoom {
         bool loading=false;
         Action<int> populate=i=>{
             loading=true;
-            picker.ItemsSource=schemes.Select(x=>ThemePalette.Saved(x).Item).ToArray();
+            var items=schemes.Select(x=>ThemePalette.Saved(x).Item).ToArray();
+            var view=new System.Windows.Data.ListCollectionView(items);
+            view.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription("ThemeGroup"));
+            picker.ItemsSource=view;
             picker.SelectedIndex=i;
             loading=false;resetDelete();
         };

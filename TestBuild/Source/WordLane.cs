@@ -422,6 +422,7 @@ namespace VoiceRoom {
                 next.Revision=livePane.StoreTiming(prior,update);
             else WordTiming.Store(PartBook.Read(prior.Song,prior.File),prior.Score,update);
             stored=true;
+            Singlight.OnsetNet.Edited(prior.Song,prior.Audio,update,prior.Score);
             if(undo)wordHistory.RemoveAt(wordHistory.Count-1);
             else{
                 wordHistory.Add(prior.Score);

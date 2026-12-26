@@ -113,14 +113,14 @@ jobs:
           Copy-Item -Path output\SinglightStudio -Destination checks -Recurse
           Copy-Item TestHarness\Integration.cs checks\Source\Integration.cs
           Push-Location checks\Source
-          $argsFile = (Get-Content Studio.rsp) -replace '^/out:.*','/out:..\Integration.exe' -replace '^/target:.*','/target:exe' -replace '^/main:.*','/main:VoiceRoom.Integration'
+          $argsFile = (Get-Content Studio.rsp) -replace 'SinglightStudio\.g\.resources','Integration.g.resources' -replace '^/out:.*','/out:..\Integration.exe' -replace '^/target:.*','/target:exe' -replace '^/main:.*','/main:VoiceRoom.Integration'
           $argsFile | Set-Content -Encoding ASCII Test.rsp
           & "$fx\csc.exe" "/lib:$fx\WPF" '@Test.rsp' /define:PREVIEW CheckUI.cs StudioTests.cs Integration.cs
           if ($LASTEXITCODE) {throw 'Test compiler failed'}
           Pop-Location
           Push-Location checks
           Push-Location Source
-          $live=(Get-Content Studio.rsp) -replace '^/out:.*','/out:..\PartTests.exe' -replace '^/target:.*','/target:exe' -replace '^/main:.*','/main:VoiceRoom.PartChecks'
+          $live=(Get-Content Studio.rsp) -replace 'SinglightStudio\.g\.resources','PartTests.g.resources' -replace '^/out:.*','/out:..\PartTests.exe' -replace '^/target:.*','/target:exe' -replace '^/main:.*','/main:VoiceRoom.PartChecks'
           $live | Set-Content -Encoding ASCII LiveTests.rsp
           & "$fx\csc.exe" "/lib:$fx\WPF" '@LiveTests.rsp' /define:PARTCHECK TestParts.cs Test31.cs
           if ($LASTEXITCODE) {throw 'Live tests failed to compile'}

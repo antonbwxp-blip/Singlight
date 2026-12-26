@@ -19,6 +19,7 @@ namespace Singlight {
   public int Singer=1;
   public bool EstimatedMarks;
   public double[] Marks; // Word onsets, normalized within the line.
+  public int[] UncertainWords;
   public double[] Releases; // Optional word ends in the same units, before rests.
   public string Check,Detected;
   public Line() {}
@@ -34,6 +35,7 @@ namespace Singlight {
   [ScriptIgnore] public List<Line> TimingPreview;
   [ScriptIgnore] public bool TranscriptPreview;
   [ScriptIgnore] public string WordAgreement;
+  [ScriptIgnore] public string[] OnlineSheets;
   public bool VocalReview;
   public string VerificationIssue;
   [ScriptIgnore] public bool ReviewRequired{get{return Pending&&VocalReview;}}
@@ -42,6 +44,19 @@ namespace Singlight {
   public double Duration;
   public int Height=1080,Transpose;
   public int DetectedKey=-1,OriginalKey=-1;
+  public bool HarmonyBed,SkipHarmonies;
+  internal const string CleanBed="Clean instrumental.singlight.mp3";
+  internal bool CanSwitchHarmonies{get{return !HarmonyBed||File.Exists(PathFor(CleanBed));}}
+  internal void SetHarmonies(bool keep){
+   var file=PathFor("Song.singlight");
+   var fresh=Open(file);
+   if(!keep&&!fresh.CanSwitchHarmonies)throw new IOException("This older conversion needs the original audio to remove harmonies. Convert it again with this option off.");
+   fresh.SkipHarmonies=!keep;
+   fresh.Original="";
+   SafeFiles.Write(file,Studio.Json().Serialize(fresh));
+   SkipHarmonies=!keep;
+  }
+  public double[] HarmonyStops;
   public bool StoredBacking,ExplicitVocalName,StoredOriginal;
   public List<Line> Lines=new List<Line>();
   [ScriptIgnore] public string Folder;
@@ -82,6 +97,8 @@ namespace Singlight {
   internal LocalUltra LocalMusic{get{return localSource==null?null:localSource.Value;}}
   internal bool UsingUltra{get{return UltraRemoval||LocalMusic!=null&&File.Exists(LocalMusic.Bed);}}
   internal string ForListening(string name){
+   if(SkipHarmonies&&HarmonyBed&&name==(KeepVocals?"Backing.singlight.mp3":"Instrumental.mp3")&&CanSwitchHarmonies)
+    return PathFor(CleanBed);
    if(LocalMusic!=null&&File.Exists(LocalMusic.Bed)){
     if(name=="Instrumental.mp3")return LocalMusic.Bed;
     if(name=="Wave.dat"&&File.Exists(LocalMusic.Wave))return LocalMusic.Wave;
@@ -219,6 +236,7 @@ namespace Singlight {
    else Report(value,message);
   }
   public bool WebCheck,Duets,KeepVocals,InstrumentalOnly,KeepInputCopy,ACappella,VocalsOnly;
+  internal bool SkipHarmonies;
   internal bool CreateLive,SkipVideo,AcceptAutomaticLyrics;
   internal void SelectVersions(bool backing,bool full,bool solo){
    SkipVideo=!backing&&!full&&!solo;
@@ -297,6 +315,11 @@ namespace Singlight {
    }
    return log.ToString();
   }
+  internal void RunSeparation(string options,Action<string> show){
+   try{Run("Separate.exe",options+" gpu",show);}
+   catch(OperationCanceledException){throw;}
+   catch(Exception){Cancel.ThrowIfCancellationRequested();Run("Separate.exe",options,show);}
+  }
   public string FF(string args,Action<string> progress=null){return Run("ffmpeg.exe","-nostdin -y -hide_banner -loglevel error "+args,progress);}
   const string Raw="-f s16le -ar 44100 -ac 2 -i ";
   // Changing the export choices on an existing song must not silently
@@ -304,6 +327,7 @@ namespace Singlight {
   internal void CopyOutputs(Project source,string destination,bool hq,string lang,string theme,int height,bool ultra=false){
    string original=source.PathFor(source.KeepVocals?"Instrumental.mp3":"Original.singlight.mp3");
    string bed=source.ForListening(source.KeepVocals?"Backing.singlight.mp3":"Instrumental.mp3");
+   if(source.HarmonyBed&&source.CanSwitchHarmonies)bed=source.PathFor(source.KeepVocals?"Backing.singlight.mp3":"Instrumental.mp3");
    string vocals=source.PathFor("ACappella.mp3");
    bool needVoice=CreateLive||ACappella,needFull=CreateLive||!InstrumentalOnly,needBed=CreateLive||!KeepVocals;
    if(needFull&&!File.Exists(original))throw new IOException("This older project is missing the original mix. Choose the original MP3 or WAV to create these outputs.");
@@ -328,6 +352,7 @@ namespace Singlight {
    for(int n=2;Directory.Exists(folder)||File.Exists(folder);n++)folder=root+" ("+n+")";
    Directory.CreateDirectory(folder);copy.Folder=folder;
    SafeFiles.Copy(KeepVocals?original:bed,copy.PathFor("Instrumental.mp3"),Cancel);
+   if(source.HarmonyBed&&source.CanSwitchHarmonies)SafeFiles.Copy(source.PathFor(Project.CleanBed),copy.PathFor(Project.CleanBed),Cancel);
    if(copy.StoredBacking)SafeFiles.Copy(bed,copy.PathFor("Backing.singlight.mp3"),Cancel);
    if(needVoice)SafeFiles.Copy(vocals,copy.PathFor("ACappella.mp3"),Cancel);
    if(copy.Dual||copy.StoredOriginal)SafeFiles.Copy(original,copy.PathFor("Original.singlight.mp3"),Cancel);
@@ -364,7 +389,7 @@ namespace Singlight {
     string stem=Path.Combine(output,name.TrimEnd(' ','.')+(SkipVideo?" - Live lyrics":VocalsOnly?" - A Cappella":KeepVocals?" - With vocals":" - Karaoke")),folder=stem;
     for(int n=2;Directory.Exists(folder)||File.Exists(folder);n++)folder=stem+" ("+n+")";
     Directory.CreateDirectory(folder);
-    Song=new Project{DetectedLanguages=LanguagePreview,OutputsSelected=true,NoVideo=SkipVideo,LiveAudio=CreateLive,VideoOnly=!CreateLive,DetectedKey=DetectedKey,OriginalKey=OriginalKey,NamedVideo=true,ACappella=ACappella,VocalsOnly=VocalsOnly,Dual=!KeepVocals&&!InstrumentalOnly,KeepVocals=KeepVocals,ExplicitVocalName=KeepVocals,UltraRemoval=ultra,EnhancedRemoval=hq,VocalMode=KeepVocals?2:hq?1:0,Original=file,Hash=sig,Title=title,Artist=artist,AudioStem=SongName.Stem(artist,title),Duration=duration,Folder=folder,Theme=theme,Height=height};
+    Song=new Project{SkipHarmonies=SkipHarmonies,DetectedLanguages=LanguagePreview,OutputsSelected=true,NoVideo=SkipVideo,LiveAudio=CreateLive,VideoOnly=!CreateLive,DetectedKey=DetectedKey,OriginalKey=OriginalKey,NamedVideo=true,ACappella=ACappella,VocalsOnly=VocalsOnly,Dual=!KeepVocals&&!InstrumentalOnly,KeepVocals=KeepVocals,ExplicitVocalName=KeepVocals,UltraRemoval=ultra,EnhancedRemoval=hq,VocalMode=KeepVocals?2:hq?1:0,Original=file,Hash=sig,Title=title,Artist=artist,AudioStem=SongName.Stem(artist,title),Duration=duration,Folder=folder,Theme=theme,Height=height};
     try{FF(input+" -map 0:v:0 -an -frames:v 1 -vf scale=640:640:force_original_aspect_ratio=increase,crop=640:640 cover.png");if(File.Exists(W("cover.png")))File.Copy(W("cover.png"),Song.PathFor("Cover.png"));}catch(Exception){Cancel.ThrowIfCancellationRequested();}
     if(lrc!=null){
      if(Path.GetDirectoryName(lrc)==Path.Combine(Home,"timings") && Path.GetFileNameWithoutExtension(lrc)!=sig)throw new Exception("This recording changed. Choose the recording again before using its saved lyrics.");
@@ -383,9 +408,7 @@ namespace Singlight {
     Action<string> show=s=>{int n;if(int.TryParse(s,out n))Measured(3+54*n/100,KeepVocals&&!ACappella?"Analyzing vocals for lyrics only   "+n+"%":(ultra?"Ultra separation + instrumental repair   ·   ":"Separating vocals   ·   ")+n+"%",n);};
     // Isolate the GPU driver in the helper. A driver failure cannot take
     // down the editor, and cancellation never starts a replacement worker.
-    try{Run("Separate.exe",options+" gpu",show);}
-    catch(OperationCanceledException){throw;}
-    catch(Exception){Cancel.ThrowIfCancellationRequested();Run("Separate.exe",options,show);}
+    RunSeparation(options,show);
     if(new FileInfo(W("back.pcm")).Length!=new FileInfo(W("mix.pcm")).Length)throw new Exception("The audio length changed during separation.");
     }
     // Separation and timing use PCM decoded directly from the source. Only
@@ -395,9 +418,6 @@ namespace Singlight {
      Report(57,"Preparing the original mix for playback");
      FF(input+" -map 0:a:0 -vn -map_metadata 0 -ar 44100 -ac 2 -codec:a libmp3lame -b:a 320k -id3v2_version 3 input.mp3");
     }
-    if(analyze)FF(Raw+"back.pcm -codec:a libmp3lame -b:a 320k instrumental.mp3");
-    Report(57,KeepVocals?"Keeping the original mix with vocals":"Saving the backing MP3");
-    SafeFiles.Copy(W(KeepVocals?"input.mp3":"instrumental.mp3"),Song.PathFor("Instrumental.mp3"),Cancel);
     if(Song.ACappella||CreateLive){
      Report(57,"Saving the isolated singer for practice");
      if(new FileInfo(W("voice.pcm")).Length!=new FileInfo(W("mix.pcm")).Length)
@@ -405,15 +425,11 @@ namespace Singlight {
      FF(Raw+"voice.pcm -codec:a libmp3lame -b:a 320k singer.mp3");
      SafeFiles.Copy(W("singer.mp3"),Song.PathFor("ACappella.mp3"),Cancel);
     }
-    if(KeepVocals&&analyze){
-     SafeFiles.Copy(W("instrumental.mp3"),Song.PathFor("Backing.singlight.mp3"),Cancel);Song.StoredBacking=true;
-    }
     if(storeOriginal){
      SafeFiles.Copy(W("input.mp3"),Song.PathFor("Original.singlight.mp3"),Cancel);
      Song.Original=Song.PathFor("Original.singlight.mp3");
      Song.StoredOriginal=!Song.Dual;
     }
-    SafeFiles.Retry("Preparing waveform",Song.PathFor("Wave.dat"),()=>{SaveWave();return true;},Cancel);
     // Start with the edition and the recorded vocal activity. Only look for
     // spoken timing anchors when the synchronized sheet is missing or ambiguous.
     if(analyze){
@@ -421,7 +437,7 @@ namespace Singlight {
      FF(Raw+"voice.pcm -ar 16000 -ac 1 -af highpass=f=90,volume=1.4 -f s16le speech.raw");
      byte[] notes=SafeFiles.Retry("Analysing vocal pitch",W("speech.raw"),()=>VoiceRoom.Pitch.Melody(W("speech.raw"),Cancel),Cancel);
      if(notes!=null)Song.PitchGuide=Convert.ToBase64String(notes);
-     catalogClock=early!=null&&early.TryTimed(Song,Cancel,rows=>measured=VocalAlignment.Analyze(this,lang,rows));
+     catalogClock=early!=null&&early.TryTimed(Song,Cancel,rows=>measured=VocalAlignment.Analyze(this,lang,rows),W("words.f32"));
      if(lrc==null&&!catalogClock){
       Report(58,"Finding vocal timing anchors");
       Song.Lines=heard=Transcribe(lang,new List<double>());
@@ -443,7 +459,24 @@ namespace Singlight {
      foreach(var l in Song.Lines)if(Lyrics.Sparse(l))l.Check="Review";
      Song.Report="Some lines are uncertain. "+Song.Report;
     }
-    if(CreateLive&&AcceptAutomaticLyrics&&Song.Pending)Lyrics.PrepareAutomatic(Song,false);
+    if(CreateLive&&AcceptAutomaticLyrics&&Song.Pending&&!Lyrics.PrepareAutomatic(Song,false)&&WebCheck)
+    {
+     // Before using guessed text, try the web sheet against the full vocal
+     // path. A poor match remains a clearly labelled draft.
+     if(!String.IsNullOrEmpty(Song.WordAgreement)&&(Song.TimingPreview==null||Song.TranscriptPreview)){
+      var peaks=measured=measured??VocalAlignment.Analyze(this,lang,Song.Draft);
+      if(peaks!=null){
+       double support;
+       var sheet=Lyrics.OutlineChoice(Song.OnlineSheets,peaks,Cancel);
+       var peer=Song.OnlineSheets.FirstOrDefault(t=>t!=sheet);
+       var rows=VocalAlignment.FollowText(Song,sheet,W("words.f32"),Cancel,out support,peer);
+       if(rows!=null&&support>=.55&&rows.Count(r=>r.Check=="Aligned")>=rows.Count*.75){
+        Song.TimingPreview=rows;Song.TranscriptPreview=false;
+       }
+      }
+     }
+     if(Lyrics.KeepDraft(Song))Lyrics.CombineSheets(Song,Song.OnlineSheets);
+    }
     if(lrc==null||!Song.Lines.Any(line=>line.Marks!=null))AutoSync.Align(Song);
     if((lrc!=null||catalogClock||Song.LyricSource!=null&&Song.LyricSource.StartsWith("LRCLIB #"))&&analyze){
      Report(78,"Matching words to the isolated vocals");
@@ -451,14 +484,61 @@ namespace Singlight {
     }
     if(CreateLive&&analyze&&Song.Lines.Count>0){
      Report(78,"Matching lyrics to the recorded voice");
-     VocalAlignment.Create(this,lang,heard,null,catalogClock?measured:null);
+     VocalAlignment.Create(this,lang,heard,null,measured);
     }
     if(Duets&&Song.Lines.Count>1){
      Report(78,"Comparing vocal ranges and tone");
      Song.Report+=SafeFiles.Retry("Comparing singers",W("speech.raw"),()=>Duet.Label(Song.Lines,W("speech.raw"),Cancel),Cancel)?"Two voice groups suggested. Review A and B. ":"";
     }
+    int replies=KeepReplies(Song,W("back.pcm"),W("voice.pcm"),Cancel,W("clean.pcm"));
+    if(replies>0){
+     FF(Raw+"clean.pcm -codec:a libmp3lame -b:a 320k clean.mp3");
+     SafeFiles.Copy(W("clean.mp3"),Song.PathFor(Project.CleanBed),Cancel);
+    }
+    Song.HarmonyBed=replies>0;
+    if(replies>0)Song.Report+=" Kept "+replies+" backing vocal responses.";
+    FF(Raw+"back.pcm -codec:a libmp3lame -b:a 320k instrumental.mp3");
+    SafeFiles.Copy(W(KeepVocals?"input.mp3":"instrumental.mp3"),Song.PathFor("Instrumental.mp3"),Cancel);
+    if(KeepVocals){
+     SafeFiles.Copy(W("instrumental.mp3"),Song.PathFor("Backing.singlight.mp3"),Cancel);Song.StoredBacking=true;
+    }
+    SafeFiles.Retry("Preparing waveform",Song.PathFor("Wave.dat"),()=>{SaveWave();return true;},Cancel);
     Report(79,"Saving "+Song.Lines.Count+" lines to the project");Song.Save();
    }finally{Cleanup(Work);}
+  }
+  // Work on the temporary lossless stems before the first MP3 encode.
+  // Keep the separate singer intact for pitch guidance and a cappella mode.
+  internal static int KeepReplies(Project song,string bed,string vocals,CancellationToken cancel,string clean=null){
+   if(song.SkipHarmonies)return 0;
+   const int rate=44100;
+   int kept=0;
+   foreach(var line in VoiceRoom.ChoirReplies.Find(song)){
+    cancel.ThrowIfCancellationRequested();
+    int first=(int)(line.A*rate),end=(int)(line.B*rate);
+    using(var music=File.Open(bed,FileMode.Open,FileAccess.ReadWrite))
+    using(var voice=File.OpenRead(vocals)){
+     end=(int)Math.Min(end,Math.Min(music.Length,voice.Length)/4);
+     if(end<=first)continue;
+     music.Position=voice.Position=first*4L;
+     var bytes=new byte[(end-first)*4];var pcm=new short[bytes.Length/2];
+     Func<Stream,float[]> read=stream=>{
+      ReadBlock(stream,bytes,bytes.Length);Buffer.BlockCopy(bytes,0,pcm,0,bytes.Length);
+      return Array.ConvertAll(pcm,x=>x/32768f);
+     };
+     var mix=read(music);
+     double offset;
+     if(!VoiceRoom.ChoirReplies.Blend(mix,read(voice),0,end-first,rate,out offset))continue;
+     if(kept==0&&clean!=null){
+      music.Position=0;
+      using(var original=File.Open(clean,FileMode.CreateNew,FileAccess.Write))music.CopyTo(original);
+     }
+     VoiceRoom.ChoirReplies.Release(song,line,first/(double)rate+offset);
+     for(int i=0;i<mix.Length;i++)pcm[i]=(short)Math.Min(32767,Math.Round(32768*mix[i]));
+     Buffer.BlockCopy(pcm,0,bytes,0,bytes.Length);
+     music.Position=first*4L;music.Write(bytes,0,bytes.Length);kept++;
+    }
+   }
+   return kept;
   }
   void SaveWave(){
    var bars=new byte[220];

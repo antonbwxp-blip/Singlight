@@ -148,7 +148,7 @@ namespace VoiceRoom {
         bool single=dragging&&!draggingRange&&!dragExtend;
         EndDrag();
         if(!single||L<0||inTake||!shown||book==null)return;
-        Seek(A.Words[L].Start,speaker!=null);
+        Seek(A.Words[L].Start,speaker!=null||followingRecord);
     }
     void EndDrag(){
         dragging=false;if(speaker==null)timer.Stop();dragWords=null;

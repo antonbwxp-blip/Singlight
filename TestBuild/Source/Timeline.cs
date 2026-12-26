@@ -239,7 +239,7 @@ namespace VoiceRoom {
         Label("WaveHelp").Text=WordsVisible?"Drag words or edges  ·  Shift skips snap":tools.ActualWidth<700?"Hold right button to pan":tools.ActualWidth<935?"Hold right button and drag to pan":"Left-drag to select  ·  Hold the right button and drag to pan when zoomed";
         Btn("WaveFit").IsEnabled=Btn("WaveOut").IsEnabled=zoomed;
         Btn("WaveIn").IsEnabled=SpanSeconds>.010001;
-        Btn("HearWave").IsEnabled=Marked;
+        Btn("HearWave").IsEnabled=Get<ToggleButton>("LoopWave").IsEnabled=Marked;
         var repair=Btn("HealWave");
         Btn("NormalizeWave").IsEnabled=repair.IsEnabled=Marked&&activeTake!=null;
         repair.ToolTip=!Marked?"Drag across a vocal click to select it. No marker is required.":
@@ -288,6 +288,15 @@ namespace VoiceRoom {
             UpdateEditor();
         };
         Btn("UndoWave").Click+=delegate{ApplyPatch(true);};
+        Get<ToggleButton>("LoopWave").Click+=delegate{
+            if(SelectionLooping)StopSelectionLoop();
+            else StartSelectionLoop();
+        };
+        // Only the timeline owns selection dismissal. Keep the effects rack,
+        // level controls, zoom buttons and other windows usable while looping.
+        MouseButtonEventHandler endLoop=(o,e)=>StopSelectionLoop();
+        wave.AddHandler(Mouse.PreviewMouseDownEvent,endLoop,true);
+        Get<Canvas>("WordLane").AddHandler(Mouse.PreviewMouseDownEvent,endLoop,true);
         Btn("HearWave").Click+=delegate{
             if(!Marked||Locked)return;
             Seek(Math.Max(0,MarkA-.35),true);
@@ -497,6 +506,31 @@ namespace VoiceRoom {
             flag.MouseLeftButtonDown+=(s,e)=>{e.Handled=true;FocusClick(t);};
             Canvas.SetLeft(flag,x-6);wave.Children.Add(flag);
         }
+    }
+    bool SelectionLooping{get{return play!=null&&play.RepeatingSelection;}}
+    void StartSelectionLoop(){
+        var loop=Get<ToggleButton>("LoopWave");
+        if(!Marked||Locked||ToolsOpen||!Have||Samples(selected)==null){loop.IsChecked=false;return;}
+        StopPlaying();BeforeRecordPlayback();
+        position=MarkA;
+        try{
+            play=CreatePlayback((int)Math.Round(MarkB*Audio.Rate));
+            play.Start();loop.IsChecked=true;ShowPosition();Refresh();
+        }catch(Exception ex){StopPlaying();loop.IsChecked=false;Refresh();Alert(ex);}
+    }
+    void RestoreSelectionLoop(double start,double end){
+        double offset=WaveOffset()/(double)Audio.Rate;
+        markStart=Math.Max(0,start-offset);
+        markEnd=Math.Min(seconds,end-offset);
+        if(!Marked||markEnd<=markStart){
+            markStart=markEnd=-1;StopSelectionLoop();UpdateEditor();return;
+        }
+        UpdateEditor();StartSelectionLoop();
+    }
+    void StopSelectionLoop(){
+        if(play==null||!play.RepeatingSelection)return;
+        StopPlaying();position=Math.Max(0,MarkA);pausedTake=true;
+        ShowPosition();Refresh();
     }
     double listenEnd=-1;
     // Keep only sample ranges with each take. The source and parked audio

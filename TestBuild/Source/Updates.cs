@@ -12,107 +12,7 @@ using System.Windows.Input;
 using System.Linq;
 
 namespace VoiceRoom {
- // Independent of update preferences. Only the normal desktop entry point attaches this.
- internal static class UsageCounts {
-    static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Singlight Studio","Usage");
-    static string Consent(string root){return Path.Combine(root,"enabled");}
-    internal static void Attach(Window win){
-        var option=(CheckBox)win.FindName("ShareUsage");
-        option.IsChecked=File.Exists(Consent(Root));
-        option.Click+=delegate{
-            try{
-                if(option.IsChecked==true){
-                    Directory.CreateDirectory(Root);
-                    File.WriteAllText(Consent(Root),"yes");
-                }else if(Directory.Exists(Root))File.Delete(Consent(Root));
-            }catch{
-                option.IsChecked=File.Exists(Consent(Root));
-                MessageBox.Show(win,"Could not save your usage sharing preference. Check folder permissions and try again.","Singlight Studio");
-            }
-        };
-        if(option.IsChecked!=true)return;
-        win.ContentRendered+=async delegate{
-            await Task.Delay(4500);
-            if(!win.IsVisible||option.IsChecked!=true)return;
-            await Task.Run(()=>Report(Root,DateTime.UtcNow,typeof(UsageCounts).Assembly.GetName().Version,Hit));
-        };
-    }
-    // Keep the day and whether this month's second day has already been counted
-    // on this PC. Reserve before sending so concurrent launches and timeouts
-    // cannot count the same profile twice. Never retry ambiguous increments.
-    internal static void Report(string root,DateTime utc,Version version,Action<string> send){
-        if(!File.Exists(Consent(root)))return;
-        try{
-            var culture=System.Globalization.CultureInfo.InvariantCulture;
-            string day=utc.ToString("yyyyMMdd",culture),month=day.Substring(0,6);
-            bool newMonth,returning;
-            using(var file=new FileStream(Path.Combine(root,"last"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)){
-                var bytes=new byte[9];
-                int n=file.Read(bytes,0,bytes.Length);
-                string previous=n==9?System.Text.Encoding.ASCII.GetString(bytes,0,8):"";
-                if(String.CompareOrdinal(previous,day)>=0)return;
-                newMonth=!previous.StartsWith(month,StringComparison.Ordinal);
-                returning=!newMonth&&bytes[8]==0;
-                bytes=System.Text.Encoding.ASCII.GetBytes(day+" ");
-                bytes[8]=(byte)(newMonth?0:1);
-                file.Position=0;file.Write(bytes,0,bytes.Length);file.Flush(true);
-            }
-            string[] keys={"d"+day, newMonth?"m"+month:returning?"r"+month:null,
-                "v"+day+"x"+version.ToString(3).Replace('.','x')};
-            foreach(string key in keys){
-                if(!File.Exists(Consent(root)))break;
-                if(key!=null)send("slapp"+key);
-            }
-        }catch(Exception){ /* Usage counts are best effort and never block startup or updates. */ }
-    }
-    static void Hit(string key){
-        var request=(HttpWebRequest)WebRequest.Create("https://abacus.jasoncameron.dev/hit/antonbwxp-blip.github.io/"+key);
-        request.AllowAutoRedirect=false;
-        request.Timeout=4500;request.ReadWriteTimeout=4500;
-        request.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
-        using(var response=(HttpWebResponse)request.GetResponse()){
-            if(response.StatusCode!=HttpStatusCode.OK)throw new InvalidDataException();
-        }
-    }
- }
  internal static class Updates {
-    // Configure at release build time only after hosting and privacy review.
-    // Local and QA builds continue to query GitHub directly.
-#if PUBLIC_UPDATE_FEED
-    static readonly string ServiceOrigin="";
-#else
-    static readonly string ServiceOrigin=null;
-#endif
-    public sealed class Hint {public string version{get;set;}}
-    internal static bool AlreadyCurrent(string origin,Version installed,Func<Uri,string> read){
-        Uri host;
-        if(String.IsNullOrEmpty(origin)||!Uri.TryCreate(origin,UriKind.Absolute,out host)||
-           host.Scheme!="https"||host.UserInfo!=""||host.AbsolutePath!="/"||host.Query!=""||host.Fragment!="")return false;
-        try{
-            var hint=Singlight.Studio.Json().Deserialize<Hint>(read(new Uri(host,"/latest")));
-            // Anything except an exact match requires authoritative GitHub metadata.
-            return hint!=null&&hint.version==installed.ToString(3);
-        }catch(Exception){return false;}
-    }
-    static string ReadHint(Uri url){
-        ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
-        var request=(HttpWebRequest)WebRequest.Create(url);
-        request.UserAgent="Singlight-Updater";
-        request.AllowAutoRedirect=false;request.Timeout=3500;request.ReadWriteTimeout=3500;
-        request.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
-        using(var response=(HttpWebResponse)request.GetResponse()){
-            if(response.StatusCode!=HttpStatusCode.OK)throw new InvalidDataException();
-            using(var input=response.GetResponseStream()){
-                byte[] b=new byte[256];int n=0;
-                while(n<b.Length){
-                    int got=input.Read(b,n,b.Length-n);
-                    if(got==0)return System.Text.Encoding.UTF8.GetString(b,0,n);
-                    n+=got;
-                }
-                throw new InvalidDataException();
-            }
-        }
-    }
     const string Feed="https://api.github.com/repos/antonbwxp-blip/Singlight/releases/latest";
     const string Prefix="https://github.com/antonbwxp-blip/Singlight/releases/download/";
     const string Exe="SinglightStudio.exe";
@@ -208,7 +108,6 @@ namespace VoiceRoom {
                 var old=Parse(File.ReadAllText(active));
                 if(old>Current&&Complete(Path.Combine(Root,old.ToString()),old))return "Ready on next launch";
             }
-            if(AlreadyCurrent(ServiceOrigin,Current,ReadHint))return "Up to date";
             Release r;
             using(var data=new MemoryStream()){
                 Download(Feed,data,4000000,false);
@@ -227,7 +126,6 @@ namespace VoiceRoom {
         }
     }
     internal static void Attach(Window win,Button button){
-        if(!String.IsNullOrEmpty(ServiceOrigin))((TextBlock)win.FindName("CheckDisclosure")).Visibility=Visibility.Visible;
         var menu=new ContextMenu{PlacementTarget=button,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
         var status=new MenuItem{Header="Singlight Studio "+Current.ToString(3),IsEnabled=false};
         var manual=new MenuItem{Header="Check for updates"};
@@ -235,7 +133,7 @@ namespace VoiceRoom {
         menu.Template=(ControlTemplate)win.FindResource("ProjectMenu");
         foreach(var item in new[]{status,manual,auto}){
             item.Template=(ControlTemplate)win.FindResource("CardOption");
-            item.Foreground=Studio.BrushFor("Text");
+            item.Foreground=Studio.BrushFor("UiText");
             menu.Items.Add(item);
         }
         button.Click+=delegate{menu.IsOpen=true;};
@@ -249,7 +147,7 @@ namespace VoiceRoom {
             manual.IsEnabled=false;show("Checking...");
             try{
                 var result=await Task.Run(()=>Check(m=>button.Dispatcher.BeginInvoke((Action)(()=>show(m)))));
-                show(result);if(result.StartsWith("Ready")){button.Content="Update ready";button.Foreground=Studio.BrushFor("AccentText");}
+                show(result);if(result.StartsWith("Ready")){button.Content="Update ready";button.Foreground=Studio.BrushFor("UiAccentText");}
             }catch(InvalidDataException){show("Release verification failed");}
             catch(Exception){show("Check or download failed. Retry later.");}
             finally{manual.IsEnabled=true;}

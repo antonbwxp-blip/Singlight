@@ -125,9 +125,12 @@ namespace VoiceRoom {
         }catch(Exception ex){lock(gate){Error=ex.Message;running=false;}}
     }
     // Called only by the audio pump. No DSP jobs, waiting, allocation or UI calls.
-    internal int Read(int frame,byte[] buffer,float gain){
-        int length=Math.Min(buffer.Length/4,Frames-frame);
+    internal int Read(int frame,byte[] buffer,float gain,int limit=int.MaxValue,int destination=0){
+        int length=Math.Min(limit,Math.Min((buffer.Length-destination)/4,Frames-frame));
         if(length<=0)return 0;
+        if(frame<current.Start){
+            current=complete;outgoing=null;fadeLeft=0;
+        }
         Page next=pending;
         if(fadeLeft==0&&next!=null&&next!=current&&next.Start<=frame&&next.End>frame+Fade){
             outgoing=current;current=next;fadeLeft=Fade;
@@ -145,7 +148,7 @@ namespace VoiceRoom {
             if(fadeLeft>0&&--fadeLeft==0)outgoing=null;
         }
         cursor=frame+length;
-        return Audio.Pack(stereo,0,buffer,gain,length*2);
+        return Audio.Pack(stereo,0,buffer,gain,length*2,destination);
     }
  }
  internal partial class Studio {
@@ -164,6 +167,12 @@ namespace VoiceRoom {
             if(selected==0){
                 // A deliberate edit auditions the wet channel. The original
                 // version remains unmodified and is always available for A/B.
+                if(SelectionLooping){
+                    double start=MarkA,end=MarkB;
+                    selected=1;Draw(result.Vocal,result.VocalChannels);
+                    RestoreSelectionLoop(start,end);
+                    settle.Start();return;
+                }
                 selected=1;play.Feed.Commit(result);position=play.Seconds;
                 play.Volume=ListeningVolume();Draw(result.Vocal,result.VocalChannels);
             }
@@ -217,7 +226,7 @@ namespace VoiceRoom {
         catch(Exception ex){if(!cancel.IsCancellationRequested)Say("Could not update the full take. "+ex.Message);}
         finally{if(background==cancel)background=null;cancel.Dispose();rebuilding=false;}
     }
-    Device CreatePlayback(){
+    Device CreatePlayback(int repeatEnd=-1){
         LiveFeed feed=null;
         if(result!=null){
             var song=MixMusic;
@@ -229,7 +238,7 @@ namespace VoiceRoom {
                 }
             }
         }
-        return Device.Playback(Samples(selected),Channels(selected),position,ListeningVolume(),feed,visualize:recordDisplay!=null);
+        return Device.Playback(Samples(selected),Channels(selected),position,ListeningVolume(),feed,visualize:recordDisplay!=null,repeatEnd:repeatEnd);
     }
  }
 }

@@ -78,11 +78,11 @@ namespace VoiceRoom {
             var art=new System.Windows.Shapes.Ellipse{Width=210,Height=210,Focusable=true,
                 Stroke=StudioColors.Get("Edge"),StrokeThickness=1};
             System.Windows.Automation.AutomationProperties.SetName(art,"Cover preview");
-            var empty=new TextBlock{Text="No cover",Foreground=StudioColors.Get("Subtle"),
+            var empty=new TextBlock{Text="No cover",Foreground=StudioColors.Get("UiSubtle"),
                 VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,IsHitTestVisible=false};
             var frame=new Grid{Margin=new Thickness(0,4,0,8)};
             frame.Children.Add(art);frame.Children.Add(empty);body.Children.Add(frame);
-            var hint=new TextBlock{Foreground=StudioColors.Get("Subtle"),FontSize=13,TextAlignment=TextAlignment.Center,
+            var hint=new TextBlock{Foreground=StudioColors.Get("UiSubtle"),FontSize=13,TextAlignment=TextAlignment.Center,
                 TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,14)};
             body.Children.Add(hint);
             var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};

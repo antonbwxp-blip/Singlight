@@ -53,7 +53,7 @@ namespace VoiceRoom {
             try{Pick("FinalMode").SelectedIndex=finalIndex;}finally{versionChange=false;}
             busy=false;Refresh();
         }
-        if(Have&&dirty)await UpdateBackingMix();
+        if(Have&&result!=null&&dirty)await UpdateBackingMix();
         if(!Locked&&OnRecord&&running){
             if(stage!=null)stage.PlayFrom(at);else SeekTrack(at,true);
         }
@@ -76,7 +76,7 @@ namespace VoiceRoom {
     }
     void InitTrackPreview(){
         Btn("TrackPreview").Click+=delegate{ToggleTrackPreview();};
-        Btn("TrackStart").Click+=delegate{SeekTrack(0,trackPreview!=null);};
+        Btn("TrackStart").Click+=delegate{SeekTrack(0,trackPreview!=null||LivePreviewPlaying);};
         Btn("TrackFirst").Click+=delegate{
             if(recordParts!=null)SeekTrack(recordParts.Score.FirstLineCue,true);
         };
@@ -101,7 +101,9 @@ namespace VoiceRoom {
         var slider=Slide("TrackSeek");
         slider.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent,new MouseButtonEventHandler((o,e)=>{
             if(Locked||!HasTrack)return;
-            resumePreview=trackPreview!=null||play!=null;
+            StopSelectionLoop();
+            resumePreview=trackPreview!=null||play!=null||LivePreviewPlaying;
+            if(LivePreviewPlaying)livePane.PauseAudio();
             if(TakeTimeline){
                 if(play!=null)position=play.Seconds;
                 StopPlaying();pausedTake=true;
@@ -120,7 +122,7 @@ namespace VoiceRoom {
                 }else trackTime=slider.Value;
                 Label("TrackNow").Text=StampTrack(trackTime);
                 if(recordDisplay!=null)recordDisplay.Paint(trackTime);
-            }else SeekViewer(slider.Value,trackPreview!=null||play!=null);
+            }else SeekViewer(slider.Value,trackPreview!=null||play!=null||LivePreviewPlaying);
         };
         Win.PreviewKeyDown+=(s,e)=>{
             if(!OnRecord||e.Handled||Locked||e.Key!=Key.Space||
@@ -138,6 +140,7 @@ namespace VoiceRoom {
     }
     // Space and stage clicks must stay on the transport being edited.
     bool ToggleEditedTake(){
+        if(LivePreviewPlaying){ToggleTrackPreview();return true;}
         if(trackPreview!=null||!Have||Samples(selected)==null)return false;
         if(play==null&&!pausedTake&&HasTrack)return false;
         Listen();return true;
@@ -156,7 +159,7 @@ namespace VoiceRoom {
         controls.IsEnabled=bar.IsEnabled=idle;
         Btn("TrackFirst").Visibility=recordParts!=null&&recordParts.Score.Words.Length>0?Visibility.Visible:Visibility.Collapsed;
         if(!visible)return;
-        Btn("TrackPreview").Content=trackPreview==null?"Preview":"Pause";
+        Btn("TrackPreview").Content=trackPreview==null&&!LivePreviewPlaying?"Preview":"Pause";
         drawingTrack=true;
         try{
             Slide("TrackSeek").Maximum=TrackSeconds;
@@ -164,7 +167,7 @@ namespace VoiceRoom {
         }finally{drawingTrack=false;}
         if(!scrubbingTrack&&play==null)DrawTrack(trackTime);
     }
-    void DrawTrack(double seconds){
+    void DrawTrack(double seconds,Device editor=null,double origin=0){
         if(!HasTrack||stage!=null)return;
         double v=Math.Max(0,Math.Min(TrackSeconds,seconds));
         WordCursor(v);
@@ -174,27 +177,43 @@ namespace VoiceRoom {
             Label("TrackNow").Text=StampTrack(v);
             if(recordDisplay!=null){
                 recordDisplay.SetMode(TakeTimeline&&selected==2?recordParts.FinalMode:recordParts.Mode);
-                recordDisplay.Paint(v,trackPreview??play,directClock:Recording||trackPreview!=null,recording:Recording);
+                // The editor keeps ownership of the device across tabs. Share its
+                // sample clock with the stage so it can interpolate every display frame.
+                recordDisplay.Paint(v,editor??trackPreview??play,directClock:editor!=null||Recording||trackPreview!=null,
+                    recording:Recording,clockOrigin:origin);
             }
         }finally{drawingTrack=false;}
     }
-    bool LoopTrack{get{return OnRecord&&HasTrack&&stage==null&&!Locked&&!ToolsOpen&&Get<ToggleButton>("TrackLoop").IsChecked==true;}}
+    bool SamePreviewSong{get{return livePane!=null&&recordParts!=null&&SongKey.SameFile(recordParts.File,livePane.CurrentFile);}}
+    bool LivePreviewPlaying{get{return livePane!=null&&livePane.IsPlaying&&SamePreviewSong;}}
+    bool followingLive;
+    // Keep the original audio device running. Only the visible view follows its clock.
+    void SyncTabPlayback(){
+        if(Recording||livePane==null)return;
+        if(OnLive){
+            double? time=trackPreview!=null?(double?)trackTime:VideoClock();
+            livePane.FollowPreview(time.HasValue&&SamePreviewSong?time:null);
+        }
+        bool follow=OnRecord&&!Locked&&!scrubbingTrack&&LivePreviewPlaying;
+        if(follow){trackTime=livePane.AudioTime;DrawTrack(trackTime,livePane.PreviewDevice,livePane.PreviewOrigin);}
+        if(followingLive!=follow){followingLive=follow;Btn("TrackPreview").Content=follow||trackPreview!=null?"Pause":"Preview";}
+    }
+    bool LoopTrack{get{return HasTrack&&stage==null&&!Locked&&!ToolsOpen&&Get<ToggleButton>("TrackLoop").IsChecked==true;}}
     void TickTrackPreview(){
         if(trackPreview!=null){
             if(trackPreview.Ended){
                 string error=trackPreview.Error;StopTrackPreview(true);Refresh();
                 if(!String.IsNullOrEmpty(error))Say(error);
-                else if(LoopTrack)SeekTrack(0,true);
-            }else {trackTime=trackPreview.Seconds;DrawTrack(trackTime);}
+                else if(LoopTrack)SeekTrack(0,true,true);
+            }else {trackTime=trackPreview.Seconds;if(OnRecord)DrawTrack(trackTime);}
         }else if(play!=null&&HasTrack&&stage==null&&!scrubbingTrack){
             double seconds=VideoClock()??0;
             trackTime=Math.Max(0,Math.Min(TrackSeconds,seconds));
-            DrawTrack(seconds);
+            if(OnRecord)DrawTrack(seconds);
         }
     }
     void StopTrackPreview(bool reset){
         if(trackPreview!=null){
-            StopVocalMeter();
             trackTime=trackPreview.Seconds;
             trackPreview.Dispose();trackPreview=null;
             Btn("TrackPreview").Content="Preview";
@@ -202,18 +221,19 @@ namespace VoiceRoom {
         if(reset){trackTime=0;scrubbingTrack=resumePreview=false;}
     }
     void ToggleTrackPreview(){
+        if(LivePreviewPlaying){trackTime=livePane.AudioTime;livePane.PauseAudio();Refresh();return;}
         if(trackPreview!=null){StopTrackPreview(false);Refresh();return;}
         SeekTrack(trackTime,true);
     }
-    void SeekTrack(double at,bool run){
-        if(!OnRecord||Locked||!HasTrack||stage!=null||ToolsOpen)return;
+    void SeekTrack(double at,bool run,bool repeat=false){
+        if((!OnRecord&&!repeat)||Locked||!HasTrack||stage!=null||ToolsOpen)return;
         if(play!=null)position=play.Seconds;
         StopPlaying();
         trackTime=Math.Min(TrackSeconds,Math.Max(0,at));
         if(run&&trackTime>=TrackSeconds-.02)trackTime=0;
         try{
             if(run){
-                FinishTone.Stop();
+                BeforeRecordPlayback();FinishTone.Stop();
                 trackPreview=Device.Playback(back,2,trackTime,PreviewGain,visualize:recordDisplay!=null);
                 trackPreview.Start();
             }
@@ -283,9 +303,11 @@ namespace VoiceRoom {
                 await Task.Run(()=>PartRequest.Shift(original(output),key-fileKey));
             var bed=fileMusic==null?null:mode==2?data:output==2?final:sessionKey==key&&stripped!=null?stripped:
                 await Task.Run(()=>PartRequest.Shift(fileMusic,key-fileKey));
+            var shiftedTake=await PrepareTakeKey(key);
             finalAudio=final;finalIndex=output;
             if(key!=sessionKey)recordKeys.Reset(recordKeys.Detected,recordKeys.Manual,key);
             back=data;stripped=bed;fileMode=mode;sessionKey=key;
+            UseTakeKey(shiftedTake);
             ClearSmart();UpdateKeyHint();
             if(Have){dirty=true;saved[2]=false;if(result!=null)result.Mix=null;}
             Say(PartRequest.Modes[mode+1]+" ready. Preview the song or press Record to sing.");
@@ -295,7 +317,7 @@ namespace VoiceRoom {
             versionChange=true;try{Pick("BackingMode").SelectedIndex=fileMode;Pick("FinalMode").SelectedIndex=finalIndex;}finally{versionChange=false;}
             busy=false;Refresh();
         }
-        if(Have&&dirty)await UpdateBackingMix();
+        if(Have&&result!=null&&dirty)await UpdateBackingMix();
         if(OnRecord&&!Locked)SeekTrack(at,running);
     }
     async Task ChangeBackingMode(){
@@ -323,7 +345,7 @@ namespace VoiceRoom {
             await LoadTrack(file,project,false,sessionKey,false,null,fallback);
             if(pair==project)SetPair(project,backingPath,finalIndex);
         }
-        if(!Locked&&Have&&dirty)await UpdateBackingMix();
+        if(!Locked&&Have&&result!=null&&dirty)await UpdateBackingMix();
         if(Locked||!OnRecord||!HasTrack)return;
         if(stage!=null){
             if(running)stage.PlayFrom(at);else stage.ShowFrame(at);

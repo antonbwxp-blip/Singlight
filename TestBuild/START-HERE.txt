@@ -1,4 +1,6 @@
-Singlight Studio 3.1.255 TEST
+Singlight Studio 3.1.345 TEST
+
+The Live lyrics editor includes six offline typefaces. Font credits and licenses are in Source\LyricFontLicenses.txt.
 
 Settings > Share app usage counts is off by default and separate from updates. When enabled, starting next launch Singlight increments public Abacus counters for the UTC day and version, the first day each month and a return on a second day. Each Windows profile keeps its own last count date and return flag locally. The service sees the connection IP. Singlight sends no profile or device ID, filenames, songs, audio or lyrics. Turn sharing off in Settings to stop future counts.
 
@@ -28,6 +30,8 @@ On Record, open a Live lyrics project and turn on Lyrics. The upper strip shows 
 
 For a click or tap in your vocal, zoom in and left-drag across the entire sound, including its tail. Listen to check the selection. Repair applies to the selected vocal only. It bridges very short clicks and fades longer areas to silence. Keep sung words out of a longer selection. If a gap contains several taps you can select them together. Find click is optional and zooms to a likely spike without changing the audio. It is intended for sharp clicks, not thumps. Compare Mastered or Mix and use Undo to reverse a repair. The original take and separate backing are preserved. Save Mastered or Mix to keep the repair after closing.
 
+Switching tabs keeps your preview playing. When Record and Live lyrics show the same project, either view can pause the preview. Starting another preview switches the audio.
+
 Choose First line in Record or Live lyrics to start a preview 1.5 seconds before the first lyric. Click the lyrics viewer in Record or press Space in Live lyrics to preview, pause or resume. Monitor sets the headphone volume while you record. Preview sets the listening volume for backing tracks and recorded mixes. Both settings follow you between tabs and leave the microphone and saved audio unchanged. In Record, scroll over the viewer to adjust Monitor during recording or Preview at other times. These controls also work in full screen. Clicking during recording leaves the take running.
 
 Choose your microphone under Settings > Input device. The level meter stays in Session. Drag the right edge of Session to resize it. In Record, use the full screen button beside Preview volume or press F11 to expand the lyrics. Press Esc to return. Expand Singing key to change the key.
@@ -39,8 +43,6 @@ New Live lyrics projects automatically check timing against isolated vocals. In 
 For an existing song, open Live lyrics, select the gear below Redo and choose Auto calibrate timing. Use Undo to revert changes. Choose Original mix to check the timing while listening to the singer. To open a project directly in this mode, run SinglightStudio.exe --live "path\to\Song.singlight".
 
 Choose an animated theme under Color scheme in Settings. In Lyric graphics, turn off Theme show to keep the colors and return to your usual lyric effect. Show song image toggles just the artwork at the center of the spinning record. The vinyl and audio-reactive ring stay visible either way. Singlight remembers one choice for Studio background and another for animated scenes. Under Overlays, select any mix of effects for Live lyrics, Record and exported videos. Running Road adds the moving grid from Neon Road. Shooting Stars adds the trails from Meteor Orbit. Each starts on in its own scene. Both effects follow the active color scheme. Toggle either effect on any background or combine both. Silk Waves swell with the music and Echo Rings ripple gently on strong beats. Clear removes the overlays. Your choices are saved on this PC. The moving fill edge is now half as thick. Letter outline still adjusts each letter separately.
-
-Turn on Vocal meter in Lyric graphics to compare your pitch with the melody during song preview or recording on the Record tab. The Live lyrics sheet stays meter-free. Choose Left or Right (the default). The dot is above center when you sing high and below center when you sing low. Aim for the highlighted center band, within 25 cents of the note. The scale gets more compact outside the center band to show differences up to six semitones in either direction. Singing an octave up or down is fine. A filled dot shows a live reading. The dot holds still through short gaps. During rests or when the melody is unavailable, a hollow circle settles at the center. Try headphones for clearer readings. The meter uses your selected microphone. Preview audio from the mic is never saved. The meter stays out of exported videos.
 
 In Record, both Mix sliders run from 0% to 200%. The small middle mark is 100%. Right-click either slider or click its percentage to reset that level to 100%. Use the arrow keys for 1% steps.
 
@@ -143,6 +145,8 @@ Singlight saves takes in the project’s Takes folder. Reopen the song and selec
 
 Vocal filters
 Vocal repair combines the two older repair controls. Pitch and noise reduction remain independent. The microphone section offers automatic input adaptation and clip repair. Echo time and reverb decay become available when you turn up their effects.
+
+AI mastering in Vocal studio > Tone & dynamics is optional. Raise it from zero and choose Mastered or Mix. Try 50% and listen at the same volume. A local model trained on isolated vocals estimates small tone adjustments and softens unusually strong notes for each take. It skips unclear or very short material. It works offline without Smart AI calibration. Save your preset to keep the amount. Original stays dry.
 
 Reference · beta starts at zero. Try 30% on a Live lyrics project. It gently follows the original dynamics, tone and isolated phrase entries. Tune to song also uses the original melody. Set pitch correction to zero to keep your own pitch. No reference audio is copied into your vocal. A project with only a melody guide can offer pitch and timing help only.
 

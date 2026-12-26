@@ -62,6 +62,39 @@ namespace VoiceRoom {
             return music+"\n"+voice+range;
         }
     }
+    static double GuideNote(int[] counts,int rank){
+        int i=1;
+        while(rank>=counts[i])rank-=counts[i++];
+        return 28+.25*i;
+    }
+    // Only filter the suggestion. Playback and take analysis need the full guide.
+    internal static byte[] SingingNotes(Project song,byte[] raw){
+        if(raw==null||song==null||song.Lines==null||song.Lines.Count==0)return raw;
+        var notes=new byte[raw.Length];
+        int offset=Math.Abs(raw.Length-song.Duration*50-150)<2&&raw.Take(150).All(n=>n==0)?150:0;
+        foreach(var line in song.Lines){
+            if(line==null||!(line.B>line.A))continue;
+            int start=(int)Math.Max(0,Math.Min(raw.Length,Math.Round(line.A*50)+offset));
+            int end=(int)Math.Max(0,Math.Min(raw.Length,Math.Round(line.B*50)+offset));
+            if(end>start)Array.Copy(raw,start,notes,start,end-start);
+        }
+        // Reject isolated jumps, allowing vibrato and short gaps. Seven nearby
+        // frames within 1.5 semitones give 140 ms of support in a 220 ms window.
+        var stable=new byte[raw.Length];
+        int kept=0,voiced=0;
+        for(int i=0;i<notes.Length;i++){
+            if(notes[i]==0)continue;
+            voiced++;
+            int support=0;
+            for(int j=Math.Max(0,i-5);j<=Math.Min(notes.Length-1,i+5);j++)
+                if(notes[j]>0&&Math.Abs(notes[j]-notes[i])<=6)support++;
+            if(support>=7){stable[i]=notes[i];kept++;}
+        }
+        // Sparse timestamps or fast passages must not reduce a song to a few notes.
+        int minimum=Math.Max(100,raw.Count(n=>n>0)/4);
+        if(voiced<minimum)return raw;
+        return kept>=minimum?stable:notes;
+    }
     internal static Suggestion Recommend(SingerProfile p,byte[] raw){
         if(raw==null||p==null||!p.Usable()||p.Center<30||p.Center>90)return null;
         // Every voiced frame lasts 20 ms. Ignore gaps and bound the influence
@@ -69,9 +102,10 @@ namespace VoiceRoom {
         var counts=new int[256];int total=0;
         foreach(byte note in raw)if(note>0){counts[note]++;total++;}
         if(total<100)return null;
-        int index=1,remaining=total/2;
-        while(remaining>=counts[index])remaining-=counts[index++];
-        double mid=28+.25*index;
+        // Compare the same central 80% used to learn the singer's range.
+        double bottom=GuideNote(counts,total/10),top=GuideNote(counts,total*9/10);
+        double mid=GuideNote(counts,total/2);
+        double keyCost=.005+.015*Math.Min(1,(top-bottom)/12);
         bool hasRange=p.LowNote>0&&p.LowNote<=p.Center&&p.Center<=p.HighNote;
         double low=hasRange?p.LowNote:p.Center-5,high=hasRange?p.HighNote:p.Center+5;
         Suggestion best=null,original=null;
@@ -84,9 +118,12 @@ namespace VoiceRoom {
                 double note=28+.25*i+diff;
                 // The learned endpoints are typical notes, not hard limits.
                 double outside=Math.Max(0,Math.Max(low-note,note-high));
-                covered+=counts[i]*Math.Max(0,1-outside/2);
+                covered+=counts[i]*(1-Math.Min(9,outside)/5);
             }
-            double score=covered/total-.015*Math.Abs(mid+diff-p.Center)-.005*Math.Abs(k)-.01*Math.Abs(j);
+            // Do not sacrifice a whole verse to make the chorus easier.
+            double reach=Math.Max(0,Math.Max(low-bottom-diff,top+diff-high));
+            double score=covered/total-.015*Math.Abs(mid+diff-p.Center)-keyCost*Math.Abs(k)
+                -.025*reach-.01*Math.Abs(j)-.035*Math.Max(0,Math.Abs(j)-1);
             if(score>bestScore){best=new Suggestion{Backing=k,Octaves=j};bestScore=score;}
             if(k==0&&score>originalScore){original=new Suggestion{Backing=0,Octaves=j};originalScore=score;}
         }
@@ -177,7 +214,7 @@ namespace VoiceRoom {
         wave.Children.Clear();points.Clear();cursor=null;Label("Length").Text=Time(0);ShowPosition();
     }
     void UpdateKeyHint(){
-        suggestedFor=CurrentProfile();suggestion=SongKey.Recommend(suggestedFor,originalGuide);
+        suggestedFor=CurrentProfile();suggestion=SongKey.Recommend(suggestedFor,SongKey.SingingNotes(songProject,originalGuide));
         Label("KeyHint").Text=suggestion!=null?suggestion.Hint(recordKeys.Original,sessionKey,suggestedFor):
             originalGuide==null?"Select a project with a melody guide for a suggestion.":
             suggestedFor==null?"Use Learn this take in Personal voice profile to get a suggestion.":"Not enough clear melody for a suggestion.";
@@ -207,10 +244,15 @@ namespace VoiceRoom {
             if(recordKeys.Updating||settingKey||Locked||!HasTrack||backingPath==null||Pick("BackingKey").SelectedIndex<0)return;
             int requested=Pick("BackingKey").SelectedIndex-6;
             if(requested==sessionKey)return;
+            bool remix=Have&&selected!=0;
             if(fileOriginal!=null)await SwitchFileMix(fileMode,requested);
             else await LoadTrack(backingPath,songProject,false,requested,false,recordParts,alternate);
+            if(sessionKey==requested&&backingPath!=null){
+                Preferences.Data.RememberKey(songProject==null?backingPath:songProject.PathFor("Song.singlight"),requested);
+                if(!Preferences.Save())Say("Key changed, but could not save it for next time.");
+            }
             settingKey=true;Pick("BackingKey").SelectedIndex=sessionKey+6;settingKey=false;
-            if(Have&&!Locked&&dirty)Apply();
+            if(remix&&Have&&!Locked&&dirty&&sessionKey==requested)Apply();
         };
         Btn("SuggestKey").Click+=delegate{if(suggestion!=null&&!Locked)Pick("BackingKey").SelectedIndex=6+suggestion.Backing;};
         Win.KeyDown+=(sender,e)=>{
@@ -422,7 +464,7 @@ namespace VoiceRoom {
         var dialog=new Window{Owner=Win,Title=title,WindowStyle=WindowStyle.None,AllowsTransparency=true,ShowInTaskbar=false,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,
             FontFamily=Win.FontFamily,FontSize=14,UseLayoutRounding=true,SizeToContent=SizeToContent.Height,
-            Width=Math.Min(498,SystemParameters.WorkArea.Width-12),Background=Brushes.Transparent,Foreground=StudioColors.Snapshot("Text")};
+            Width=Math.Min(498,SystemParameters.WorkArea.Width-12),Background=Brushes.Transparent,Foreground=StudioColors.Snapshot("UiText")};
         dialog.Resources.MergedDictionaries.Add(Win.Resources);
         var body=new StackPanel{Margin=new Thickness(22,20,22,20)};
         var panel=new Border{Margin=new Thickness(16),Background=StudioColors.Snapshot("Panel"),
@@ -448,8 +490,8 @@ namespace VoiceRoom {
             HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         body.Children.Add(new TextBlock{Text=warning,TextWrapping=TextWrapping.Wrap,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,14,0,20)});
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
-        var cancel=new Button{Content="Cancel",IsCancel=true,IsDefault=true,MinWidth=94,Height=35,Background=StudioColors.Snapshot("Second"),Foreground=StudioColors.Snapshot("OnSecond")};
-        var accept=new Button{Content=action,MinWidth=94,Height=35,Margin=new Thickness(9,0,0,0),Background=StudioColors.Snapshot("DangerWash"),Foreground=StudioColors.Snapshot("Danger")};
+        var cancel=new Button{Content="Cancel",IsCancel=true,IsDefault=true,MinWidth=94,Height=35};
+        var accept=new Button{Content=action,MinWidth=94,Height=35,Margin=new Thickness(9,0,0,0)};
         cancel.Click+=delegate{dialog.DialogResult=false;};
         accept.Click+=delegate{dialog.DialogResult=true;};
         buttons.Children.Add(cancel);buttons.Children.Add(accept);body.Children.Add(buttons);
@@ -628,19 +670,20 @@ namespace VoiceRoom {
         size.Value=Preferences.Data.ProjectCardSize;
         var grid=Get<WrapPanel>("ProjectCards");
         grid.ItemWidth=size.Value;
-        size.ValueChanged+=delegate{grid.ItemWidth=size.Value;Preferences.Data.ProjectCardSize=(int)size.Value;};
+        size.ValueChanged+=delegate{projectSizeChanged=true;grid.ItemWidth=size.Value;Preferences.Data.ProjectCardSize=(int)size.Value;};
         Btn("ClearSelection").Click+=delegate{SelectCards(null);};
         Btn("DeleteSelected").Click+=delegate{DeleteCards(cards.Where(p=>p.Value.IsChecked==true).Select(p=>p.Key).ToArray());};
         Win.Closed+=delegate{EndProjectDrag(false);libraryVersion++;};
     }
+    bool projectSizeChanged;
     void LeaveProjects(){
         EndProjectDrag(false);libraryVersion++;cards.Clear();Get<WrapPanel>("ProjectCards").Children.Clear();
-        Preferences.Save();
+        if(projectSizeChanged&&Preferences.Save())projectSizeChanged=false;
     }
     void SelectionCount(){
         if(updatingCards)return;
         int n=cards.Values.Count(b=>b.IsChecked==true);
-        Label("ProjectCount").Text=n>0?n+" selected":cards.Count+" saved"+(cards.Count>0?"   ·   Drag to select":"");
+        Label("ProjectNotice").Text="";
         Btn("DeleteSelected").Content="Delete ("+n+")…";
         Btn("DeleteSelected").Visibility=Btn("ClearSelection").Visibility=n>0?Visibility.Visible:Visibility.Collapsed;
     }
@@ -659,7 +702,7 @@ namespace VoiceRoom {
             foreach(var item in entries){
                 if(!OnProjects||version!=libraryVersion)return;
                 grid.Children.Add(ProjectCard(item));
-                if(cards.Count%16==0)await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                if(cards.Count%5==0)await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
             }
             SelectionCount();
         }catch(Exception ex){if(version==libraryVersion)Label("ProjectEmpty").Text=ex.Message;}
@@ -696,22 +739,22 @@ namespace VoiceRoom {
             bool same=IsCurrentProject(item);
             bool mix=CurrentMix(item)||item.Takes>0;
             if(!mix&&action==LibraryAction.Export){
-                Label("ProjectCount").Text="Record a take first.";return;
+                Label("ProjectNotice").Text="Record a take first.";return;
             }
-            if(item.Draft){if(maker.Busy)Label("ProjectCount").Text="Finish the current conversion first.";else Make(item.FileName);return;}
+            if(item.Draft){if(maker.Busy)Label("ProjectNotice").Text="Finish the current conversion first.";else Make(item.FileName);return;}
             if(!same&&Have&&NeedsSave&&!TakeSaved&&MessageBox.Show(Win,"Switch projects and leave your unsaved take?","Open project",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             var song=Project.Open(item.FileName,true);
             bool video=action==LibraryAction.Video;
             pages.SelectedIndex=1;
-            if(!same||(!CurrentMix(item)&&mix&&sessionKey!=item.Key)){
-                int key=mix?item.Key:0;
+            int? key=Preferences.Data.SingingKey(song.PathFor("Song.singlight"))??(mix?(int?)item.Key:null);
+            if(!same||(!CurrentMix(item)&&mix&&sessionKey!=key)){
                 if(item.Live){
                     Working("Preparing live mix");
                     try{
                         var request=await Task.Run(()=>PartRequest.FromFile(song,item.FileName));
                         await LoadTrack(song.PathFor("Instrumental.mp3"),song,true,key,false,request);
                     }finally{busy=false;Refresh();}
-                }else await LoadTrack(song.PathFor("Karaoke.mp4"),song,true,mix?(int?)key:null);
+                }else await LoadTrack(song.PathFor("Karaoke.mp4"),song,true,key);
                 if(songProject!=song||!OnRecord)return;
             }
             if(action==LibraryAction.Open)return;
@@ -739,10 +782,10 @@ namespace VoiceRoom {
         var art=new Grid{ClipToBounds=true};
         var open=new Button{Template=(ControlTemplate)Win.FindResource("ImageTarget"),Padding=new Thickness(0),Content=art,Background=Brushes.Transparent,ToolTip="Open "+item.Caption+"\n"+item.FileName};
         var cover=new Border{CornerRadius=new CornerRadius(9),Background=item.Cover==null?BrushFor("AccentWash"):new ImageBrush(item.Cover){Stretch=Stretch.UniformToFill}};
-        if(item.Cover==null)cover.Child=new TextBlock{Text="♫",Foreground=BrushFor("AccentText"),FontSize=40,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+        if(item.Cover==null)cover.Child=new TextBlock{Text="♫",Foreground=BrushFor("UiAccentText"),FontSize=40,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         art.Children.Add(cover);
         var badge=new Border{Background=BrushFor("Inset"),CornerRadius=new CornerRadius(5),Margin=new Thickness(7),Padding=new Thickness(6,2,6,2),
-            VerticalAlignment=VerticalAlignment.Bottom,HorizontalAlignment=HorizontalAlignment.Right,Child=new TextBlock{Text=item.Duration,Foreground=BrushFor("Text"),FontSize=12}};
+            VerticalAlignment=VerticalAlignment.Bottom,HorizontalAlignment=HorizontalAlignment.Right,Child=new TextBlock{Text=item.Duration,Foreground=BrushFor("UiText"),FontSize=12}};
         art.Children.Add(badge);
         var top=new Grid();top.Children.Add(open);
         top.SizeChanged+=delegate{art.Width=Math.Max(1,top.ActualWidth);open.Height=art.Height=Math.Round(art.Width*.56);};
@@ -764,12 +807,12 @@ namespace VoiceRoom {
         content.Children.Add(name);
         string details=item.Draft?"Draft":SongKey.VersionName(item.FileName,item.Modified);
         content.Children.Add(new TextBlock{Text=String.IsNullOrWhiteSpace(item.Artist)?"Unknown artist":item.Artist,ToolTip=details+"\n"+item.FileName,
-            TextTrimming=TextTrimming.CharacterEllipsis,Foreground=BrushFor("Subtle"),FontSize=13,Margin=new Thickness(1,0,0,3)});
+            TextTrimming=TextTrimming.CharacterEllipsis,Foreground=BrushFor("UiSubtle"),FontSize=13,Margin=new Thickness(1,0,0,3)});
         bool mix=item.Takes>0||CurrentMix(item);
-        content.Children.Add(new TextBlock{Text=details,FontSize=11,Foreground=BrushFor("Subtle"),Margin=new Thickness(1,0,0,1),TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=item.FileName});
+        content.Children.Add(new TextBlock{Text=details,FontSize=11,Foreground=BrushFor("UiSubtle"),Margin=new Thickness(1,0,0,1),TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=item.FileName});
         var menu=new ContextMenu{FontFamily=Win.FontFamily,FontSize=14,Template=(ControlTemplate)Win.Resources["ProjectMenu"]};
         Action<string,LibraryAction> option=(title,command)=>{
-            var entry=new MenuItem{Header=title,Foreground=BrushFor("Text"),Template=(ControlTemplate)Win.Resources["CardOption"]};
+            var entry=new MenuItem{Header=title,Foreground=BrushFor("UiText"),Template=(ControlTemplate)Win.Resources["CardOption"]};
             if(command==LibraryAction.Export&&!mix){
                 entry.IsEnabled=false;
                 entry.ToolTip="Record a take in this project to export a mix.";
@@ -820,7 +863,7 @@ namespace VoiceRoom {
             (File.Exists(song.PathFor(song.KeepVocals?"Instrumental.mp3":"Original.singlight.mp3"))||
              File.Exists(song.PathFor("ACappella.mp3")));
     }
-    static List<ListedProject> Existing(string[] list,bool find,string folder,bool library=false){
+    static List<ListedProject> Existing(string[] list,bool find,string folder,bool library=false,bool liveOnly=false){
         var candidates=new List<string>(list??new string[0]);
         if(find){
             var roots=new[]{folder,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"Singlight")};
@@ -842,8 +885,9 @@ namespace VoiceRoom {
         foreach(string path in candidates.Distinct(StringComparer.OrdinalIgnoreCase)){
             try{
                 if(String.IsNullOrEmpty(path)||!File.Exists(path)||new FileInfo(path).Length>32000000)continue;
-                var song=Project.Open(path,true);
-                if(!File.Exists(song.PathFor("Karaoke.mp4"))&&!song.Pending&&!PlayAsLyrics(song))continue;
+                var song=Project.Open(path,!liveOnly);
+                if(liveOnly&&song.VideoOnly)continue;
+                if(!liveOnly&&!File.Exists(song.PathFor("Karaoke.mp4"))&&!song.Pending&&!PlayAsLyrics(song))continue;
                 var entry=new ListedProject{FileName=path,Modified=File.GetLastWriteTimeUtc(path),Caption=song.Title??"Untitled",Artist=song.Artist??""};
                 if(library)ReadCard(entry,song);
                 output.Add(entry);
@@ -914,7 +958,7 @@ namespace VoiceRoom {
     }
     void ShowRecents(List<ListedProject> entries){
         var list=Get<StackPanel>("RecentItems");list.Children.Clear();
-        if(entries.Count==0)list.Children.Add(new TextBlock{Text="Your karaoke projects will appear here.",TextWrapping=TextWrapping.Wrap,FontSize=12,Foreground=lilac});
+        if(entries.Count==0)list.Children.Add(new TextBlock{Text="Your karaoke projects will appear here.",TextWrapping=TextWrapping.Wrap,FontSize=12,Foreground=BrushFor("UiSecond")});
         // Group only the presentation. Every file remains in recents and
         // only an individual version ever has a delete action.
         var groups=entries.GroupBy(e=>String.IsNullOrWhiteSpace(e.Artist)||String.IsNullOrWhiteSpace(e.Caption)||
@@ -925,7 +969,7 @@ namespace VoiceRoom {
             var current=versions.FirstOrDefault(IsCurrentProject)??versions[0];
             var details=new StackPanel{Visibility=Visibility.Collapsed,Margin=new Thickness(10,0,0,4)};
             var toggle=new Button{Width=48,Height=34,Margin=new Thickness(5,0,0,4),Padding=new Thickness(1),
-                Background=BrushFor("Tray"),Foreground=BrushFor("AccentText"),Content=versions.Length+"  ▾",
+                Background=BrushFor("Tray"),Foreground=BrushFor("UiAccentText"),Content=versions.Length+"  ▾",
                 ToolTip="Show or hide versions of "+current.Caption};
             System.Windows.Automation.AutomationProperties.SetName(toggle,versions.Length+" versions of "+current.Caption);
             toggle.Click+=delegate{
@@ -943,17 +987,17 @@ namespace VoiceRoom {
         return songProject!=null&&SongKey.SameFile(item.FileName,songProject.PathFor("Song.singlight"));
     }
     DockPanel RecentRow(ListedProject item,string version,Button toggle){
-        var label=new TextBlock{FontSize=13,TextWrapping=TextWrapping.NoWrap,TextTrimming=TextTrimming.CharacterEllipsis};
+        var label=new TextBlock{FontSize=14,TextWrapping=TextWrapping.NoWrap,TextTrimming=TextTrimming.CharacterEllipsis};
         label.Inlines.Add(new System.Windows.Documents.Run(version??item.Caption));
         string artist=String.IsNullOrWhiteSpace(item.Artist)?"":" \u2014 "+item.Artist;
-        if(version==null)label.Inlines.Add(new System.Windows.Documents.Run(artist){FontSize=12,Foreground=lilac});
+        if(version==null)label.Inlines.Add(new System.Windows.Documents.Run(artist){FontSize=12,Foreground=BrushFor("UiSecond")});
         else label.FontSize=12;
         bool current=IsCurrentProject(item);
         var face=new Grid{Height=32};
         face.Children.Add(label);label.VerticalAlignment=VerticalAlignment.Center;
         label.Margin=new Thickness(0,0,12,0);
         face.Children.Add(new ContentPresenter{Content=current,ContentTemplate=(DataTemplate)Win.Resources["StatusLight"],
-            HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,2,-5,0)});
+            HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,4,-4,0)});
         var b=new Button{Height=34,Content=face,ToolTip=item.Caption+artist+"\n"+item.FileName,Margin=new Thickness(0,0,0,4),
             Padding=new Thickness(6,0,6,0),Background=current?BrushFor("AccentWash"):BrushFor("Tray")};
         b.SizeChanged+=delegate{face.Width=Math.Max(48,b.ActualWidth-18);};
@@ -965,20 +1009,25 @@ namespace VoiceRoom {
             DockPanel.SetDock(toggle,Dock.Right);row.Children.Add(toggle);row.Children.Add(b);
             return row;
         }
+        var more=RowOptions("Project",description,b.Height,4);
+        var remove=new MenuItem{Header="Delete project…",Foreground=BrushFor("Danger"),
+            FontWeight=FontWeights.SemiBold,Template=(ControlTemplate)Win.Resources["ProjectDelete"]};
+        remove.Click+=delegate{DeleteProject(item);};
+        more.ContextMenu.Items.Add(remove);
+        DockPanel.SetDock(more,Dock.Right);row.Children.Add(more);row.Children.Add(b);
+        return row;
+    }
+    Button RowOptions(string kind,string description,double height,double bottom){
         var dots=new GeometryGroup();
         for(int i=0;i<3;i++)dots.Children.Add(new EllipseGeometry(new Point(1.5,1.5+6*i),1.3,1.3));
         dots.Freeze();
         var icon=new System.Windows.Shapes.Path{Data=dots,Width=3,Height=15,Fill=BrushFor("Subtle"),IsHitTestVisible=false};
-        var more=new Button{Content=icon,ToolTip="Project options",Width=16,Height=b.Height,
-            Padding=new Thickness(0),Margin=new Thickness(4,0,0,4),Background=BrushFor("Tray")};
-        System.Windows.Automation.AutomationProperties.SetName(more,"Project options for "+description);
+        var more=new Button{Content=icon,ToolTip=kind+" options",Width=16,Height=height,
+            Padding=new Thickness(0),Margin=new Thickness(4,0,0,bottom),Background=BrushFor("Tray")};
+        System.Windows.Automation.AutomationProperties.SetName(more,kind+" options for "+description);
         var menu=new ContextMenu{FontSize=14,FontFamily=Win.FontFamily,PlacementTarget=more,
             Template=(ControlTemplate)Win.Resources["ProjectMenu"],
             Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
-        var remove=new MenuItem{Header="Delete project…",Foreground=BrushFor("Danger"),
-            FontWeight=FontWeights.SemiBold,Template=(ControlTemplate)Win.Resources["ProjectDelete"]};
-        remove.Click+=delegate{DeleteProject(item);};
-        menu.Items.Add(remove);
         more.ContextMenu=menu;
         more.Click+=delegate{menu.IsOpen=!menu.IsOpen;};
         // WPF dismisses the popup on mouse-down, before the button receives
@@ -988,19 +1037,19 @@ namespace VoiceRoom {
             more.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input,
                 new Action(delegate{more.IsHitTestVisible=!menu.IsOpen;}));
         };
-        DockPanel.SetDock(more,Dock.Right);row.Children.Add(more);row.Children.Add(b);
-        return row;
+        return more;
     }
     async void OpenSession(string file){await LoadSessionAsync(file);}
     async Task LoadSessionAsync(string file){
         if(Locked||ToolsOpen)return;
         try{
             var song=Project.Open(file,true);string movie=song.PathFor("Karaoke.mp4");
+            BeforeRecordPlayback();
             if(PlayAsLyrics(song)){
                 Working("Preparing live mix");
                 try{
                     var live=await Task.Run(()=>PartRequest.FromFile(song,file));
-                    await LoadTrack(song.PathFor("Instrumental.mp3"),song,true,0,false,live);
+                    await LoadTrack(song.PathFor("Instrumental.mp3"),song,true,null,false,live);
                 }finally{busy=false;Refresh();}
                 return;
             }

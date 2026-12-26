@@ -14,6 +14,7 @@ namespace VoiceRoom {
     public string Text,Voice,Section,Cast;
     public double Start,End;
     public int Row,Group;
+    public bool Guessed,HarmonyAfter;
     public bool TextEdited,Manual,Estimate,BreakBefore,BreakEdited,Sound,TimingEdited;
     public PartRole Role;
     public string Label(){return Cast??Voice??(Group==3?"Both":Group==2?"Voice B":"Voice A");}
@@ -47,6 +48,8 @@ namespace VoiceRoom {
     internal static Arrangement Create(Project song){
         var source=song.Lines.Count>0?song.Lines:song.TimingPreview??song.Draft;
         if(source==null)throw new InvalidDataException("This project has no lyrics yet. Import a timed LRC first.");
+        bool draft=song.TranscriptPreview||song.LyricSource=="Automatic transcription"||
+            song.LyricSource=="Transcription accepted in preview"||song.Pending&&song.TimingPreview==null;
         var words=new List<PartWord>();int row=0;
         foreach(var line in source.Where(t=>t!=null&&t.A>=0&&t.B>t.A&&t.A<song.Duration).OrderBy(t=>t.A)){
             var tokens=Regex.Split(SingerCredits.CleanLine(line.Text),@"\s+").Where(t=>t.Length>0).ToArray();
@@ -65,7 +68,8 @@ namespace VoiceRoom {
                 double b=j==n-1?1:timed?line.Marks[j+1]:pos/total;
                 if(timed&&line.Releases!=null&&line.Releases.Length==n&&
                     line.Releases[j]>a&&line.Releases[j]<b)b=line.Releases[j];
-                words.Add(new PartWord{Text=tokens[j],Row=row,Group=line.Singer,Start=start+a*(end-start),End=start+b*(end-start),
+                bool harmony=j==n-1&&song.HarmonyStops!=null&&song.HarmonyStops.Any(t=>Math.Abs(t-(start+b*(end-start)))<.002);
+                words.Add(new PartWord{HarmonyAfter=harmony,Text=tokens[j],Guessed=(draft&&line.Check!="Edited"&&line.UncertainWords==null)||tokens[j].Contains("****")||(line.UncertainWords!=null&&line.UncertainWords.Contains(j)),Row=row,Group=line.Singer,Start=start+a*(end-start),End=start+b*(end-start),
                     Role=line.Singer==2||line.Singer==3?PartRole.Backing:PartRole.Me,Estimate=(!timed||line.EstimatedMarks)&&n>1});
             }
             row++;
@@ -104,9 +108,17 @@ namespace VoiceRoom {
         if(names.Length<2)return;
         for(int i=0;i<Words.Length;i++){
             var word=Words[i];
-            if(word.Manual||word.Voice==null||word.Cast!=null||SingerCredits.Shared(word.Voice)||map.Names[i]==null)continue;
+            if(word.Manual||word.Voice==null||word.Cast!=null||map.Names[i]==null)continue;
+            if(SingerCredits.Shared(word.Voice)){
+                // Keep a named duet singable by either lead in the two-role editor.
+                if(SingerCredits.Names(word.Voice).Contains(Lead,StringComparer.OrdinalIgnoreCase)){
+                    word.Role=PartRole.Me;word.Sound=false;word.Group=3;
+                }
+                continue;
+            }
             word.Sound=false;
             word.Role=String.Equals(word.Voice,Lead,StringComparison.OrdinalIgnoreCase)?PartRole.Me:PartRole.Backing;
+            word.Group=word.Role==PartRole.Me?1:2;
         }
     }
     internal int Swap(int left,int right){
@@ -240,7 +252,7 @@ namespace VoiceRoom {
         string read=Newest(path,alternate);
         if(!File.Exists(read)){
             // Reconstruct the exact pre-word-calibration JSON for legacy file names.
-            string original=projectPath+"\n"+song.Hash+"\n"+Singlight.Studio.Json().Serialize(song.Lines.Count>0?song.Lines:song.Draft).Replace("\"EstimatedMarks\":false,","").Replace("\"Releases\":null,","");
+            string original=projectPath+"\n"+song.Hash+"\n"+Singlight.Studio.Json().Serialize(song.Lines.Count>0?song.Lines:song.Draft).Replace("\"EstimatedMarks\":false,","").Replace("\"Releases\":null,","").Replace("\"UncertainWords\":null,","");
             using(var sha=SHA256.Create())read=Path.Combine(Storage,BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(original))).Replace("-","")+".json");
         }
         PartBook book;

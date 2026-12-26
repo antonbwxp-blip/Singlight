@@ -249,8 +249,9 @@ namespace VoiceRoom {
         if(!value&&returnOnExit)Redock();
         full.Content=value?"Exit full screen":"Full screen";
     }
-    public void ReturnToStudio(){
-        Redock();StopPreview();timer.Stop();
+    internal Action BeforePlayback;
+    public void ReturnToStudio(bool keepAudio=false){
+        Redock();if(!keepAudio)StopPreview();if(!Previewing)timer.Stop();
         ArrangeDock(false);CloseFrames();
     }
     public void Controls(bool busy,bool live){
@@ -261,7 +262,7 @@ namespace VoiceRoom {
         record.IsEnabled=!busy;preview.IsEnabled=!busy&&!live&&!active();
         preview.Content=Previewing?"Ⅱ   Pause":"▶   Preview";
         status.Text=live?"RECORDING":busy?"WORKING":Previewing?"PREVIEW":active()?"PLAYING":"VIDEO";
-        status.Foreground=live?Studio.BrushFor("Coral"):Studio.BrushFor("Second");
+        status.Foreground=live?Studio.BrushFor("Coral"):Studio.BrushFor("UiSecond");
         timeline.Cursor=!busy&&!live?Cursors.Hand:Cursors.Arrow;
     }
     internal void PlayFrom(double at){
@@ -273,6 +274,7 @@ namespace VoiceRoom {
         if(Previewing){StopPreview();return;}
         try{
             if(position>=duration-.04)ShowFrame(0);
+            if(BeforePlayback!=null)BeforePlayback();
             audition=Device.Playback(audio,2,position,(float)(volume.Value/100));audition.Start();
             Controls(false,false);
         }catch(Exception ex){StopPreview();report(ex.Message);}
@@ -318,11 +320,11 @@ namespace VoiceRoom {
     }
     double lastTime;
     void Update(){
-        if(!Visible)return;
         if(audition!=null){
             position=audition.Seconds;
             if(audition.Ended){string err=audition.Error;StopPreview();if(err!=null)report(err);position=0;}
         }
+        if(!Visible){if(!Previewing)timer.Stop();return;}
         double? now=clock();
         ShowFrame(now??position);
     }

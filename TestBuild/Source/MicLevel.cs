@@ -187,6 +187,12 @@ namespace VoiceRoom {
             if(!Preferences.Save())Say("Intro setting changed for this session only.");
             Refresh();
         };
+        var breaks=Get<CheckBox>("SkipLongInstrumentals");
+        breaks.IsChecked=Preferences.Data.SkipLongInstrumentals;
+        breaks.Click+=delegate{
+            Preferences.Data.SkipLongInstrumentals=breaks.IsChecked==true;
+            if(!Preferences.Save())Say("Instrumental setting changed for this session only.");
+        };
         var box=Get<CheckBox>("AutoMic");
         box.IsChecked=Preferences.Data.AutoMic;
         box.Click+=delegate{
@@ -198,11 +204,12 @@ namespace VoiceRoom {
     void RefreshMic(bool idle){
         Get<CheckBox>("RecordingWithSpeakers").IsEnabled=idle&&!ToolsOpen;
         Get<CheckBox>("SkipLongIntros").IsEnabled=idle;
+        Get<CheckBox>("SkipLongInstrumentals").IsEnabled=idle;
         var box=Get<CheckBox>("AutoMic");box.IsEnabled=idle;
         var note=Label("InputInfo");
         var warning=PlaybackNotice??micWarning;
         note.Text=warning??(Recording&&rec.Auto!=null?rec.Auto.Message:"");
-        note.Foreground=warning==null?BrushFor("Subtle"):coral;
+        note.Foreground=warning==null?BrushFor("UiSubtle"):coral;
         note.Visibility=note.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
     }
  }

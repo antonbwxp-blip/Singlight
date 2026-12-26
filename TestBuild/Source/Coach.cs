@@ -20,7 +20,7 @@ namespace VoiceRoom {
         reflect.Add(()=>mode.SelectedIndex=Math.Max(0,Math.Min(2,fx.HarmonyMode)));
         parts.Children.Add(mode);
         ControlRow(parts,"Harmony level","Harmony",0,100,"%","Start at 25%. Uses the song guide or estimates the scale from your voice. Zero switches harmonies off.");
-        parts.Children.Add(new TextBlock{Text="Adds backing voices from your own notes. Try 25% on a chorus.",FontSize=12,TextWrapping=TextWrapping.Wrap,Foreground=lilac,FontWeight=FontWeights.Normal});
+        parts.Children.Add(new TextBlock{Text="Adds backing voices from your own notes. Try 25% on a chorus.",FontSize=12,TextWrapping=TextWrapping.Wrap,Foreground=BrushFor("UiSecond"),FontWeight=FontWeights.Normal});
         var box=Get<CheckBox>("ProfileOn");
         var data=Preferences.Data;
         if(data.Singer!=null&&!data.Singer.Usable()){data.Singer=null;data.UseSinger=false;}

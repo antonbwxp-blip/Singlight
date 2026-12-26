@@ -55,10 +55,11 @@ namespace VoiceRoom {
  }
 
  internal class Settings {
+    internal Arrangement BreathCues;
     internal LyricGate Lyrics;
     public bool Trim=true,TrimMusic,AutoTiming;
     public int CutIn=-1,CutOut=-1;
-    public bool Bypass;
+    public bool Bypass,MasterMix;
     public int Tune=60;
     public Performance Study;
     public SingerProfile Personal;
@@ -89,7 +90,7 @@ namespace VoiceRoom {
         }
         if(!f.HarmoniesOn)f.Harmony=0;
         if(!f.MicrophoneOn){f.AutoEq=f.SmartEq=f.Adapt=f.Declip=0;s.Personal=null;}
-        if(!f.DynamicsOn)f.Body=f.Clarity=f.Air=f.Comp=f.Ess=f.Level=0;
+        if(!f.DynamicsOn)f.Body=f.Clarity=f.Air=f.Comp=f.Ess=f.Breath=f.Level=f.LearnedMaster=0;
         if(!f.SpaceOn){f.Drive=f.Width=f.Echo=0;f.Decay=110;f.Time=240;}
         return s;
     }
@@ -108,6 +109,8 @@ namespace VoiceRoom {
     public TakeAnalysis Analysis;
     public Performance Study;
     public double MatchDry=1,MatchWet=1;
+    internal double BreathLevel;
+    internal VocalMaster.Plan Learned;
     public double InputGain=1,OutputGain=1,MusicGain=1;
     public int GuideNudge,AutoShift;
     public TakeAnalysis Profile;
@@ -263,6 +266,152 @@ namespace VoiceRoom {
         return k+1>=ride.Length?1:ride[k]+(ride[k+1]-ride[k])*(frame%Hop)/Hop;
     }
  }
+ // Detect on the mono vocal before compression and apply the envelope after
+ // leveling. The original samples, backing track and effect tails stay separate.
+ internal static class BreathFilter {
+    const int Hop=480; // 10 ms at 48 kHz
+    static bool Periodic(float[] x,int at,double threshold=.22){
+        // A stable period in the 8 kHz signal protects quiet sung notes.
+        const int width=160;
+        if(at<0||at+width+114>x.Length)return false;
+        double a=0;
+        for(int i=0;i<width;i++)a+=x[at+i]*x[at+i];
+        double b=a;
+        for(int lag=1;lag<=114;lag++){
+            b+=x[at+width+lag-1]*x[at+width+lag-1]-x[at+lag-1]*x[at+lag-1];
+            if(lag<7)continue;
+            double dot=0;
+            for(int i=0;i<width;i++)dot+=x[at+i]*x[at+i+lag];
+            if(dot>0&&dot*dot>threshold*a*Math.Max(1e-14,b))return true;
+        }
+        return false;
+    }
+    internal static double[] Detect(float[] samples,double level){
+        int frames=samples.Length/Hop;
+        var gain=new double[frames+1];
+        if(frames<12||level<.0001)return gain;
+        var low=new float[frames*80];
+        for(int k=0,i=0;k<low.Length;k++,i+=6)
+            low[k]=(samples[i]+samples[i+1]+samples[i+2]+samples[i+3]+samples[i+4]+samples[i+5])/6;
+        double last=0;
+        for(int f=0;f<frames;f++){
+            double power=0,rough=0,mid=0;
+            for(int i=f*Hop,end=i+Hop;i<end;i++){
+                double v=samples[i],d=v-last;last=v;
+                power+=v*v;rough+=d*d;
+            }
+            // Exclude silence, full-volume words, rumble and bright sibilants.
+            double ratio=Math.Sqrt(power/Hop)/level;
+            if(ratio<.009||ratio>.52||rough<.009*power||rough>1.25*power)continue;
+            for(int i=f*80+1,end=i+79;i<end;i++){
+                double d=low[i]-low[i-1];mid+=d*d;
+            }
+            if(mid*6<.11*power||Periodic(low,f*80-96))continue;
+            gain[f]=Math.Min(1,(.52-ratio)/.19);
+        }
+        // Allow a single irregular frame within an inhale. Require 120 ms
+        // and feather both edges so a consonant or pickup stays articulate.
+        for(int i=1;i<frames-1;i++)
+            if(gain[i]==0)gain[i]=Math.Min(gain[i-1],gain[i+1]);
+        for(int i=0;i<frames;){
+            if(gain[i]==0){i++;continue;}
+            int start=i;double confidence=0;
+            while(i<frames&&gain[i]>0)confidence+=gain[i++];
+            int length=i-start;
+            confidence=length<12?0:confidence/length;
+            for(int k=start;k<i;k++)
+                gain[k]=confidence*Math.Min(1,Math.Min((k-start)/4.0,(i-k-1)/5.0));
+        }
+        return gain;
+    }
+    // A deep inhale can resonate at a stable pitch. Look for a patch of
+    // turbulent air before a phrase, then follow it through short resonances.
+    // Analyze the mic before noise reduction and automatic EQ narrow the noise.
+    internal static void BeforePhrases(float[] raw,int from,int length,int origin,Arrangement score,double level,double[] gain){
+        if(score==null||level<=.0001)return;
+        int last=-1,row=-1;double end=-1,startOfLast=-1;
+        var low=new float[360];var delta=new float[360];
+        foreach(var word in score.Words){
+            double gap=word.Start-end;
+            bool pause=gap>.30;
+            bool entry=pause||row!=word.Row||word.BreakBefore;
+            double previous=pause?end:startOfLast+.20;
+            end=word.End;row=word.Row;startOfLast=word.Start;
+            if(!entry)continue;
+            int cue=(int)Math.Round((word.Start*Audio.Rate-origin)/Hop);
+            int first=Math.Max(0,Math.Max(cue-58,(int)Math.Ceiling((previous*Audio.Rate-origin)/Hop)+6));
+            int stop=Math.Min(length/Hop,cue-2);
+            first=Math.Max(first,last+1);
+            if(stop-first<12)continue;
+            var airy=new bool[stop-first];
+            var safe=new bool[stop-first];
+            for(int f=first;f<stop;f++){
+                int offset=from+f*Hop;
+                double power=0,rough=0,prior=raw[offset];
+                for(int i=offset;i<offset+Hop;i++){
+                    double v=raw[i],diff=v-prior;
+                    prior=v;power+=v*v;rough+=diff*diff;
+                }
+                double rms=Math.Sqrt(power/Hop)/level;
+                if(rms<.012||rms>.82||rough>.095*power||rough<.00046*power)continue;
+                // Protect sustained vowels using both pitch coherence and
+                // high-frequency coherence. Airflow can fool just the first.
+                int at=offset-720;
+                if(at<0||at+360*6>raw.Length)continue;
+                for(int i=0;i<low.Length;i++,at+=6){
+                    low[i]=(raw[at]+raw[at+1]+raw[at+2]+raw[at+3]+raw[at+4]+raw[at+5])/6;
+                    if(i!=0)delta[i]=low[i]-low[i-1];
+                }
+                bool tone=Periodic(low,40,.68)&&Periodic(delta,40,.42);
+                safe[f-first]=!tone&&rms<.76;
+                airy[f-first]=!tone&&rough>.0013*power&&rms<.70&&!Periodic(delta,40,.30);
+            }
+            // Pick the strongest run, allowing a few uneven frames in the
+            // middle but never masking a sustained voiced attack.
+            int left=0,right=-1,best=0,begin=-1,hits=0,seeds=0,miss=0;
+            for(int k=0;k<safe.Length;k++){
+                if(!safe[k]){
+                    if(++miss>=4){begin=-1;seeds=hits=0;}
+                    continue;
+                }
+                if(begin<0)begin=k;
+                miss=0;hits++;
+                if(airy[k])seeds++;
+                if(seeds<(gap>1?4:pause?5:8)||hits<11||k-begin<11||hits+seeds<=best)continue;
+                left=begin;right=k;best=hits+seeds;
+            }
+            if(right<0)continue;
+            // After a long rest, a brief pitched sound (often bleed from the
+            // backing) can interrupt the inhale. Continue only if another
+            // noisy stretch follows it, and release before the lyric starts.
+            if(gap>1){
+                int more=0,air=0,skipped=0;
+                for(int k=right+1;k<safe.Length;k++){
+                    if(!safe[k]){
+                        if(++skipped>12)break;
+                        continue;
+                    }
+                    more++;
+                    if(airy[k])air++;
+                    if(more>=6&&air>0)right=k;
+                }
+            }
+            int start=first+Math.Max(0,left-2),finish=first+right;
+            for(int f=start;f<=finish;f++)
+                gain[f]=Math.Max(gain[f],Math.Min(1,Math.Min((f-start)/3.0,(finish-f)/4.0)));
+            last=finish;
+        }
+    }
+    internal static void Apply(float[] samples,double[] detected,int amount){
+        double db=.14*Math.Min(100,Math.Max(0,amount))+.18*Math.Max(0,Math.Min(100,amount)-45);
+        double depth=1-Math.Pow(10,-db/20);
+        for(int f=0;f+1<detected.Length;f++){
+            if(detected[f]==0&&detected[f+1]==0)continue;
+            double g=1-depth*detected[f],step=depth*(detected[f]-detected[f+1])/Hop;
+            for(int i=f*Hop,end=i+Hop;i<end;i++,g+=step)samples[i]*=(float)g;
+        }
+    }
+ }
  internal static class Master {
     const int R=Audio.Rate,B=480;
     static double Limit(double a,double min,double max){return Math.Min(max,Math.Max(min,a));}
@@ -322,6 +471,75 @@ namespace VoiceRoom {
         for(int i=0;i<r;i++)for(int k=0;k<channels;k++)x[(n-i-1)*channels+k]*=(float)(.5-.5*Math.Cos(Math.PI*i/r));
     }
     // Look ahead in 5 ms blocks and keep a smooth release. Linked channels preserve the stereo image.
+    // Final stereo pass. Both channels share detection and gain; no sample
+    // delay is introduced, so the mix and live preview keep the song clock.
+    internal static void MasterMix(float[] x){
+        const int block=240;
+        int frames=x.Length/2;
+        if(frames==0)return;
+        var bodyL=new VocalProcessor.Band(310,0.99,.78);
+        var bodyR=bodyL;
+        var airL=new VocalProcessor.Band(7400,1,.707,true);
+        var airR=airL;
+        double power=0,body=0,air=0,gain=.91,cut=0,shelf=0;
+        double lastGain=gain,lastCut=cut,lastShelf=shelf;
+        for(int first=0;first<frames;first+=block){
+            int end=Math.Min(frames,first+block);
+            double energy=0,mid=0,top=0;
+            double dg=(gain-lastGain)/block,dc=(cut-lastCut)/block,ds=(shelf-lastShelf)/block;
+            for(int j=first*2;j<end*2;j+=2){
+                double l=x[j],r=x[j+1];
+                double ml=bodyL.Tick(l)-l,mr=bodyR.Tick(r)-r;
+                double hl=airL.Tick(l)-l,hr=airR.Tick(r)-r;
+                energy+=l*l+r*r;mid+=ml*ml+mr*mr;top+=hl*hl+hr*hr;
+                x[j]=(float)((l-lastCut*ml+lastShelf*hl)*lastGain);
+                x[j+1]=(float)((r-lastCut*mr+lastShelf*hr)*lastGain);
+                lastGain+=dg;lastCut+=dc;lastShelf+=ds;
+            }
+            // Use a soft knee around -18 dB RMS and cap compression at 2 dB.
+            double scale=.5/(end-first);
+            energy*=scale;
+            power+=(energy-power)*(energy>power?.19:.035);
+            double over=10*Math.Log10(power+1e-12)+18;
+            double knee=over<=-4?0:over>=4?over:(over+4)*(over+4)/16;
+            double desired=.91*Math.Pow(10,-Math.Min(2,knee*.20)/20);
+            gain+=(desired-gain)*(desired<gain?.28:.085);
+            // Broad, slow spectral balance. Avoid brightening rests and hiss.
+            body+=.035*(mid*scale-body);air+=.035*(top*scale-air);
+            double weight=power/(power+.001);
+            cut+=.025*(weight*Limit((body/(power+1e-9)-.002)*240,0,.86)-cut);
+            shelf+=.025*(weight*Limit((.00052-air/(power+1e-9))*1450,-.66,.54)-shelf);
+        }
+        // Find sample peaks and estimate peaks halfway between samples.
+        // Back-fill a 5 ms attack, then recover slowly after each transient.
+        const int hop=48;
+        var ceiling=new double[(frames+hop-1)/hop+1];
+        ceiling[ceiling.Length-1]=1;
+        for(int b=ceiling.Length-2;b>=0;b--){
+            double peak=.875;
+            for(int j=b*hop*2,end=Math.Min(x.Length,j+hop*2);j<end;j++){
+                peak=Math.Max(peak,Math.Abs(x[j]));
+                if(j>=2&&j+4<x.Length)
+                    peak=Math.Max(peak,Math.Abs((9.0*(x[j]+x[j+2])-x[j-2]-x[j+4])/16));
+            }
+            ceiling[b]=.875/peak;
+        }
+        double current=1;
+        for(int b=0;b<ceiling.Length-1;b++){
+            double limit=ceiling[b];
+            for(int ahead=1;ahead<=5&&b+ahead<ceiling.Length;ahead++)
+                limit=Math.Min(limit,1-(1-ceiling[b+ahead])*(6-ahead)/5);
+            double next=Math.Min(limit,current+.012*(1-current));
+            current=Math.Min(current,ceiling[b]);
+            for(int i=0;i<hop&&b*hop+i<frames;i++){
+                int j=(b*hop+i)*2;
+                float value=(float)(current+(next-current)*i/hop);
+                x[j]*=value;x[j+1]*=value;
+            }
+            current=next;
+        }
+        Fade(x,2);
+    }
     static void Finish(float[] x,int ch,double gain){
         int step=240*ch;double[] peaks=new double[(x.Length+step-1)/step+1];
         for(int b=0;b<peaks.Length-1;b++){
@@ -374,6 +592,7 @@ namespace VoiceRoom {
         var fx=settings.Fx;var analysis=new TakeAnalysis();
         // GuideOffset already includes the aligned page start during streaming.
         int lyricOrigin=settings.GuideOffset+settings.Delay*48;
+        var mic=raw; // Keep the full inhale available even when the lyric gate opens late.
         var gate=settings.Lyrics;
         bool pendingShift=gate!=null&&settings.AutoTiming&&!preview&&settings.Delay==0;
         if(gate!=null){
@@ -434,6 +653,12 @@ namespace VoiceRoom {
                 var timing=settings.SongGuide??melody;
                 if(timing!=null)VoiceRepair.AlignPhrases(part,timing,songAt,follow,settings.Parts);
             }
+            double[] breaths=null;
+            if(fx.Breath>0){
+                r.BreathLevel=preview&&reference.BreathLevel>0?reference.BreathLevel:RefLevel(part);
+                breaths=BreathFilter.Detect(part,r.BreathLevel);
+                if(settings.BreathCues!=null)BreathFilter.BeforePhrases(mic,r.From,part.Length,songAt,settings.BreathCues,RefLevel(mic),breaths);
+            }
             if(pitchWet>0){
                 var before=pitchWet<1?(float[])part.Clone():null;
                 Pitch.Correct(part,settings.Tune*.01,melody,songAt,follow,settings.Parts);
@@ -451,6 +676,14 @@ namespace VoiceRoom {
             VocalProcessor.Tone(part,fx,r.InputGain);
             VocalBalance.EaseLeadIn(part,r.FirstVoice,clock,strength*wetNoise);
             if(follow>0&&settings.Shape!=null)settings.Shape.Shape(part,songAt,settings.Parts,follow,fx.Reverb>0);
+            if(breaths!=null)BreathFilter.Apply(part,breaths,fx.Breath);
+            // Analyze the actual processed voice before ambience and stereo
+            // effects. Use the same settings throughout a streaming preview.
+            if(fx.LearnedMaster>0){
+                r.Learned=preview?reference.Learned:VocalMaster.Estimate(
+                    VocalMaster.Measure(part,0,part.Length),VocalMasterWeights.Learned);
+                VocalMaster.Apply(part,r.Learned,fx.LearnedMaster);
+            }
             Fade(part,1);
             progress(81);
             r.Vocal=VocalProcessor.Space(part,fx,out r.VocalChannels,clock,preview,settings.Shape,songAt);
@@ -528,7 +761,8 @@ namespace VoiceRoom {
             }
             if(blend>0&&settings.Shape!=null&&settings.Music>0&&settings.Voice>0)
                 settings.Shape.Match(r.Mix,begin+settings.SongOrigin,blend);
-            Finish(r.Mix,2,.91);
+            if(settings.MasterMix)MasterMix(r.Mix);
+            else Finish(r.Mix,2,.91);
         }
         progress(96);return r;
     }

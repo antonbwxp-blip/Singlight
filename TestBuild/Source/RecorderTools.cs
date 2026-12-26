@@ -11,21 +11,31 @@ using Rectangle=System.Windows.Shapes.Rectangle;
 
 namespace VoiceRoom {
  internal static class Instrumental {
-    // Only the reference track ever enters the separation worker.
+    // The take is processed on its own, before mastering or mixing.
+    internal static float[] CleanTake(float[] take,CancellationToken token,Action<int> progress){
+        return Separate(take,true,token,progress);
+    }
     internal static float[] Extract(float[] song,CancellationToken token,Action<int> progress){
+        return Separate(song,false,token,progress);
+    }
+    static float[] Separate(float[] song,bool vocal,CancellationToken token,Action<int> progress){
         token.ThrowIfCancellationRequested();
-        if(song==null||song.Length<2*Audio.Rate)throw new InvalidDataException("The backing song must be at least one second long.");
+        if(vocal&&(song==null||song.Length<Audio.Rate))throw new InvalidDataException("Choose a take at least one second long.");
+        if(!vocal&&(song==null||song.Length<2*Audio.Rate))throw new InvalidDataException("The backing song must be at least one second long.");
         var job=new Engine{Work=Engine.Temp(),Cancel=token};
         try{
-            Audio.Save(job.W("reference.wav"),song,2);
-            job.FF("-i reference.wav -ar 44100 -ac 2 -f s16le mix.pcm");
-            job.Run("Separate.exe",Engine.Q(job.Work),s=>{int n;if(int.TryParse(s,out n))progress(Math.Max(0,Math.Min(100,n)));});
-            if(new FileInfo(job.W("mix.pcm")).Length!=new FileInfo(job.W("back.pcm")).Length)
-                throw new IOException("The instrumental length changed during separation. Your original take is intact.");
-            job.FF("-f s16le -ar 44100 -ac 2 -i back.pcm -ar 48000 -ac 2 -f s16le music.raw");
+            Audio.Save(job.W("reference.wav"),song,vocal?1:2);
+            job.FF("-i reference.wav "+(vocal?"-af pan=stereo|c0=c0|c1=c0 ":"")+"-ar 44100 -ac 2 -f s16le mix.pcm");
+            Action<string> report=s=>{int n;if(int.TryParse(s,out n))progress(Math.Max(0,Math.Min(100,n)));};
+            if(vocal)job.RunSeparation(Engine.Q(job.Work)+" hq "+Engine.AnalysisThreads,report);
+            else job.Run("Separate.exe",Engine.Q(job.Work),report);
+            string stem=vocal?"voice.pcm":"back.pcm";
+            if(new FileInfo(job.W("mix.pcm")).Length!=new FileInfo(job.W(stem)).Length)
+                throw new IOException("Separation changed the audio length. Your original take is intact.");
+            job.FF("-f s16le -ar 44100 -ac 2 -i "+stem+" -ar 48000 -ac "+(vocal?"1":"2")+" -f s16le music.raw");
             token.ThrowIfCancellationRequested();
             using(var stream=File.OpenRead(job.W("music.raw"))){
-                if(Math.Abs(stream.Length-song.Length*2L)>32)throw new IOException("Instrumental timing check failed.");
+                if(Math.Abs(stream.Length-song.Length*2L)>32)throw new IOException("Separated audio timing check failed.");
                 float[] output=new float[song.Length];int offset=0;
                 using(var reader=new BinaryReader(stream)){
                     while(offset<output.Length&&stream.Position<stream.Length){
@@ -69,7 +79,7 @@ namespace VoiceRoom {
     }
     void RefreshTools(bool idle){
         Btn("Cut").IsEnabled=idle&&Have;
-        Btn("Melody").Foreground=AutoHum?mint:lilac;
+        Btn("Melody").Foreground=AutoHum?BrushFor("UiAccentText"):BrushFor("UiSecond");
         Btn("Melody").Content=AutoHum?"Auto melody on":"Find melody";
     }
     void InitTools(){
@@ -116,7 +126,7 @@ namespace VoiceRoom {
         };
     }
     void ShowTools(string panel){
-        StopPlaying();if(stage!=null)stage.ReturnToStudio();
+        BeforeRecordPlayback();StopPlaying();if(stage!=null)stage.ReturnToStudio();
         if(identifying!=null)ForgetRecognition();
         Get<Border>("TopBar").IsEnabled=false;
         Get<Grid>("TakeView").Visibility=Visibility.Collapsed;

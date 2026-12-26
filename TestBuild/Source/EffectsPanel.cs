@@ -37,10 +37,12 @@ namespace VoiceRoom {
         Dialog.Height=Math.Min(690,SystemParameters.WorkArea.Height*.95);
         Values=current.Copy();reduction=reduce;
         preset=(ComboBox)Dialog.FindName("Preset");preset.ItemsSource=Effects.Names;preset.SelectedIndex=id;
+        Row("Dynamics","AI mastering",0,100,1,"%",()=>Values.LearnedMaster,x=>Values.LearnedMaster=x,"Adjust tone and strong notes using the local vocal model. Zero turns it off.");
         Row("Dynamics","Body",-6,6,1," dB",()=>Values.Body,x=>Values.Body=x,"At 175 Hz, add fullness to a thin voice or cut boom from close miking.");
         Row("Dynamics","Presence",-6,6,1," dB",()=>Values.Clarity,x=>Values.Clarity=x,"Around 3 kHz, add definition to lyrics. Reduce this if high notes sound harsh.");
         Row("Dynamics","Air",-6,6,1," dB",()=>Values.Air,x=>Values.Air=x,"Lift or soften the top end above 9 kHz. Too much can emphasize hiss.");
         Row("Dynamics","De-esser",0,100,1,"%",()=>Values.Ess,x=>Values.Ess=x,"Soften sharp S and T sounds. Back off if consonants lose clarity.");
+        Row("Dynamics","Soften breaths",0,100,1,"%",()=>Values.Breath,x=>Values.Breath=x,"Lower detected breaths between phrases. Set to 0% to leave them unchanged.");
         Row("Dynamics","Leveling",0,100,1,"%",()=>Values.Level,x=>Values.Level=x,"Smooth volume differences between phrases. Keep this low for expressive dynamics.");
         Row("Dynamics","Compression",0,100,1,"%",()=>Values.Comp,x=>Values.Comp=x,"Tame louder peaks and keep the lead forward. High values can flatten the performance.");
         Row("Space","Saturation",0,100,1,"%",()=>Values.Drive,x=>Values.Drive=x,"Blend in soft harmonic distortion. Start low for warmth or push it for a rock vocal.");
@@ -80,10 +82,10 @@ namespace VoiceRoom {
         timer.Tick+=delegate{if(audio!=null&&audio.Ended)Stop();};Stop();
     }
     void Row(string box,string title,int min,int max,int tick,string unit,Func<int> read,Action<int> write,string hint){
-        var line=new Grid{Height=43,Background=Brushes.Transparent,ToolTip=hint};
+        var line=new Grid{Height=box=="Dynamics"?31.5:43,Background=Brushes.Transparent,ToolTip=hint};
         var name=new TextBlock{Text=title,VerticalAlignment=VerticalAlignment.Center};
         var value=new TextBlock{HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center,
-            Foreground=Studio.BrushFor("Second"),FontSize=13};
+            Foreground=Studio.BrushFor("UiSecond"),FontSize=13};
         var slider=new Slider{Minimum=min,Maximum=max,SmallChange=tick,LargeChange=tick*4,
             TickFrequency=tick,Margin=new Thickness(116,0,66,0),VerticalAlignment=VerticalAlignment.Center};
         System.Windows.Automation.AutomationProperties.SetName(slider,title);

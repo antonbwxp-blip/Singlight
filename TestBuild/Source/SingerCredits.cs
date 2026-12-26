@@ -88,7 +88,7 @@ namespace Singlight {
 }
 namespace VoiceRoom {
  internal static partial class SingerCredits {
-    static readonly Regex section=new Regex(@"^(?:pre[\s-]?chorus|post[\s-]?chorus|chorus|hook|verse|bridge|break(?:down)?|interlude|refrain|instrumental|guitar solo|solo|intro|outro|part|פזמון|בית|גשר|פתיחה|מעבר|סיום|куплет|припев|бридж|вступление|аутро|проигрыш)(?:\s*[\dIVX]+|\s+[א-ת])?(?:\s*[x×]\s*\d+)?$",RegexOptions.IgnoreCase);
+    static readonly Regex section=new Regex(@"^(?:pre[\s-]?chorus|post[\s-]?chorus|chorus|hook|verse|bridge|break(?:down)?|interlude|refrain|instrumental|guitar solo|solo|intro|outro|part|פזמון|בית|גשר|פתיחה|מעבר|סיום|(?:(?:первый|второй|третий|четв[её]ртый|пятый|шестой|\d+[- ]?й)\s+)?куплет|припев|бридж|вступление|аутро|проигрыш)(?:\s*[\dIVX]+|\s+[א-ת])?(?:\s*[x×]\s*\d+)?$",RegexOptions.IgnoreCase);
     static readonly Regex time=new Regex(@"\[(?:\d{1,3}:){1,2}\d{1,2}(?:[.:]\d+)?\]|<\d+:\d+([.:]\d+)?>");
     static readonly Regex meta=new Regex(@"(?i)^(?:ar|ti|by|offset|re|ve|al|au|length|lang|tool|id|la|lyrics|written by|produced by|translated by|credits|music|words|מילים|לחן|תרגום)\s*[:：]|^(?:instrumental|music|repeat|spoken|ad[ -]?libs?|guitar|x\s*\d+|פזמון חוזר|пауза)$");
     static readonly Regex word=new Regex(@"[\p{L}\p{N}\p{M}]+(?:['’\-][\p{L}\p{M}]+)*");
@@ -112,7 +112,7 @@ namespace VoiceRoom {
     }
     public static string Key(string text){return Regex.Replace((text??"").Normalize(NormalizationForm.FormD).ToLowerInvariant(),@"[^\p{L}\p{N}]","");}
     public static string[] Names(string text){
-        return Regex.Split(text??"", @"(?i)\s*(?:,|&|\+|/|\band\b|\bfeat\.?|\sи\s|\swith\s)\s*").Where(t=>t.Length>0).ToArray();
+        return Regex.Split(text??"", @"(?i)\s*(?:,|;|&|\+|/|\band\b|\bfeat\.?|\sи\s|\swith\s)\s*").Where(t=>t.Length>0).ToArray();
     }
     public static bool Shared(string name){
         return Names(name).Length>1||Regex.IsMatch(name??"",@"(?i)^(?:both|all|together|ensemble|כולם|שניהם|יחד|оба|все|вместе)$");
@@ -126,6 +126,7 @@ namespace VoiceRoom {
         var pair=Regex.Split(s,@"\s*[:：]\s*|\s+[-–]\s+");
         if(pair.Length==2&&section.IsMatch(pair[0]))s=pair[1];
         else if(pair.Length==2&&section.IsMatch(pair[1]))s=pair[0];
+        s=Regex.Replace(s,@"(?i)\s*\(\s*[xх×]\s*\d+\s*\)$","").Trim();
         if(!Regex.IsMatch(s,@"\p{L}")||Regex.IsMatch(s,@"[\[\]{}<>=:：]")||section.IsMatch(s)||meta.IsMatch(s)||s.Split(' ').Length>12)return null;
         return Regex.Replace(s,@"\s+"," ").Trim();
     }

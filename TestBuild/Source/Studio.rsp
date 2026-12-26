@@ -24,6 +24,7 @@
 /resource:Hum.js,Hum.js
 /r:WindowsFormsIntegration.dll
 /resource:Maker.xaml,Maker.xaml
+/resource:TabClicks.bin,TabClicks.bin
 /resource:Ripple.wav,Ripple.wav
 /resource:Bloom.wav,Bloom.wav
 /resource:Grove.wav,Grove.wav
@@ -53,6 +54,8 @@ ThemeEditor.cs
 /resource:ThemeEditor.xaml,ThemeEditor.xaml
 VideoColors.cs
 Smart.cs
+VocalMaster.cs
+VocalMasterWeights.cs
 Insights.cs
 Timeline.cs
 WordLane.cs
@@ -66,7 +69,6 @@ Maker\Studio.cs
 Maker\Video.cs
 Maker\Setup.cs
 Pitch.cs
-VocalMeter.cs
 Links.cs
 YouTube.cs
 SongSearch.cs
@@ -78,6 +80,9 @@ SafeFiles.cs
 Timing.cs
 Sync.cs
 VocalAlignment.cs
+OnsetNet.cs
+WordSpacing.cs
+SpacingWeights.cs
 Browser.cs
 RecorderTools.cs
 Melody.cs
@@ -117,4 +122,5 @@ CoverEditor.cs
 RecordVisualizer.cs
 ConcertScene.cs
 /resource:Concert.bin,Concert.bin
+/resource:LyricFonts.resources,SinglightStudio.g.resources
 /resource:Parts.xaml,Parts.xaml

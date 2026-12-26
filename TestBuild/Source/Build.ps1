@@ -11,7 +11,7 @@ try {
         $job=Start-Process -FilePath (Resolve-Path ..\SinglightStudio.exe).Path -WorkingDirectory (Resolve-Path ..).Path -WindowStyle Hidden -ArgumentList '--verify-build' -PassThru -Wait
         if($job.ExitCode -ne 0){throw 'Desktop check failed'}
         Get-Content ..\Check.log
-        $opts=(Get-Content Studio.rsp) -replace '^/out:.*','/out:..\PartTests.exe' -replace '^/target:.*','/target:exe' -replace '^/main:.*','/main:VoiceRoom.PartChecks'
+        $opts=(Get-Content Studio.rsp) -replace 'SinglightStudio\.g\.resources','PartTests.g.resources' -replace '^/out:.*','/out:..\PartTests.exe' -replace '^/target:.*','/target:exe' -replace '^/main:.*','/main:VoiceRoom.PartChecks'
         Set-Content PartTests.rsp -Value ($opts+@('/define:PARTCHECK','TestParts.cs','Test31.cs')) -Encoding ASCII
         & "$fx\csc.exe" "/lib:$fx\WPF" '@PartTests.rsp'
         if($LASTEXITCODE){throw 'Test build failed'}

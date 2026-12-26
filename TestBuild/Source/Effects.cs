@@ -17,6 +17,7 @@ namespace VoiceRoom {
     }
     public int AutoEq=65,SmartEq=50,Adapt=70,Declip=80;
     public int BodyWet=100,ClarityWet=100,AirWet=100,CompWet=100,EssWet=100,DriveWet=100,WidthWet=100,ReverbWet=100,EchoWet=100,LevelWet=100,TuneWet=100,NoiseWet=100;
+    public int Breath=45,LearnedMaster=0;
     public int Body,Clarity,Air,Comp,Ess,Drive,Width,Reverb,Decay,Echo,Time,Level;
     public static readonly string[] Names={"Studio Lead","Rock Lead","Modern Pop","Intimate","Live Hall","Natural","Warm","Bright"};
     public static readonly string[] Descriptions={
