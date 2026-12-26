@@ -1,6 +1,6 @@
 {
   "since": "2026-12-21",
-  "updated": "2026-12-24T20:01:08.146Z",
+  "updated": "2026-12-26T19:54:51.518Z",
   "counts": {
     "from-direct": 26,
     "country-ZZ": 15,
@@ -8,9 +8,9 @@
     "downloadfrom-direct": 1,
     "country-IL": 4,
     "downloadcountry-IL": 2,
-    "country-US": 11,
+    "country-US": 12,
     "from-youtube": 3,
     "downloadfrom-youtube": 1,
-    "from-facebook": 1
+    "from-facebook": 2
   }
 }
