@@ -249,6 +249,8 @@ namespace VoiceRoom {
     var blended=Master.Render(voice,track,cfg,n=>{});
     Ensure(!normal.Mix.SequenceEqual(blended.Mix)&&normal.Vocal.SequenceEqual(blended.Vocal),"Blend routing");
     cfg.Fx.Fix=100;
+    Ensure(Master.Render(voice,track,cfg,n=>{}).Vocal.SequenceEqual(normal.Vocal),"Repair stays off until Experimental is enabled");
+    cfg.Fx.ExperimentalOn=true;
     var rescue=Master.Render(voice,track,cfg,n=>{});
     Ensure(rescue.Shift==-3840&&rescue.Mix.All(v=>Math.Abs(v)<=1)&&!rescue.Vocal.SequenceEqual(normal.Vocal),"Fixer");
     cfg.Bypass=true;
