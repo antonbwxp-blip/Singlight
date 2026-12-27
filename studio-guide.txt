@@ -1,10 +1,10 @@
-Singlight Studio 3.1.345
+Singlight Studio 3.1.394
 
 Self-signed Windows build. Windows may show an unknown publisher warning. The ZIP retains TEST labels.
 
 The Live lyrics editor includes six offline typefaces. Font credits and licenses are in Source\LyricFontLicenses.txt.
 
-Settings > Share app usage counts is off by default and separate from updates. When enabled, starting next launch Singlight increments public Abacus counters for the UTC day and version, the first day each month and a return on a second day. Each Windows profile keeps its own last count date and return flag locally. The service sees the connection IP. Singlight sends no profile or device ID, filenames, songs, audio or lyrics. Turn sharing off in Settings to stop future counts.
+In Vocal studio, open Microphone & EQ to adjust Bass, Mid and Treble. Right-click a slider to restore its value from the selected preset. Use the three dots beside a take to rename it. Leave the name blank to restore its original label.
 
 New installations use Mono White. Choose a different color scheme in Settings. Existing saved themes stay selected.
 
@@ -143,7 +143,7 @@ The Record tab has its own A− and A+ controls for live lyrics. Click the perce
 Best takes
 Record another performance in the same Live lyrics project and key. With Best take enabled, Singlight compares timing, coverage, pitch and clipping across your takes for each phrase assigned to Me. It uses a different take only when the score is clearly better. Listen in Mastered or Mix. Original still plays your latest raw take. In Record, choose Takes to undo the blend or restore an earlier take.
 
-Singlight saves takes in the project’s Takes folder. Reopen the song and select the same key to review them. Export a separate copy before deleting a take or project. If you record outside a project or see an auto-save warning, export before closing.
+Singlight saves takes in the project’s Takes folder. Reopen the song to review them in your chosen key. Export a separate copy before deleting a take or project. If you record outside a project or see an auto-save warning, export before closing.
 
 Vocal filters
 Vocal repair combines the two older repair controls. Pitch and noise reduction remain independent. The microphone section offers automatic input adaptation and clip repair. Echo time and reverb decay become available when you turn up their effects.
@@ -170,7 +170,7 @@ If playback stops
 
 After a recoverable playback error, Singlight pauses and tries to save the arrangement. Press Play to resume. If the app closes unexpectedly, reopen it so it can check the last playback position.
 
-Select Settings > Crash reports > Open folder. The last 12 reports stay on this PC. They show technical details such as activity, playback position, time since the interface last responded, memory use, Windows job status at startup and any captured error type. Reports exclude audio, lyrics, track titles and file paths. Singlight sends nothing automatically from this folder. An unexpected exit report alone cannot identify what ended the process.
+Local diagnostic files are stored in the CrashReports folder beside SinglightStudio.exe. The last 12 reports stay on this PC. They show technical details such as activity, playback position, time since the interface last responded, memory use, Windows job status at startup and any captured error type. Reports exclude audio, lyrics, track titles and file paths. Singlight sends nothing automatically from this folder. An unexpected exit report alone cannot identify what ended the process.
 
 In Settings, choose Updates to check for releases or turn off automatic downloads. Choose Send feedback to open the feedback form in your browser. Preferences and arrangements are stored in your Windows user profile. Deleting a project permanently deletes its dedicated folder and all its contents.
 
