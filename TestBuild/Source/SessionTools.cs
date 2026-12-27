@@ -459,13 +459,14 @@ namespace VoiceRoom {
             PlainFolder(home);Directory.Delete(home,false);
         }
     }
-    // Keep the warning and actions visible even when a project lists many files.
-    Window RemovalPrompt(string title,string detail,string warning,string action){
-        var dialog=new Window{Owner=Win,Title=title,WindowStyle=WindowStyle.None,AllowsTransparency=true,ShowInTaskbar=false,
-            WindowStartupLocation=WindowStartupLocation.CenterOwner,ResizeMode=ResizeMode.NoResize,
-            FontFamily=Win.FontFamily,FontSize=14,UseLayoutRounding=true,SizeToContent=SizeToContent.Height,
-            Width=Math.Min(498,SystemParameters.WorkArea.Width-12),Background=Brushes.Transparent,Foreground=StudioColors.Snapshot("UiText")};
-        dialog.Resources.MergedDictionaries.Add(Win.Resources);
+    internal static StackPanel StudioDialog(Window dialog,Window owner,string title,double width){
+        dialog.Owner=owner;dialog.Title=title;dialog.ShowInTaskbar=false;
+        dialog.WindowStyle=WindowStyle.None;dialog.AllowsTransparency=true;
+        dialog.WindowStartupLocation=WindowStartupLocation.CenterOwner;dialog.ResizeMode=ResizeMode.NoResize;
+        dialog.FontFamily=owner.FontFamily;dialog.FontSize=14;dialog.UseLayoutRounding=true;
+        dialog.SizeToContent=SizeToContent.Height;dialog.Width=Math.Min(width,SystemParameters.WorkArea.Width-12);
+        dialog.Background=Brushes.Transparent;dialog.Foreground=StudioColors.Snapshot("UiText");
+        dialog.Resources.MergedDictionaries.Add(owner.Resources);
         var body=new StackPanel{Margin=new Thickness(22,20,22,20)};
         var panel=new Border{Margin=new Thickness(16),Background=StudioColors.Snapshot("Panel"),
             BorderBrush=StudioColors.Snapshot("Edge"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(12)};
@@ -474,6 +475,9 @@ namespace VoiceRoom {
         frame.Children.Add(new Border{Margin=panel.Margin,CornerRadius=panel.CornerRadius,Background=panel.Background,
             Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=14,ShadowDepth=3,Opacity=.22}});
         panel.Child=body;frame.Children.Add(panel);dialog.Content=frame;
+        return body;
+    }
+    static DockPanel DialogHeader(Window dialog,StackPanel body){
         var heading=new DockPanel{Margin=new Thickness(0,0,0,14),Background=Brushes.Transparent};
         heading.MouseLeftButtonDown+=delegate{dialog.DragMove();};
         var close=new Button{Content="\uE711",FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=13,
@@ -481,10 +485,17 @@ namespace VoiceRoom {
         System.Windows.Automation.AutomationProperties.SetName(close,"Close");
         close.Click+=delegate{dialog.DialogResult=false;};
         DockPanel.SetDock(close,Dock.Right);heading.Children.Add(close);
+        body.Children.Add(heading);
+        return heading;
+    }
+    // Keep the warning and actions visible even when a project lists many files.
+    Window RemovalPrompt(string title,string detail,string warning,string action){
+        var dialog=new Window();
+        var body=StudioDialog(dialog,Win,title,498);
+        var heading=DialogHeader(dialog,body);
         var icon=new TextBlock{Text="\uE74D",FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=17,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Foreground=StudioColors.Snapshot("Danger")};
         heading.Children.Add(new Border{Background=StudioColors.Snapshot("DangerWash"),Width=34,Height=34,CornerRadius=new CornerRadius(10),Child=icon,Margin=new Thickness(0,0,12,0)});
         heading.Children.Add(new TextBlock{Text=title,TextWrapping=TextWrapping.Wrap,FontSize=19,FontWeight=FontWeights.SemiBold});
-        body.Children.Add(heading);
         var message=new TextBlock{Text=detail,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,5,0)};
         body.Children.Add(new ScrollViewer{Content=message,MaxHeight=Math.Max(70,SystemParameters.WorkArea.Height-300),
             HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});

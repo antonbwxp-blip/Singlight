@@ -18,7 +18,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("3.1.394.0")]
+[assembly:AssemblyVersion("3.1.410.0")]
 namespace VoiceRoom {
  // Cut only the headphone feed. Keep absolute song positions for the
  // display and restore the missing frames in the mic take after recording.
@@ -30,9 +30,11 @@ namespace VoiceRoom {
     double lastEnd=-1;
     internal void Add(double start,double end,double duration){
         if(!(start>=0&&end>=start&&end<=duration+.1))return;
-        if(lastEnd>=0&&start-lastEnd>=10){
-            int from=(int)Math.Round((lastEnd+1)*R);
-            int to=(int)Math.Round((start-4)*R);
+        // Let the phrase decay for a second, blend for two, then leave
+        // eight clear seconds to hear the beat before the next entrance.
+        if(lastEnd>=0&&start-lastEnd>=14){
+            int from=(int)Math.Round((lastEnd+2)*R);
+            int to=(int)Math.Round((start-9)*R);
             gaps.Add(new Gap{At=from-removed,Length=to-from});
             removed+=to-from;
         }
@@ -58,7 +60,7 @@ namespace VoiceRoom {
     // Complementary gains keep correlated channels from peaking above either
     // source. Neither the song clock nor the microphone alignment moves.
     static void Crossfade(float[] source,float[] output,int from,int to,int at){
-        int half=Math.Min(R*2/5,Math.Min(at,output.Length/2-at));
+        int half=Math.Min(R,Math.Min(at,output.Length/2-at));
         for(int i=-half;i<half;i++){
             float t=(i+half)/(float)(2*half-1);
             float mix=t*t*(3-2*t);

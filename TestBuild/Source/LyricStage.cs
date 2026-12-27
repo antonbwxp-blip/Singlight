@@ -153,7 +153,18 @@ namespace VoiceRoom {
             Count.Opacity=1;
             Count.Visibility=n>0?Visibility.Visible:Visibility.Collapsed;
         }
+        internal bool RoomBadge;
+        static readonly Brush badgeBrush=PaletteItem.Solid(Color.FromArgb(229,50,35,30));
+        internal void Badge(bool enabled){
+            RoomBadge=enabled;
+            Background=enabled?badgeBrush:null;
+            RoundBadge();
+        }
+        void RoundBadge(){
+            Clip=RoomBadge?new RectangleGeometry(new Rect(RenderSize),FontSize*.3,FontSize*.3):null;
+        }
         internal Cue(){
+            SizeChanged+=delegate{RoundBadge();};
             FontWeight=FontWeights.Bold;
             TextAlignment=TextAlignment.Center;
             HorizontalAlignment=HorizontalAlignment.Center;
@@ -181,8 +192,8 @@ namespace VoiceRoom {
                 BlurRadius=Count.FontSize*.42,Opacity=paper?.28:.85};
         }
         internal void Light(double amount){
-            if(Aura.Opacity==amount&&Opacity==.46+.54*amount&&halo.Opacity==intensity*amount)return;
-            Opacity=.46+.54*amount;
+            if(Aura.Opacity==amount&&Opacity==(RoomBadge?.78+.22*amount:.46+.54*amount)&&halo.Opacity==intensity*amount)return;
+            Opacity=RoomBadge?.78+.22*amount:.46+.54*amount;
             Aura.Opacity=amount;
             halo.Opacity=intensity*amount;
         }
@@ -331,17 +342,18 @@ namespace VoiceRoom {
             if(edgePixels==null||edgePixels.Length<length)edgePixels=new uint[length+8192];
             else Array.Clear(edgePixels,0,length);
             var pixels=edgePixels;
-            // Interpolate adjacent pixel widths so thin outlines can be adjusted
-            // even on small text. Leave the interior of each glyph untouched.
+            // Underpaint the silhouette. This mask is sampled at a different
+            // scale from the live glyphs, so a cutout can leave a hairline gap.
             int thickness=radius*Math.Max(0,Math.Min(200,Preferences.Data.LetterOutlinePercent));
             int inner=thickness/100,outer=(thickness+99)/100,fraction=thickness%100;
             int margin=outer*(width+1);
             for(int k=margin;k<length-margin;k++){
                 int a=(int)(alpha[k]>>24);
-                if(a<255&&outer>0){
+                if(outer>0){
                     int m=EdgeAlpha(alpha,k,width,outer);
                     if(fraction>0)m=(m*fraction+EdgeAlpha(alpha,k,width,inner)*(100-fraction))/100;
-                    if(m!=0)pixels[k]=(uint)(m*(255-a)*225/65025)<<24;
+                    m=Math.Max(m,inner>0?a:a*fraction/100);
+                    if(m!=0)pixels[k]=(uint)(m*225/255)<<24;
                 }
 
             }
@@ -684,6 +696,192 @@ namespace VoiceRoom {
     readonly LinearGradientBrush bg=new LinearGradientBrush();
     readonly Viewbox holder=new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.Both};
     readonly Grid body=new Grid();
+    // Keep the original photo shared by the preview and parallel UHD renderers.
+    // The flat record turns in its own plane. Project it onto the photographed
+    // platter only after rotation, keeping the spindle, stylus and lighting fixed.
+    static class Pressing {
+        static readonly Geometry deckMask=Mask("M1572,722 L1579,722 L1579,732 L1572,732 Z M1620,727 L1690,715 L1690,726 L1654,735 L1635,736 L1633,741 L1619,741 L1619,736 L1624,734 Z");
+        static readonly Geometry cabinetMask=Mask("M874,242 L884,242 L884,257 L874,257 Z M973,260 L1027,240 L1076,205 L1076,230 L1035,257 L1021,277 L1009,274 L991,289 L976,287 L977,270 L973,268 Z");
+        static Geometry Mask(string path){
+            var g=Geometry.Parse("F0 M0,0 H1774 V887 H0 Z "+path);
+            g.Freeze();return g;
+        }
+        static readonly DrawingImage disc=MakeDisc();
+        static DrawingImage MakeDisc(){
+            var group=new DrawingGroup();
+            var gold=PaletteItem.Solid(Color.FromRgb(255,220,150));
+            var cocoa=PaletteItem.Solid(Color.FromRgb(62,35,24));
+            using(var d=group.Open()){
+                // Preserve the fixed reflections from the room through the lacquer.
+                d.DrawEllipse(PaletteItem.Solid(Color.FromArgb(67,10,8,8)),null,new Point(),112,112);
+                var grooves=new Pen(PaletteItem.Solid(Color.FromArgb(28,230,206,173)),.6);
+                for(double r=46;r<111;r+=2.3)d.DrawEllipse(null,grooves,new Point(),r,r);
+                var texture=new Random(33);
+                for(int i=0;i<160;i++){
+                    double a=texture.NextDouble()*Math.PI*2,r=45+texture.NextDouble()*64;
+                    d.DrawEllipse(PaletteItem.Solid(Color.FromArgb((byte)texture.Next(20,92),255,227,187)),null,
+                        new Point(r*Math.Cos(a),r*Math.Sin(a)),.7,.7);
+                }
+                // A few uneven bands make the movement visible at small sizes.
+                for(int i=0;i<3;i++){
+                    d.PushTransform(new RotateTransform(i==0?0:i==1?156:253));
+                    double width=i==0?14:i==1?7:4;
+                    var glow=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(0,1)};
+                    glow.GradientStops.Add(new GradientStop(Color.FromArgb(0,255,235,200),0));
+                    glow.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(i==0?68:48),255,235,200),.5));
+                    glow.GradientStops.Add(new GradientStop(Color.FromArgb(0,255,235,200),1));
+                    d.DrawRectangle(glow,null,new Rect(44,-width,65,width*2));
+                    d.Pop();
+                }
+                d.DrawEllipse(null,new Pen(cocoa,1),new Point(),34,34);
+                d.DrawEllipse(null,new Pen(gold,1.3),new Point(),32,32);
+                // Offset logo and catalogue stripes make a full revolution legible.
+                for(int i=-2;i<=2;i++){
+                    double len=12-3.5*Math.Abs(i);
+                    d.DrawRoundedRectangle(cocoa,null,new Rect(i*4.6-1.65,-16-len,3.3,len*2),1.65,1.65);
+                }
+                d.DrawRectangle(cocoa,null,new Rect(-13,15,26,3));
+                d.DrawRectangle(cocoa,null,new Rect(-8,20,16,2));
+            }
+            var image=new DrawingImage(group);image.Freeze();return image;
+        }
+        internal static void Draw(DrawingContext dc,double seconds,bool television){
+            dc.PushClip(television?deckMask:cabinetMask);
+            dc.PushTransform(television?new MatrixTransform(1,0,0,.143,1575.5,731.3):
+                new MatrixTransform(1.65,0,0,.37,879,256));
+            const double secondsPerTurn=3.0;
+            dc.PushTransform(new RotateTransform((seconds%secondsPerTurn)*360/secondsPerTurn));
+            dc.DrawImage(disc,new Rect(-112,-112,224,224));
+            dc.Pop();dc.Pop();dc.Pop();
+        }
+    }
+
+    // Coordinates are measured on the 1774 x 887 plate. The same transform
+    // positions the photo, the live WPF controls and the tape overlay.
+    sealed class Television:FrameworkElement {
+        static readonly Lazy<BitmapImage> photo=new Lazy<BitmapImage>(()=>RoomStage.Load("ListeningTV.png"));
+        static readonly Geometry glass=Glass();
+        static Geometry Glass(){
+            var g=Geometry.Parse("M 425,84 Q 890,52 1350,84 Q 1390,88 1393,152 Q 1410,403 1392,657 Q 1389,717 1345,721 Q 880,751 437,722 Q 392,719 389,660 Q 372,398 388,151 Q 391,90 425,84 Z");
+            g.Freeze();return g;
+        }
+        internal static Rect Frame(double w,double h){
+            double width=Math.Min(w,h*2.38),height=Math.Min(h,w/1.65);
+            return new Rect((w-width)*.5,(h-height)*.5,width,height);
+        }
+        static readonly Brush surround=PaletteItem.Solid(Color.FromRgb(28,26,24));
+        static readonly Brush smokedGlass=PaletteItem.Solid(Color.FromArgb(70,60,24,18));
+        static readonly Brush pilot=PaletteItem.Solid(Color.FromRgb(251,184,126));
+        static readonly Brush ink=PaletteItem.Solid(Color.FromArgb(165,255,211,178));
+        static readonly Pen noise=new Pen(PaletteItem.Solid(Color.FromArgb(53,255,231,200)),1);
+        static Television(){noise.Freeze();}
+        static readonly Brush scan=Scan();
+        static Brush Scan(){
+            var lines=new DrawingGroup();
+            using(var dc=lines.Open()){
+                dc.DrawRectangle(Brushes.Transparent,null,new Rect(0,0,6,6));
+                dc.DrawRectangle(PaletteItem.Solid(Color.FromArgb(38,10,6,4)),null,new Rect(0,0,6,1.8));
+            }
+            var b=new DrawingBrush(lines){Viewport=new Rect(0,0,6,6),ViewportUnits=BrushMappingMode.Absolute,TileMode=TileMode.Tile};
+            b.Freeze();return b;
+        }
+        static readonly LinearGradientBrush roll=Roll();
+        static LinearGradientBrush Roll(){
+            var b=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(0,1)};
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(0,255,202,161),0));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(14,255,202,161),.92));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(0,255,202,161),1));
+            b.Freeze();return b;
+        }
+        static readonly Typeface mono=new Typeface("Consolas");
+        FormattedText Stamp(string s){
+            return new FormattedText(s,System.Globalization.CultureInfo.InvariantCulture,System.Windows.FlowDirection.LeftToRight,mono,31,ink);
+        }
+        readonly FormattedText speed;
+        FormattedText counter;
+        int stamp=-1;
+        double clock;
+        readonly bool front;
+        internal Television(bool overlay){
+            front=overlay;IsHitTestVisible=false;Visibility=Visibility.Collapsed;
+            if(front)speed=Stamp("SP");
+        }
+        internal void Tick(double time){
+            clock=Math.Max(0,time);
+            if(front&&stamp!=(int)clock){
+                stamp=(int)clock;counter=Stamp(String.Format("{0}:{1:00}:{2:00}",stamp/3600,stamp/60%60,stamp%60));
+            }
+            InvalidateVisual();
+        }
+        protected override void OnRender(DrawingContext dc){
+            if(ActualWidth<=0||ActualHeight<=0)return;
+            var r=Frame(ActualWidth,ActualHeight);
+            if(!front){
+                dc.DrawRectangle(surround,null,new Rect(RenderSize));
+                dc.DrawImage(photo.Value,r);
+                dc.PushTransform(new MatrixTransform(r.Width/1774,0,0,r.Height/887,r.Left,r.Top));
+                dc.DrawGeometry(smokedGlass,null,glass);
+                dc.DrawEllipse(pilot,null,new Point(1355,781.5),3.6,3.6);
+                dc.Pop();
+                return;
+            }
+            dc.PushTransform(new MatrixTransform(r.Width/1774,0,0,r.Height/887,r.Left,r.Top));
+            Pressing.Draw(dc,clock,true);
+            dc.PushClip(glass);
+            dc.DrawText(speed,new Point(448,118));
+            if(counter!=null)dc.DrawText(counter,new Point(1200,118));
+            dc.DrawRectangle(scan,null,new Rect(368,62,1040,688));
+            dc.DrawRectangle(roll,null,new Rect(368,clock*92%928-170,1040,216));
+            // Short tracking streaks near the bottom of the tape, not on the words.
+            for(int i=0;i<14;i++){
+                double x=385+(i*177+Math.Floor(clock*22)*(17+i*13))%1010;
+                double y=692+8*Math.Sin(clock*7+i*41);
+                dc.DrawLine(noise,new Point(x,y),new Point(x+14+i*4,y));
+            }
+            dc.Pop();dc.Pop();
+        }
+    }
+    readonly Television tv=new Television(false),tape=new Television(true);
+
+    sealed class RoomStage:FrameworkElement {
+        static readonly Lazy<BitmapImage> photo=new Lazy<BitmapImage>(()=>Load("ListeningRoom.png"));
+        internal static BitmapImage Load(string name){
+            using(var stream=typeof(RoomStage).Assembly.GetManifestResourceStream(name)){
+                var image=new BitmapImage();
+                image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;image.StreamSource=stream;
+                image.EndInit();image.Freeze();return image;
+            }
+        }
+        static readonly Brush walnut=PaletteItem.Solid(Color.FromArgb(94,29,17,16));
+        readonly Pen needle=new Pen(new SolidColorBrush(Color.FromArgb(205,72,33,15)),1.6);
+        double left,right,clock;
+        internal RoomStage(){
+            Visibility=Visibility.Collapsed;IsHitTestVisible=false;
+            needle.Freeze();
+        }
+        internal void Tick(double t,RecordSpectrum spectrum){
+            left=spectrum.Intensity;right=spectrum.Bass;clock=Math.Max(0,t);
+            InvalidateVisual();
+        }
+        protected override void OnRender(DrawingContext dc){
+            double w=ActualWidth,h=ActualHeight;
+            if(w<=0||h<=0)return;
+            var image=photo.Value;
+            double k=Math.Max(w/image.PixelWidth,h/image.PixelHeight);
+            double x=(w-image.PixelWidth*k)*.5,y=(h-image.PixelHeight*k)*.5;
+            dc.PushTransform(new MatrixTransform(k,0,0,k,x,y));
+            dc.DrawImage(image,new Rect(0,0,image.PixelWidth,image.PixelHeight));
+            // The cabinet face starts at the physical lip in ListeningRoom.png.
+            dc.DrawRectangle(walnut,null,new Rect(0,463,image.PixelWidth,image.PixelHeight-463));
+            // The two backlit gauges on the receiver track level and bass.
+            dc.DrawLine(needle,new Point(309,304),new Point(298+22*left,284));
+            dc.DrawLine(needle,new Point(375,304),new Point(364+22*right,284));
+            Pressing.Draw(dc,clock,false);
+            dc.Pop();
+
+        }
+    }
+    readonly RoomStage room=new RoomStage();
     readonly MusicBackdrop backdrop=new MusicBackdrop();
     internal bool LiveControls,RecordViewer;
     double textSize,extraHeight;
@@ -856,6 +1054,8 @@ namespace VoiceRoom {
     LinearGradientBrush mineGlass,secondGlass;
     Brush mineLit,secondLit,mineDone,secondDone;
     Brush Settled(PartRole role){
+        // Plain lyric videos still use the stage's singer colors, without a moving fill.
+        if(style==VideoStyle.Lyrics)return RoleInk(role);
         if(!Karaoke)return unsungInk;
         return Arrangement.RoleFor(role)==PartRole.Me?mineDone:secondDone;
     }
@@ -940,6 +1140,12 @@ namespace VoiceRoom {
             surge.Color=bloom.Color=glint.Color=core.Color=rim.Color=color;
             return;
         }
+        if(room.Visibility==Visibility.Visible||tv.Visibility==Visibility.Visible){
+            // Continue the same singer hue right to the sweep boundary.
+            trail.Color=Color.FromArgb(0,color.R,color.G,color.B);
+            surge.Color=bloom.Color=glint.Color=core.Color=sung.Color=rim.Color=color;
+            return;
+        }
         if(effect=="Lava"){
             // Reveal the moving texture directly up to the unsung letters.
             trail.Color=surge.Color=bloom.Color=glint.Color=core.Color=sung.Color=rim.Color=Color.FromArgb(0,text.R,text.G,text.B);
@@ -991,8 +1197,11 @@ namespace VoiceRoom {
         Grid.SetColumn(second.Aura,2);
         band.Children.Add(mine.Aura);band.Children.Add(second.Aura);
         band.Children.Add(mine);band.Children.Add(cover);band.Children.Add(second);
+        Grid.SetRowSpan(tv,2);body.Children.Add(tv);
+        Grid.SetRowSpan(room,2);body.Children.Add(room);
         Grid.SetRowSpan(backdrop,2);body.Children.Add(backdrop);
         body.Children.Add(band);Grid.SetRow(holder,1);body.Children.Add(holder);
+        Grid.SetRowSpan(tape,2);body.Children.Add(tape);
         Child=body;
         holder.Margin=new Thickness(14,0,14,0);
         sweep.GradientStops.Add(trail);sweep.GradientStops.Add(surge);sweep.GradientStops.Add(bloom);
@@ -1031,7 +1240,7 @@ namespace VoiceRoom {
     }
     protected override Size ArrangeOverride(Size finalSize){
         Size result=base.ArrangeOverride(finalSize);
-        if(score!=null&&band.Visibility==Visibility.Visible&&cover.RenderSize.Height>0){
+        if(score!=null&&tv.Visibility!=Visibility.Visible&&band.Visibility==Visibility.Visible&&cover.RenderSize.Height>0){
             // Measure the lyric block after the Viewbox has scaled and centered
             // the text. Moving only the drawing keeps the lyric layout unchanged.
             double cue=style==VideoStyle.NoLyrics?body.RenderSize.Height:lyricBlock.TranslatePoint(new Point(),body).Y;
@@ -1049,7 +1258,15 @@ namespace VoiceRoom {
             double origin=lyrics.TranslatePoint(new Point(),body).Y;
             double unit=(lyrics.TranslatePoint(new Point(0,180),body).Y-origin)/180;
             if(unit>.0001){
-                double bottom=(body.ActualHeight-origin)/unit;
+                double limit=body.ActualHeight;
+                if(tv.Visibility==Visibility.Visible){
+                    // Clip incoming lines at the glass, even during a rapid seek.
+                    var screen=Television.Frame(body.ActualWidth,body.ActualHeight);
+                    limit=screen.Top+.80*screen.Height;
+                    double y=holder.TranslatePoint(new Point(),body).Y;
+                    holder.Clip=new RectangleGeometry(new Rect(0,screen.Top+.18*screen.Height-y,holder.ActualWidth,.62*screen.Height));
+                }else holder.Clip=null;
+                double bottom=(limit-origin)/unit;
                 double rim=band.Visibility==Visibility.Visible?
                     cover.TranslatePoint(new Point(0,cover.ActualHeight*1.10),body).Y:origin;
                 double edge=Math.Min(0,(rim-origin)/unit);
@@ -1066,6 +1283,24 @@ namespace VoiceRoom {
         if(score==null)return;
         double w=ActualWidth,h=ActualHeight;
         body.Clip=new RectangleGeometry(new Rect(0,0,w,h),CornerRadius.TopLeft,CornerRadius.TopLeft);
+        if(tv.Visibility==Visibility.Visible){
+            var r=Television.Frame(w,h);
+            double left=r.Left+r.Width*.235;
+            double right=w-r.Right+r.Width*.235;
+            recordOffset.Y=0;
+            band.Visibility=duet?Visibility.Visible:Visibility.Collapsed;
+            band.Height=r.Height*.11;
+            band.Margin=new Thickness(left,r.Top+r.Height*.195,right,0);
+            cover.Width=cover.Height=0;cover.Margin=new Thickness(0);
+            double tvFont=Math.Max(1,Math.Min(r.Width*.026,r.Height*.055));
+            mine.Fit("Your turn",tvFont);second.Fit("Second singer",tvFont);
+            mine.Aura.MaxWidth=second.Aura.MaxWidth=r.Width*.23;
+            double tvShift=(score.Height-50)*r.Height*.002;
+            double tvTop=(duet?.32:.22)+tvShift/Math.Max(1,r.Height);
+            holder.Margin=new Thickness(left,r.Top+r.Height*tvTop,right,h-r.Bottom+r.Height*.22-tvShift);
+            backdrop.CenterOn(r.Top+r.Height*.45,r.Height*.3);
+            return;
+        }
         if(style==VideoStyle.NoLyrics){
             // Center both the record and the origin of the background effects.
             double diameter=Math.Floor(.67*Math.Min(w,h));
@@ -1313,14 +1548,16 @@ namespace VoiceRoom {
     }
     internal void PreviewPalette(bool preview=true){
         if(score==null)return;
+        bool hadTV=tv.Visibility==Visibility.Visible;
         ApplyInk(score,score.Words.Length>0?Arrangement.RoleFor(score.Words[0].Role):PartRole.Me,preview);
+        if(hadTV!=(tv.Visibility==Visibility.Visible))Place();
         backdrop.Update(lastTime,cover.Spectrum,bg);
         if(active==null)return;
         // Reuse the measured words, letter outlines and playback clock.
         foreach(var row in new[]{leaving,finished,active,coming,prepared}){
             if(row==null)continue;
             row.Line.Foreground=unsungInk;
-            if(Karaoke&&(row==leaving||row==finished))
+            if(style==VideoStyle.Lyrics||(Karaoke&&(row==leaving||row==finished)))
                 for(int i=row.First;i<=row.Last;i++)row.Words[i-row.First].Foreground=Settled(display.Words[i].Role);
             if(row.Halo!=null)row.Halo.InvalidateVisual();
         }
@@ -1334,7 +1571,7 @@ namespace VoiceRoom {
     }
     internal string PickPreview(Point point){
         if(score==null||!new Rect(RenderSize).Contains(point))return null;
-        if(Inside(cover,point))return cover.PickLabel(TranslatePoint(point,cover));
+        if(cover.Visibility==Visibility.Visible&&Inside(cover,point))return cover.PickLabel(TranslatePoint(point,cover));
         if(!Karaoke)return null;
         // Hit the transformed runs directly, even when a glow or scene covers the text.
         foreach(var row in new[]{active,coming,finished,leaving}){
@@ -1378,7 +1615,8 @@ namespace VoiceRoom {
     }
     void ApplyInk(Arrangement a,PartRole only,bool preview){
         int scene=Preferences.Data.ActiveScene;
-        bool themed=a.Color==0&&scene==0,light=StudioColors.Get("Panel").Color.R>145;
+        bool listening=Preferences.Data.RoomShow;
+        bool themed=listening||(a.Color==0&&scene==0),light=!listening&&StudioColors.Get("Panel").Color.R>145;
         bool paper=themed&&light;
         // Leave headroom for the white core on dark stages.
         unsungInk=themed?StudioColors.Snapshot("PendingInk"):(SolidColorBrush)White;
@@ -1388,6 +1626,20 @@ namespace VoiceRoom {
         muted=themed?StudioColors.Get("LeadIn").Color:Color.FromRgb(208,208,208);
         myInk=StageInk(PartRole.Me,!themed&&light);
         secondInk=StageInk(PartRole.Backing,!themed&&light);
+        if(!listening&&Preferences.Data.RoomTheme&&paper){
+            // On the ordinary ivory stage use the deeper studio counterparts.
+            if(!StudioColors.Customized("RecordMe"))myInk=StudioColors.Snapshot("AccentText");
+            if(!StudioColors.Customized("RecordSecond"))secondInk=StudioColors.Snapshot("Second");
+            if(!StudioColors.Customized("PendingInk"))unsungInk=StudioColors.Snapshot("Subtle");
+            if(!StudioColors.Customized("LeadIn"))muted=StudioColors.Get("Text").Color;
+        }
+        bool television=listening&&!Preferences.Data.HideRoomTV&&style!=VideoStyle.NoLyrics;
+        tv.Visibility=tape.Visibility=television?Visibility.Visible:Visibility.Collapsed;
+        room.Visibility=listening&&!television?Visibility.Visible:Visibility.Collapsed;
+        Grid.SetRow(holder,television?0:1);Grid.SetRowSpan(holder,television?2:1);
+        if(television)tape.Tick(lastTime);
+        cover.Visibility=listening?Visibility.Hidden:Visibility.Visible;
+        backdrop.Opacity=listening?.16:1;
         bool artwork=scene==0?!Preferences.Data.HideStudioArtwork:Preferences.Data.SceneArtwork;
         cover.ShowPicture=artwork;
         if(scene>0){
@@ -1404,6 +1656,10 @@ namespace VoiceRoom {
         mineDone=StillInk(mineLit,mineGlass);secondDone=StillInk(secondLit,secondGlass);
         lastStrength=-1;
         solo.SetCountColor(RoleInk(only),paper);
+        foreach(var cue in new[]{mine,second}){
+            cue.Badge(listening&&!television);
+            cue.Padding=listening?new Thickness(8,3,8,3):new Thickness(0);
+        }
         mine.Tint(RoleInk(PartRole.Me),paper);second.Tint(RoleInk(PartRole.Backing),paper);
         var glow=myInk.Color;
         Color label=themed||StudioColors.Customized("RecordPaper")?StudioColors.Get("RecordPaper").Color:
@@ -1421,7 +1677,8 @@ namespace VoiceRoom {
     // must not turn a sung verse into an instrumental break.
     double[] revealAt;
     double[] fadeLead;
-    const double WaitingOpacity=.15,ShortRest=1.5,LongLead=4;
+    double WaitingOpacity{get{return room.Visibility==Visibility.Visible||tv.Visibility==Visibility.Visible?.48:.15;}}
+    const double ShortRest=1.5,LongLead=4;
     readonly SolidColorBrush countInInk=new SolidColorBrush();
     Color muted;
     double readiness=1;
@@ -1476,7 +1733,7 @@ namespace VoiceRoom {
         line.Foreground=unsungInk;
         for(int i=first;i<=last;i++){
             var word=new Run(words[i].Text);
-            if(complete)word.Foreground=Settled(words[i].Role);
+            if(complete||style==VideoStyle.Lyrics)word.Foreground=Settled(words[i].Role);
             row.Words[i-first]=word;line.Inlines.Add(word);
             if(i<last)line.Inlines.Add(new Run(" "));
         }
@@ -1500,12 +1757,14 @@ namespace VoiceRoom {
         if(line.TextWrapping==TextWrapping.Wrap)
             row.ContentHeight-=Math.Max(0,line.LineHeight-line.FontFamily.LineSpacing*line.FontSize);
         row.Zoom=Math.Min(1,Math.Min((WidthUnits-12)/Math.Max(1,line.DesiredSize.Width),(74+extraHeight)/Math.Max(1,row.ContentHeight)));
+        // Scale after fitting so long and wrapped lines get the same margins.
+        if(style==VideoStyle.Lyrics)row.Zoom*=.78;
         if(effects||showBall||outerGlow&&!complete){
             row.Tops=new LetterTops{Width=line.DesiredSize.Width,Height=line.DesiredSize.Height,
                 RenderTransform=row.Transform,FlowDirection=line.FlowDirection,IsHitTestVisible=false};
             row.Tops.Prepare(line,row.Zoom,effects,showBall,starry?row.Boxes:null,row,outerGlow&&!complete?this:null);
             if(row.Halo!=null)lyrics.Children.Insert(lyrics.Children.Count-1,row.Halo);
-            if(effects)lyrics.Children.Add(row.Tops);
+            if(effects)lyrics.Children.Insert(lyrics.Children.Count-1,row.Tops);
         }
         return row;
     }
@@ -1555,8 +1814,8 @@ namespace VoiceRoom {
         if(prepared!=null&&prepared.First==right+1){
             coming=prepared;
             if(coming.Halo!=null)lyrics.Children.Add(coming.Halo);
-            lyrics.Children.Add(coming.Line);
             if(effects&&coming.Tops!=null)lyrics.Children.Add(coming.Tops);
+            lyrics.Children.Add(coming.Line);
         }else coming=StartsSection(right+1)?null:MakeRow(right+1,false);
         prepared=null;
         if(animateScene)QueueFollowing();
@@ -1676,6 +1935,7 @@ namespace VoiceRoom {
             double start=display.Words[right].End+.18;
             double span=StartsSection(right+1)?Math.Min(2.30,Math.Max(.1,revealAt[right+1]-start)):2.30;
             if(display.Words[right].HarmonyAfter){start=display.Words[right].End;span=1.25;}
+            if(style==VideoStyle.Lyrics){start=display.Words[right].End;span=Math.Min(.82,span);}
             tail=Glide((seconds-start)/span);
         }
         // Spread long entrances over the whole count-in. Keep the quicker
@@ -1690,6 +1950,20 @@ namespace VoiceRoom {
     }
     void PositionRows(){
         double t=progress;
+        if(style==VideoStyle.Lyrics){
+            // Audience videos have no word fill. Move the two rows together at
+            // constant type size so the preview becomes the lead without a
+            // jump in position, text hinting or scale at the row boundary.
+            const double leadY=67,step=65,preview=.58;
+            double entry=finished==null?16:step;
+            double light=WaitingOpacity+(1-WaitingOpacity)*readiness;
+            if(leaving!=null)leaving.Position(0,0,0);
+            if(finished!=null)finished.Position(leadY-step*t,1,1-Fade(t/.65));
+            active.Position(leadY+entry*(1-t)-34*outro,1,
+                (preview+(1-preview)*t)*(1-outro),light);
+            if(coming!=null)coming.Position(leadY+step+entry*(1-t),1,preview*t);
+            return;
+        }
         bool first=finished==null,second=!first&&leaving==null;
         // On Record, the next phrase slides into focus at the same size.
         // Otherwise a new line break can make a larger setting look smaller.
@@ -1760,6 +2034,8 @@ namespace VoiceRoom {
         if(moving==null||previous<0||inkTime!=renderTime)PaintInk(moving==null?seconds:renderTime);
     }
     void DrawBackdrop(double seconds){
+        if(tv.Visibility==Visibility.Visible)tape.Tick(seconds);
+        if(room.Visibility==Visibility.Visible)room.Tick(seconds,cover.Spectrum);
         backdrop.Update(seconds,cover.Spectrum,bg);
         bg.StartPoint=new Point(.09+.09*Math.Cos(seconds*.3),.12+.12*Math.Sin(seconds*.22));
         bg.EndPoint=new Point(.9+.1*Math.Sin(seconds*.24),.9+.1*Math.Cos(seconds*.32));

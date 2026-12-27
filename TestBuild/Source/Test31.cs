@@ -638,21 +638,25 @@ namespace VoiceRoom {
         var m=new InstrumentalSkips();
         m.Add(12,14,60);m.Add(23,24,60);
         Check(m.SongFrame(59*r)==59*r,"leave intro, outro and short pauses alone");
-        m.Add(34,36,60);m.Add(50,51,60);
-        Check(m.SongFrame(25*r-1)==25*r-1&&m.SongFrame(25*r)==30*r&&m.SongFrame(32*r)==46*r,"instrumental jump points");
+        var shortGap=new InstrumentalSkips();
+        shortGap.Add(1,2,60);shortGap.Add(15.99,16,60);
+        Check(shortGap.SongFrame(30*r)==30*r,"no jump for a short instrumental");
+        m.Add(38,40,60);m.Add(57,58,60);
+        Check(m.SongFrame(26*r-1)==26*r-1&&m.SongFrame(26*r)==29*r&&m.SongFrame(39*r)==48*r,"instrumental jump points");
         var song=new float[120*r];
-        song[2*31*r]=.75f;song[2*47*r+1]=.5f;
+        song[2*30*r]=.75f;song[2*49*r+1]=.5f;
         var shortened=m.Monitor(song);
-        Check(shortened.Length==92*r&&shortened[2*26*r]==.75f&&shortened[2*33*r+1]==.5f,"stereo break cuts");
+        Check(shortened.Length==102*r&&shortened[2*27*r]==.75f&&shortened[2*40*r+1]==.5f,"stereo break cuts");
         // Two different stereo levels on either side of each skipped break.
         for(int i=0;i<60*r;i++){
-            float level=i<28*r?.8f:i<40*r?.2f:.6f;
+            float level=i<28*r?.8f:i<45*r?.2f:.6f;
             song[2*i]=level;song[2*i+1]=-level;
         }
         var smooth=m.Monitor(song);
-        foreach(int seam in new[]{25*r,32*r}){
-            Check(Math.Abs(smooth[2*seam]-(seam==25*r?.5f:.4f))<.001,"both sources audible at cut");
-            for(int i=seam-r/2;i<seam+r/2;i++){
+        foreach(int seam in new[]{26*r,39*r}){
+            Check(Math.Abs(smooth[2*seam]-(seam==26*r?.5f:.4f))<.001,"both sources audible at cut");
+            Check(Math.Abs(smooth[2*(seam-r/2)]-smooth[2*(seam-r)])>.02,"gradual blend starts early");
+            for(int i=seam-r;i<=seam+r;i++){
                 Check(Math.Abs(smooth[2*i]-smooth[2*i-2])<.0001&&smooth[2*i]==-smooth[2*i+1],"continuous linked crossfade");
             }
         }
@@ -671,10 +675,10 @@ namespace VoiceRoom {
         }
         Check(prior==24575,"full monitor gain before first lyric");
         int origin=8*r-1500;
-        var mic=new float[40*r-origin];
-        mic[26*r-origin]=.5f;mic[33*r-origin]=.8f;
+        var mic=new float[50*r-origin];
+        mic[27*r-origin]=.5f;mic[40*r-origin]=.8f;
         var saved=m.Restore(mic,origin);
-        Check(saved.Length==54*r-origin&&saved[31*r-origin]==.5f&&saved[47*r-origin]==.8f&&saved[40*r-origin]==0,"mic delay, intro and multiple gaps");
+        Check(saved.Length==59*r-origin&&saved[30*r-origin]==.5f&&saved[49*r-origin]==.8f&&saved[45*r-origin]==0,"mic delay, intro and multiple gaps");
         Check(m.Restore(new float[25*r-origin],origin).Length==25*r-origin,"early stop before break");
         Console.WriteLine("PASS recording instrumental jumps, stereo playback and full take alignment");
     }

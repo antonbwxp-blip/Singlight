@@ -73,7 +73,7 @@
       <Grid Grid.Row="2" x:Name="Sheet" Margin="0,85,0,0">
        <TextBlock x:Name="Empty" Text="Press Ctrl+O to open a project." HorizontalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource SlUiSubtle}" Margin="16"/>
        <ScrollViewer x:Name="Scroll" Background="Transparent" HorizontalContentAlignment="Stretch" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False" PanningMode="VerticalOnly">
-       <StackPanel x:Name="Rows" Focusable="True" FocusVisualStyle="{x:Null}" Background="Transparent"/>
+       <StackPanel x:Name="Rows" TextOptions.TextHintingMode="Animated" Focusable="True" FocusVisualStyle="{x:Null}" Background="Transparent"/>
        </ScrollViewer>
       </Grid>
       <Border Grid.Row="2" x:Name="CorrectionMenu" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Width="233" Padding="5" CornerRadius="11" Background="{DynamicResource SlPanel}" BorderBrush="{DynamicResource SlEdge}" BorderThickness="1">

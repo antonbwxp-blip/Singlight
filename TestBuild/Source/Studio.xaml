@@ -16,6 +16,17 @@
       L1.55,10.53 Q1,10.4 1,9.82 L1,8.18 Q1,7.6 1.55,7.47 L3.22,7.04 A6.1,6.1 0 0 1 3.53,6.3
       L2.65,4.81 Q2.35,4.33 2.76,3.92 L3.92,2.76 Q4.33,2.35 4.81,2.65 L6.3,3.53 A6.1,6.1 0 0 1 7.04,3.22
      Z M12,9 A3,3 0 1 1 6,9 A3,3 0 1 1 12,9 Z"/>
+   <ControlTemplate x:Key="VideoSoundtrack" TargetType="RadioButton">
+    <Grid Background="Transparent">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+     <Ellipse Width="16" Height="16" Stroke="{DynamicResource SlEdge}" Fill="{DynamicResource SlControl}"/>
+     <Ellipse x:Name="Selected" Width="9" Height="9" Fill="{DynamicResource SlUiText}" Visibility="Hidden"/>
+     <ContentPresenter Grid.Column="1" VerticalAlignment="Center"/>
+    </Grid>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsChecked" Value="True"><Setter TargetName="Selected" Property="Visibility" Value="Visible"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate>
    <ControlTemplate x:Key="VideoExportBar" TargetType="ProgressBar">
      <Grid SnapsToDevicePixels="True">
        <Border x:Name="PART_Track" Background="{DynamicResource SlTrack}" CornerRadius="4"/>
@@ -351,6 +362,7 @@
      <TextBlock Text="{Binding Name}" FontSize="14" VerticalAlignment="Center"/>
     </StackPanel>
    </DataTemplate>
+   <BooleanToVisibilityConverter x:Key="ShowThemeMark"/>
    <DataTemplate x:Key="SwatchChoice">
     <StackPanel Orientation="Horizontal">
      <Grid Width="48" Height="16" Margin="0,0,9,0" VerticalAlignment="Center">
@@ -360,6 +372,10 @@
       <Rectangle Fill="{Binding Second}" Width="12" Margin="24,0,0,0" HorizontalAlignment="Left"/>
      </Grid>
      <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+     <Path Width="10" Height="10" Stretch="Uniform" Margin="7,0,0,0" VerticalAlignment="Center"
+           Data="M0,10 L.6,7.5 6.8,1.3 8.7,3.2 2.5,9.4 Z M7.4,.7 L8.1,0 10,1.9 9.3,2.6 Z"
+           Fill="{DynamicResource SlUiText}" Opacity=".78" ToolTip="Customized colors" AutomationProperties.Name="Customized colors"
+           Visibility="{Binding IsCustomized, Converter={StaticResource ShowThemeMark}}"/>
     </StackPanel>
    </DataTemplate>
    <LinearGradientBrush x:Key="PickerShade" StartPoint="0,0" EndPoint="0,1">
@@ -377,9 +393,9 @@
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
       <Grid SnapsToDevicePixels="True">
        <Grid x:Name="Field" Background="Transparent">
-        <Border CornerRadius="8" Background="{StaticResource SwitchRim}" Opacity=".45"/>
+        <Border x:Name="PickerRim" CornerRadius="8" Background="{StaticResource SwitchRim}" Opacity=".45"/>
         <Border x:Name="Well" Margin="2" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource SlEdge}" Background="{TemplateBinding Background}">
-         <Border Background="{StaticResource PickerShade}" CornerRadius="5"/>
+         <Border x:Name="PickerReflection" Background="{StaticResource PickerShade}" CornerRadius="5"/>
         </Border>
         <TextBlock x:Name="PlainChoice" Margin="28,0" TextAlignment="Center" VerticalAlignment="Center" Text="{Binding SelectionBoxItem,RelativeSource={RelativeSource TemplatedParent}}" TextTrimming="CharacterEllipsis"/>
         <ContentPresenter x:Name="PaletteChoice" Visibility="Collapsed" Margin="15,0,30,0" VerticalAlignment="Center" Content="{TemplateBinding SelectedItem}" ContentTemplate="{TemplateBinding ItemTemplate}"/>
@@ -398,7 +414,11 @@
        <Trigger Property="Tag" Value="Swatches"><Setter TargetName="PlainChoice" Property="Visibility" Value="Collapsed"/><Setter TargetName="PaletteChoice" Property="Visibility" Value="Visible"/></Trigger>
        <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Well" Property="BorderBrush" Value="{DynamicResource SlHandle}"/></Trigger>
        <Trigger Property="IsDropDownOpen" Value="True"><Setter TargetName="Arrow" Property="Data" Value="M 0 4 L 4 0 8 4"/><Setter TargetName="Arrow" Property="Stroke" Value="{DynamicResource SlText}"/></Trigger>
-       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Field" Property="Opacity" Value=".54"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False">
+        <Setter TargetName="Field" Property="Opacity" Value=".65"/>
+        <Setter TargetName="PickerRim" Property="Visibility" Value="Hidden"/>
+        <Setter TargetName="PickerReflection" Property="Visibility" Value="Hidden"/>
+       </Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate></Setter.Value></Setter>
    </Style>
@@ -428,7 +448,7 @@
    <Style TargetType="Slider"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="IsMoveToPointEnabled" Value="True"/><Setter Property="IsSnapToTickEnabled" Value="True"/><Setter Property="TickFrequency" Value="1"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">
      <Grid Height="26" Background="Transparent" Cursor="Hand" ClipToBounds="True">
-      <Border Height="10" CornerRadius="5" Background="{StaticResource SwitchRim}" Opacity=".55"/>
+      <Border x:Name="RailRim" Height="10" CornerRadius="5" Background="{StaticResource SwitchRim}" Opacity=".55"/>
       <Border Height="8" CornerRadius="4" Background="{DynamicResource SlTrack}"/>
       <Track x:Name="PART_Track" Margin="-7,0">
        <Track.DecreaseRepeatButton>
@@ -446,6 +466,10 @@
       <Border x:Name="InsetRail" Height="8" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource SlSliderShadowEdge}" Background="{DynamicResource SlSliderShadowWell}" IsHitTestVisible="False" Opacity=".8"/>
      </Grid>
      <ControlTemplate.Triggers>
+      <Trigger Property="IsEnabled" Value="False">
+       <Setter TargetName="RailRim" Property="Visibility" Value="Hidden"/>
+       <Setter TargetName="InsetRail" Property="Visibility" Value="Hidden"/>
+      </Trigger>
       <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="InsetRail" Property="BorderBrush" Value="{DynamicResource SlHandle}"/></Trigger>
      </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
@@ -548,7 +572,7 @@
     </Style.Triggers>
    </Style>
  </Window.Resources>
- <DockPanel x:Name="WindowBody" Background="{DynamicResource SlCanvas}">
+ <DockPanel x:Name="WindowBody" Background="{DynamicResource SlWindowSurface}">
   <DockPanel x:Name="TitleBar" DockPanel.Dock="Top" Height="32" Background="{DynamicResource SlCanvas}">
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
     <Button Style="{StaticResource CaptionButton}" x:Name="MinWindow" ToolTip="Minimize" AutomationProperties.Name="Minimize" Background="{DynamicResource SlControl}" Content="&#xE921;"/>
@@ -591,7 +615,7 @@
             </LinearGradientBrush>
            </Border.Background>
           </Border>
-          <Border CornerRadius="5" Margin="0,0,0,3" Background="{DynamicResource SlControl}"/>
+          <Border CornerRadius="5" Margin="0,0,0,3" Background="{DynamicResource SlSelectorFace}"/>
           <Grid Margin="0,0,0,3">
           <Border CornerRadius="5" Background="{DynamicResource SlButtonHighlight}"/>
           <Border CornerRadius="5" Background="{DynamicResource SlSelectorPolish}" BorderBrush="{DynamicResource SlSelectorGlint}" BorderThickness="0,1,0,0"/>
@@ -1227,7 +1251,7 @@
       <Button x:Name="DeleteTheme" DockPanel.Dock="Right" Visibility="Collapsed" Height="27" FontSize="13" Padding="10,0" Margin="0,0,6,0" Background="{DynamicResource SlDangerWash}" Foreground="{DynamicResource SlDanger}" Content="Delete…" AutomationProperties.Name="Delete custom theme" ToolTip="Remove this saved theme from the color scheme list"/>
       <TextBlock Text="Color scheme" FontSize="15" FontWeight="SemiBold"/>
      </DockPanel>
-     <ComboBox x:Name="AppColors" ScrollViewer.CanContentScroll="False" SelectedValuePath="Name" Margin="0,6,0,0" ItemTemplate="{StaticResource SwatchChoice}" Tag="Swatches" TextSearch.TextPath="Name" AutomationProperties.Name="App color scheme" ToolTip="Choose a theme. Animated themes include a matching show you can turn off in Lyric graphics.">
+     <ComboBox x:Name="AppColors" ScrollViewer.CanContentScroll="False" SelectedValuePath="Name" Margin="0,6,0,0" ItemTemplate="{StaticResource SwatchChoice}" Tag="Swatches" TextSearch.TextPath="Name" AutomationProperties.Name="App color scheme" ToolTip="A pencil marks customized colors. Animated themes include a matching show you can turn off in Lyric graphics.">
       <ComboBox.GroupStyle>
        <GroupStyle>
         <GroupStyle.HeaderTemplate>
@@ -1280,7 +1304,7 @@
                 Text="For intros of 10 seconds or more, fade in 4 seconds before the first lyric. The saved mix keeps the full intro."/>
      <CheckBox x:Name="SkipLongInstrumentals" Margin="0,14,0,0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlUiAccentText}">Skip long instrumentals when recording</CheckBox>
      <TextBlock FontSize="13" Foreground="{DynamicResource SlUiSubtle}" TextWrapping="Wrap" Margin="0,6,0,0" LineHeight="19"
-                Text="For breaks of 10 seconds or more between lyrics, crossfade to 4 seconds before the next line. The saved mix keeps the full song."/>
+                Text="For breaks of 14 seconds or more, fade between sections for 2 seconds, then hear 8 seconds before the next line. The saved mix keeps the full song."/>
      <TextBlock Text="Input device" FontSize="15" FontWeight="SemiBold" Margin="0,15,0,6"/>
      <ComboBox x:Name="Mic" Height="34" AutomationProperties.Name="Input device" ToolTip="Microphone used for Record, Live lyrics and calibration"/>
      <CheckBox x:Name="RecordingWithSpeakers" Margin="0,14,0,0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlUiAccentText}"

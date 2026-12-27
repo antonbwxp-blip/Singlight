@@ -663,7 +663,11 @@ namespace VoiceRoom {
             shadowRange.Apply(.3,shadowRange)==.3,"independent whole theme whites, blacks and shadows");
         Must(StudioColors.All.Take(4).Select(x=>x.Item.Name).SequenceEqual(new[]{"Mono White","Mono Black","Mono Grey","Dark Red"}),"scheme order");
         var grouped=ThemePalette.Schemes().GroupBy(x=>x.Item.ThemeGroup).ToArray();
-        Must(grouped.Take(3).Select(g=>g.Key).SequenceEqual(new[]{"Official","Special","Extra"})&&grouped.Skip(3).All(g=>g.Key=="Custom")&&grouped[0].Select(x=>x.Item.Name).SequenceEqual(new[]{"Mono White","Mono Black","Mono Grey","Dark Red","Studio","Afterglow"})&&grouped[2].First().Item.Name=="Daylight"&&ConcertScene.Names.Skip(1).All(n=>grouped[1].Any(x=>x.Item.Name==n)),"grouped color schemes");
+        var roomPrefs=new Preferences{Appearance="Listening Room"};
+        Must(!roomPrefs.HideRoomTV&&typeof(LyricStage).Assembly.GetManifestResourceInfo("ListeningTV.png")!=null&&roomPrefs.RoomShow&&typeof(LyricStage).Assembly.GetManifestResourceInfo("ListeningRoom.png")!=null,"listening room resource");
+        roomPrefs.SetThemeShow(false);Must(!roomPrefs.RoomShow,"room show off");
+        roomPrefs.SetThemeShow(true);Must(roomPrefs.RoomShow,"room show on");
+        Must(grouped.Take(4).Select(g=>g.Key).SequenceEqual(new[]{"Official","Special","Light","Dark"})&&grouped.Skip(4).All(g=>g.Key=="Custom")&&grouped[0].Select(x=>x.Item.Name).SequenceEqual(new[]{"Mono White","Mono Black","Mono Grey","Dark Red","Studio","Afterglow","Listening Room"})&&grouped[2].First().Item.Name=="Daylight"&&grouped[2].All(x=>ThemePalette.Luminance(x.Colors["Panel"])>.23)&&grouped[3].Any(x=>x.Item.Name=="Mulberry")&&grouped[3].All(x=>ThemePalette.Luminance(x.Colors["Panel"])<=.23)&&ConcertScene.Names.Skip(1).All(n=>grouped[1].Any(x=>x.Item.Name==n)),"grouped color schemes");
         scenePrefs.Appearance="Meteor Orbit";
         Must(MusicBackdrop.Parse(scenePrefs.ActiveOverlays())==132,"default shooting stars");
         scenePrefs.ChangeOverlay("Running Road",true);
@@ -1389,6 +1393,23 @@ namespace VoiceRoom {
         CheckRecordSpin();CheckPunctuation();
         var panel=new StackPanel();
         var size=Studio.VideoResolutionPicker(panel);
+        var opts=new Preferences{ExportVideoHeight=2160,ExportVideoStyle=1,ExportVideoSound=4,
+            ExportMovieSound=3,VideoFolder=Environment.CurrentDirectory,HideVideoBranding=true};
+        opts.RememberVideoKey("example",-2,0);
+        var json=Singlight.Studio.Json();
+        var saved=json.Deserialize<Preferences>(json.Serialize(opts));
+        PartChecks.Must(saved.VideoKey("example",1)==-2&&saved.VideoKey("other",1)==1&&
+            saved.VideoDestination("fallback")==Environment.CurrentDirectory&&saved.HideVideoBranding&&
+            Studio.VideoStylePicker(panel,saved.ExportVideoStyle).SelectedIndex==1&&
+            Studio.VideoResolutionPicker(panel,saved.ExportVideoHeight).SelectedItem==Studio.VideoResolution.UHD&&
+            Studio.VideoSound(saved.ExportVideoSound,false,true,1)==4&&Studio.VideoSound(saved.ExportVideoSound,false,false,1)==1&&
+            Studio.VideoSound(1,true,false,1)==3&&Studio.VideoSound(2,false,true,1)==2,"video settings round trip");
+        saved.VideoFolder=Path.Combine(Environment.CurrentDirectory,Guid.NewGuid().ToString());
+        saved.RememberVideoKey("example",0,0);
+        PartChecks.Must(saved.VideoKey("example",2)==2&&saved.VideoDestination("fallback")=="fallback"&&
+            Studio.VideoStylePicker(panel,99).SelectedIndex==0&&Studio.VideoResolutionPicker(panel,0).SelectedItem==Studio.VideoResolution.FullHD,
+            "missing video destination and invalid export preferences");
+        Console.WriteLine("PASS video settings, independent song key, unavailable mix and folder fallback");
         PartChecks.Must(size.SelectedItem==Studio.VideoResolution.FullHD&&size.Items.Count==3,"1080p export default");
         foreach(int height in new[]{720,1080,2160}){
             var preset=size.Items.Cast<Studio.VideoResolution>().Single(v=>v.Height==height);
@@ -1419,6 +1440,23 @@ namespace VoiceRoom {
         PartChecks.Must(movie.leaving.Line.Opacity==0&&movie.finished.Line.Opacity<.6,"movie never brings a retired line back");
         movie.Paint(5.5);
         PartChecks.Must(movie.finished.Line.Opacity==0,"movie seek keeps completed line hidden");
+        var audience=new LyricStage();
+        audience.PrepareExport(VideoStyle.Lyrics);
+        audience.Reset(a);audience.Paint(2.99);
+        var incoming=audience.coming.Transform.Matrix;
+        PartChecks.Must(audience.active.Zoom<movie.active.Zoom,"audience lyrics leave wider margins");
+        for(int i=0;i<=39;i++){
+            audience.Paint(3+i/30.0);
+            var now=audience.active.Transform.Matrix;
+            PartChecks.Must(now.OffsetY<=incoming.OffsetY+.001&&incoming.OffsetY-now.OffsetY<3&&
+                Math.Abs(now.M22-incoming.M22)<.0001,"audience handoff is continuous at 30 fps");
+            incoming=now;
+        }
+        PartChecks.Must(audience.finished.Line.Opacity==0,"audience clears previous phrase");
+        audience.Paint(6.6);
+        PartChecks.Must(audience.leaving.Line.Opacity==0,"retired audience lyric stays hidden");
+        audience.Paint(4.1);
+        PartChecks.Must(audience.finished.Line.Opacity==0,"audience seek also clears history");
         a.Assign(1,2,PartRole.Backing);
         var stage=new LyricStage{LiveControls=true};
         foreach(var style in new[]{VideoStyle.Lyrics,VideoStyle.NoLyrics,VideoStyle.Karaoke}){
@@ -1451,9 +1489,10 @@ namespace VoiceRoom {
                     PartChecks.Must(stage.holder.Visibility==Visibility.Collapsed&&stage.active==null&&
                         Math.Abs(p.X-960)<1&&Math.Abs(p.Y-540)<1,"centered record with no text");
                 }else{
-                    PartChecks.Must(stage.display==a&&stage.active!=null&&stage.active.Tops==null&&
-                        stage.active.Words.All(w=>w.Foreground==stage.unsungInk)&&
-                        (stage.finished==null||stage.finished.Words.All(w=>w.Foreground==stage.unsungInk)),"all lyrics without timed ink");
+                    PartChecks.Must(stage.display==a&&stage.active!=null&&stage.active.Tops==null,"all lyrics without timed ink");
+                    foreach(var row in new[]{stage.active,stage.coming,stage.finished,stage.leaving})
+                        if(row!=null)for(int i=row.First;i<=row.Last;i++)
+                            PartChecks.Must(row.Words[i-row.First].Foreground==stage.RoleInk(a.Words[i].Role),"static themed lyric colors");
                     if(t==4.8)PartChecks.Must(stage.active.First==1&&stage.active.Line.FlowDirection==FlowDirection.RightToLeft,
                         "scroll the second singer's RTL line");
                 }
@@ -1940,12 +1979,19 @@ namespace VoiceRoom {
                 PartChecks.Must(stage.showBall!=off&&stage.effects==(style!="Simple"),"independent cue and effect");
                 var layer=stage.active.Tops;
                 if(style=="Simple")PartChecks.Must(off?layer==null:layer.Outline==null,"skip plain effects");
-                else PartChecks.Must(layer.Outline.IsFrozen&&stage.mineDone.IsFrozen,"static outline and history");
+                else{
+                    int outline=stage.lyrics.Children.IndexOf(layer);
+                    PartChecks.Must(layer.Outline.IsFrozen&&stage.mineDone.IsFrozen,"static outline and history");
+                    PartChecks.Must(outline>=0&&outline<stage.lyrics.Children.IndexOf(stage.active.Line),
+                        "outline behind glyphs at fractional scale");
+                }
                 if(style=="Starlight")PartChecks.Must(layer.Gems.Any(g=>g.X>0),"stars anchored to letters");
                 stage.Paint(3.45);stage.UpdateLayout();
                 PartChecks.Must(layer==stage.active.Tops,"steady row uses one overlay");
                 stage.Paint(5);stage.UpdateLayout();
                 PartChecks.Must(layer==stage.finished.Tops,"overlay reused after scrolling");
+                if(stage.effects)PartChecks.Must(stage.lyrics.Children.IndexOf(stage.active.Tops)<
+                    stage.lyrics.Children.IndexOf(stage.active.Line),"incoming text over outline");
             }
         }finally{prefs.LyricEffect=previousStyle;prefs.HideCueBall=hidden;}
         Console.WriteLine("PASS all lyric effects, cached outlines and independent cue ball");

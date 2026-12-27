@@ -84,6 +84,22 @@ namespace VoiceRoom {
     public bool VocalStudioHidden,HideCueBall,MuteBetweenLyrics,DisableAutoBestTake;
     public bool PlayOnWaveClick;
     public bool HideVideoBranding;
+    public int ExportVideoStyle,ExportVideoHeight=1080,ExportVideoSound=-1,ExportMovieSound=-1;
+    public string VideoFolder;
+    // Only remember explicit overrides. A different song starts in its own Record key.
+    public Dictionary<string,int> VideoKeys=new Dictionary<string,int>();
+    internal int VideoKey(string folder,int current){
+        int key;
+        return VideoKeys!=null&&VideoKeys.TryGetValue(KeyId(folder),out key)&&key==SongKey.Clamp(key)?key:current;
+    }
+    internal void RememberVideoKey(string folder,int key,int current){
+        if(VideoKeys==null)VideoKeys=new Dictionary<string,int>();
+        if(key==current)VideoKeys.Remove(KeyId(folder));
+        else VideoKeys[KeyId(folder)]=SongKey.Clamp(key);
+    }
+    internal string VideoDestination(string folder){
+        return Directory.Exists(VideoFolder)?VideoFolder:folder;
+    }
     // Local processing seconds per second of audio, without song metadata.
     public Dictionary<string,double> ConversionRates=new Dictionary<string,double>();
     public bool ShowWordLane=true;
@@ -93,7 +109,15 @@ namespace VoiceRoom {
     public string LyricEffect="Liquid Light";
     public string MusicBackground="Silk Waves";
     public List<string> DisabledShows=new List<string>();
+    public bool HideRoomTV;
     public bool SceneArtwork,HideStudioArtwork,HideSceneRoad,HideOrbitStars;
+    internal bool RoomTheme{
+        get{
+            string basis;
+            return (ThemeBases!=null&&Appearance!=null&&ThemeBases.TryGetValue(Appearance,out basis)?basis:Appearance)=="Listening Room";
+        }
+    }
+    internal bool RoomShow{get{return RoomTheme&&(DisabledShows==null||!DisabledShows.Contains(Appearance));}}
     internal int ThemeScene{
         get{
             string basis;
@@ -103,7 +127,7 @@ namespace VoiceRoom {
     internal int ActiveScene{get{return DisabledShows!=null&&DisabledShows.Contains(Appearance)?0:ThemeScene;}}
     internal string ActiveEffect{get{return ConcertScene.LyricEffect(ActiveScene)??LyricEffect;}}
     internal void SetThemeShow(bool enabled){
-        if(ThemeScene==0)return;
+        if(ThemeScene==0&&!RoomTheme)return;
         if(DisabledShows==null)DisabledShows=new List<string>();
         DisabledShows.Remove(Appearance);
         if(!enabled)DisabledShows.Add(Appearance);
@@ -287,6 +311,7 @@ namespace VoiceRoom {
         var font=Pick("LyricFont");
         var show=Get<CheckBox>("ThemeShow");
         var sceneArt=Get<CheckBox>("SceneArtwork");
+        var artworkTitle=sceneArt.Content;var artworkHelp=sceneArt.ToolTip;
         var effect=Pick("LyricEffect");
         var ball=Get<CheckBox>("ShowCueBall");
         var glow=Get<CheckBox>("OuterGlow");
@@ -361,10 +386,12 @@ namespace VoiceRoom {
         refreshThemeShow=delegate{
             var prefs=Preferences.Data;
             bool active=prefs.ActiveScene!=0;
-            show.IsEnabled=prefs.ThemeScene!=0;
-            show.IsChecked=active;
-            show.ToolTip=show.IsEnabled?"Use the "+prefs.Appearance+" show with "+ConcertScene.LyricEffect(prefs.ThemeScene)+" lyrics.":"Choose an animated color scheme in Settings, such as Neon Road.";
-            sceneArt.IsChecked=active?prefs.SceneArtwork:!prefs.HideStudioArtwork;
+            show.IsEnabled=prefs.ThemeScene!=0||prefs.RoomTheme;
+            show.IsChecked=active||prefs.RoomShow;
+            sceneArt.Content=prefs.RoomShow?"VCR television":artworkTitle;
+            sceneArt.ToolTip=prefs.RoomShow?"Show the lyrics on a vintage TV beside the turntable. Turn off to put them on the walnut cabinet.":artworkHelp;
+            show.ToolTip=prefs.RoomTheme?"Use the sunlit listening room. Turn off for the studio record and song image.":show.IsEnabled?"Use the "+prefs.Appearance+" show with "+ConcertScene.LyricEffect(prefs.ThemeScene)+" lyrics.":"Choose an animated color scheme in Settings, such as Neon Road.";
+            sceneArt.IsChecked=prefs.RoomShow?!prefs.HideRoomTV:active?prefs.SceneArtwork:!prefs.HideStudioArtwork;
             syncingEffect=true;
             try{
                 effect.SelectedValue=LyricStage.FillStyles.Contains(prefs.ActiveEffect)?prefs.ActiveEffect:"Liquid Light";
@@ -381,6 +408,12 @@ namespace VoiceRoom {
             if(!Preferences.Save())Say("Theme show changed for this session only.");
         };
         sceneArt.Click+=delegate{
+            if(Preferences.Data.RoomShow){
+                Preferences.Data.HideRoomTV=sceneArt.IsChecked!=true;
+                refreshThemeShow();
+                if(!Preferences.Save())Say("Television changed for this session only.");
+                return;
+            }
             if(Preferences.Data.ActiveScene==0)Preferences.Data.HideStudioArtwork=sceneArt.IsChecked!=true;
             else Preferences.Data.SceneArtwork=sceneArt.IsChecked==true;
             RefreshPalette();
