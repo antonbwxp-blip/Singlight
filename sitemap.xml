@@ -10,12 +10,12 @@
   <url>
     <loc>https://antonbwxp-blip.github.io/Singlight/first-duet.html</loc>
     <video:video>
-      <video:thumbnail_loc>https://antonbwxp-blip.github.io/Singlight/mono-tutorial.jpg</video:thumbnail_loc>
-      <video:title>Record a karaoke duet on Windows with Singlight Studio</video:title>
-      <video:description>Keep the original singer on the verses and record your own chorus. Hear the difference between Original, Mastered and Mix, then remove two taps without cutting off a word.</video:description>
-      <video:content_loc>https://antonbwxp-blip.github.io/Singlight/Singlight-Mono-White-Tutorial.mp4</video:content_loc>
-      <video:duration>375</video:duration>
-      <video:publication_date>2026-12-27T08:05:00Z</video:publication_date>
+      <video:thumbnail_loc>https://antonbwxp-blip.github.io/Singlight/beginner.jpg</video:thumbnail_loc>
+      <video:title>Your first duet in Singlight Studio | A beginner’s guide for Windows</video:title>
+      <video:description>Sing the opening line of Afterglow and keep the other singer’s reply. Start with a song, choose your part and record one line. Then listen back, fix the timing, remove two taps and save the duet.</video:description>
+      <video:content_loc>https://antonbwxp-blip.github.io/Singlight/Singlight-Mono-White-Beginners.mp4</video:content_loc>
+      <video:duration>1615</video:duration>
+      <video:publication_date>2026-12-27T08:48:26Z</video:publication_date>
     </video:video>
   </url>
 </urlset>
