@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="studio.ico">
-<title>Feedback | Singlight Studio</title>
+<title>Reviews and feedback | Singlight Studio</title>
 <meta name="description" content="Report a bug, suggest a feature or tell us about your experience making karaoke videos and recording vocals with Singlight Studio.">
 <link rel="canonical" href="https://antonbwxp-blip.github.io/Singlight/feedback.html">
 <style>
@@ -73,7 +73,7 @@ button[type=submit]{background:var(--mint);color:#102f24;flex:1}
 <div class="choice">
 <label><input type="radio" name="kind" value="bug" checked><span>Report a bug</span></label>
 <label><input type="radio" name="kind" value="idea"><span>Suggest an idea</span></label>
-<label><input type="radio" name="kind" value="note"><span>Leave a note</span></label>
+<label><input type="radio" name="kind" value="note"><span>Leave a review</span></label>
 </div></fieldset>
 <label class="field" for="summary">Short title</label>
 <input id="summary" type="text" required maxlength="100" dir="auto" placeholder="The last chorus starts too early">
@@ -81,8 +81,8 @@ button[type=submit]{background:var(--mint);color:#102f24;flex:1}
 <textarea id="details" required maxlength="1500" dir="auto" placeholder="What did you try? What did you expect to hear or see?"></textarea>
 <label class="field" for="version">Singlight version <small>(optional)</small></label>
 <input id="version" type="text" placeholder="Shown under Updates" maxlength="20" pattern="[0-9]{1,5}(\.[0-9]{1,5}){1,3}" title="Use a version number such as 2.19 or 2.19.1">
-<p class="notice"><strong>Feedback is public when you post it.</strong> Review your draft on GitHub, sign in and submit it there. Leave out personal details, lyrics and private recordings.</p>
-<div class="actions"><button type="submit">Review on GitHub ↗</button><button type="button" id="copy">Copy draft</button></div>
+<p class="notice"><strong>Reviews and feedback are public when you post them.</strong> Review your draft on GitHub, sign in and submit it there. Leave out personal details, lyrics and private recordings.</p>
+<div class="actions"><button type="submit">Continue to GitHub ↗</button><button type="button" id="copy">Copy draft</button></div>
 <p role="status" id="status" aria-live="polite"></p>
 <div id="manual" hidden><label class="field" for="draft">Your draft</label><textarea id="draft" readonly></textarea><p><a id="blank" href="https://github.com/antonbwxp-blip/Singlight/issues/new" target="_blank" rel="noopener noreferrer">Open a blank GitHub issue ↗</a></p></div>
 </form></section>
@@ -94,10 +94,11 @@ const form = byId('feedback'), title = byId('summary'), details = byId('details'
 const kinds = {
   bug:['Bug','What happened?', 'The last chorus starts too early', 'What did you try? What did you expect to hear or see?'],
   idea:['Idea','How would it help?', 'Suggest a key that suits my voice', 'Describe the change and when you would use it.'],
-  note:['Feedback','What would you like us to know?', 'My first recording', 'Tell us about your experience with Singlight.']
+  note:['Review','How was your experience?', 'My first recording', 'What did you use Singlight for? What worked well, and what could be better?']
 };
 const fromApp = /^#v=([0-9]{1,5}(?:\.[0-9]{1,5}){1,3})$/.exec(location.hash);
 if (fromApp) version.value = fromApp[1];
+if (location.hash === '#review') form.elements.kind.value = 'note';
 function refresh(){
   const kind = kinds[form.elements.kind.value];
   byId('prompt').textContent = kind[1];
