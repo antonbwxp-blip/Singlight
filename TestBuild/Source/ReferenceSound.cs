@@ -59,7 +59,7 @@ namespace VoiceRoom {
     }
     // Apply a bounded relative contour on top of the user's own envelope.
     // Silence, unreliable reference frames and the other part are neutral.
-    internal void Shape(float[] voice,int origin,PartPlan plan,double amount,bool room){
+    internal void Shape(float[] voice,int origin,PartPlan plan,double amount,double room){
         if(amount<=0)return;
         int n=(voice.Length+Hop-1)/Hop;
         var levels=new float[n];var edges=new float[n];double last=0;
@@ -86,7 +86,7 @@ namespace VoiceRoom {
                     double ratio=Level[k]*me/(refLevel*levels[j]);
                     target=1+amount*Clip(.55*Math.Log(ratio),-.30,.38);
                     tone=amount*Clip((Edge[k]-edges[j])*.85,-.19,.18);
-                    if(room)reflection=amount*Room[k]*.09;
+                    reflection=amount*Room[k]*.09*room;
                 }
             }
             for(int i=j*Hop;i<Math.Min(voice.Length,(j+1)*Hop);i++){

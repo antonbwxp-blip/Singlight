@@ -58,7 +58,7 @@ namespace VoiceRoom {
         var f=s.Fx;var actions=new List<string>();
         if(p==null||!s.Enabled)return "";
         bool audible=!f.EssentialsOn||f.Wet>0;
-        if(p.PitchDrift&&f.EssentialsOn&&audible){
+        if(p.PitchDrift&&f.ExperimentalOn&&audible){
             s.Tune=p.Guided?58:36;
             if(p.Guided)s.Mode=0;
             actions.Add(p.Guided?"guide held notes toward the singer":"steady held notes");
@@ -87,12 +87,12 @@ namespace VoiceRoom {
         if(f.EssentialsOn){
             f.Wet=Round(83+10*density);f.Reverb=Round(19-13*density);
             f.Blend=song==null?0:Round(24+45*density);
-            if(singing){
-                s.Noise=Round(30+20*voice.Floor);
-                s.Tune=study.EnoughPitch?Round(14+Math.Min(30,study.PitchError*.7)):12;
-                if(study.Guided)s.Mode=0;
-                f.Fix=Round(12+9*spread);f.Rebuild=0;
-            }
+            if(singing)s.Noise=Round(30+20*voice.Floor);
+        }
+        if(f.ExperimentalOn&&singing){
+            s.Tune=study.EnoughPitch?Round(14+Math.Min(30,study.PitchError*.7)):12;
+            if(study.Guided)s.Mode=0;
+            f.Fix=Round(12+9*spread);f.Rebuild=0;
         }
         if(f.MicrophoneOn&&singing){
             f.AutoEq=voice.HasCurve?Round(50+Math.Min(30,voice.FullEq.Max(x=>Math.Abs(x))*9)):38;
@@ -145,7 +145,7 @@ namespace VoiceRoom {
     }
     void RefreshSmart(bool idle,bool filters){
         bool active=filters&&fx.AnyGroup;
-        bool useful=fx.EssentialsOn||fx.DynamicsOn||fx.SpaceOn||fx.HarmoniesOn&&fx.Harmony>0||Have&&fx.MicrophoneOn;
+        bool useful=fx.EssentialsOn||fx.DynamicsOn||fx.SpaceOn||fx.HarmoniesOn&&fx.Harmony>0||Have&&(fx.MicrophoneOn||fx.ExperimentalOn);
         var smart=Btn("SmartAI");
         smart.IsEnabled=idle&&!analyzing&&!smartCalibrated&&active&&useful&&(HasTrack||Have);
         smart.Content=analyzing?"Listening…":"Smart AI calibration";

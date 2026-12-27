@@ -61,8 +61,11 @@
      <TextBlock x:Name="Scheme" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="17"/>
     </DockPanel>
     <TextBlock Text="Click a part of the studio to edit its color." FontSize="13" Margin="0,0,0,7" ToolTip="Click text to edit its lettering or the space around it to edit its background. Other parts using that color will change too."/>
-    <UniformGrid x:Name="Colors" Columns="14" Margin="-2,0,-2,10"/>
-    <ComboBox x:Name="Role" AutomationProperties.Name="Color to edit" MaxDropDownHeight="300" Margin="0,0,0,9"/>
+    <UniformGrid x:Name="Colors" Columns="15" Margin="-2,0,-2,10"/>
+    <DockPanel Margin="0,0,0,9">
+     <Button x:Name="MatchColor" DockPanel.Dock="Right" Content="Match with" Width="104" Height="34" FontSize="13" Margin="7,0,0,0" Padding="4,0" ToolTip="Copy a color from another part of the studio, a swatch or anywhere on screen. Esc or right-click cancels."/>
+     <ComboBox x:Name="Role" AutomationProperties.Name="Color to edit" MaxDropDownHeight="300"/>
+    </DockPanel>
     <Grid Margin="0,0,0,8">
      <Grid.ColumnDefinitions><ColumnDefinition Width="44"/><ColumnDefinition Width="102"/><ColumnDefinition/></Grid.ColumnDefinitions>
      <Border x:Name="Swatch" CornerRadius="7" BorderBrush="{DynamicResource SlEdge}" BorderThickness="1" Margin="0,0,7,0"/>
@@ -84,17 +87,53 @@
     <CheckBox x:Name="Linked" Foreground="{DynamicResource EditorLabel}" Margin="0,6,0,0" IsChecked="False" Content="Adjust related shades together"/>
     <Border BorderBrush="{DynamicResource SlLine}" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="0,9,0,0">
      <StackPanel>
+      <DockPanel><TextBlock x:Name="HandleShadowValue" DockPanel.Dock="Right"/><TextBlock Text="Tab handle shadow"/></DockPanel>
+      <Slider x:Name="HandleShadow" Style="{StaticResource tone}" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" AutomationProperties.Name="Tab handle shadow" ToolTip="Adjust the shadow under the sliding tab button. Right-click or double-click to reset.">
+       <Slider.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#E8E8E8" Offset="0"/><GradientStop Color="#181818" Offset="1"/>
+       </LinearGradientBrush></Slider.Background>
+      </Slider>
       <TextBlock Text="Whole theme" FontWeight="SemiBold" Margin="0,0,0,5"/>
       <DockPanel><TextBlock x:Name="BrightnessValue" DockPanel.Dock="Right"/><TextBlock Text="Brightness"/></DockPanel>
-      <Slider x:Name="Brightness" Style="{StaticResource tone}" Minimum="-100" Maximum="100" AutomationProperties.Name="Theme brightness" ToolTip="Lighten or darken the whole theme. Double-click to reset.">
+      <Slider x:Name="Brightness" Style="{StaticResource tone}" Minimum="-100" Maximum="100" AutomationProperties.Name="Theme brightness" ToolTip="Lighten or darken the whole theme. Right-click or double-click to reset.">
        <Slider.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
         <GradientStop Color="#171719" Offset="0"/><GradientStop Color="#F9F9F9" Offset="1"/>
        </LinearGradientBrush></Slider.Background>
       </Slider>
       <DockPanel><TextBlock x:Name="ContrastValue" DockPanel.Dock="Right"/><TextBlock Text="Contrast"/></DockPanel>
-      <Slider x:Name="Contrast" Style="{StaticResource tone}" Minimum="-100" Maximum="100" AutomationProperties.Name="Theme contrast" ToolTip="Adjust the difference between light and dark shades. Double-click to reset.">
+      <Slider x:Name="Contrast" Style="{StaticResource tone}" Minimum="-100" Maximum="100" AutomationProperties.Name="Theme contrast" ToolTip="Adjust the difference between light and dark shades. Right-click or double-click to reset.">
        <Slider.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
         <GradientStop Color="#858585" Offset="0"/><GradientStop Color="#181818" Offset=".48"/><GradientStop Color="#EEEEEE" Offset=".52"/><GradientStop Color="#FFFFFF" Offset="1"/>
+       </LinearGradientBrush></Slider.Background>
+      </Slider>
+      <DockPanel><TextBlock x:Name="WhitesValue" DockPanel.Dock="Right"/><TextBlock Text="Whites"/></DockPanel>
+      <Slider x:Name="Whites" Style="{StaticResource tone}" Minimum="-100" Maximum="100" AutomationProperties.Name="Theme whites" ToolTip="Adjust the brightest shades, including pure white. Right-click or double-click to reset.">
+       <Slider.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#A0A0A0" Offset="0"/><GradientStop Color="#FFFFFF" Offset="1"/>
+       </LinearGradientBrush></Slider.Background>
+      </Slider>
+      <DockPanel><TextBlock x:Name="HighlightsValue" DockPanel.Dock="Right"/><TextBlock Text="Highlights"/></DockPanel>
+      <Slider x:Name="Highlights" Style="{StaticResource tone}" Minimum="-100" Maximum="100" AutomationProperties.Name="Theme highlights" ToolTip="Adjust lighter grays, including text and icons. Pure white stays fixed. Right-click or double-click to reset.">
+       <Slider.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#535353" Offset="0"/><GradientStop Color="#D8D8D8" Offset="1"/>
+       </LinearGradientBrush></Slider.Background>
+      </Slider>
+      <DockPanel><TextBlock x:Name="BlacksValue" DockPanel.Dock="Right"/><TextBlock Text="Blacks"/></DockPanel>
+      <Slider x:Name="Blacks" Style="{StaticResource tone}" Minimum="-100" Maximum="100" AutomationProperties.Name="Theme blacks" ToolTip="Adjust the deepest dark tones. Right-click or double-click to reset.">
+       <Slider.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#060606" Offset="0"/><GradientStop Color="#414141" Offset="1"/>
+       </LinearGradientBrush></Slider.Background>
+      </Slider>
+      <DockPanel><TextBlock x:Name="ShadowsValue" DockPanel.Dock="Right"/><TextBlock Text="Shadows"/></DockPanel>
+      <Slider x:Name="Shadows" Style="{StaticResource tone}" Minimum="-100" Maximum="100" AutomationProperties.Name="Theme shadows" ToolTip="Adjust dark details while keeping pure black fixed. Right-click or double-click to reset.">
+       <Slider.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#303030" Offset="0"/><GradientStop Color="#979797" Offset="1"/>
+       </LinearGradientBrush></Slider.Background>
+      </Slider>
+      <DockPanel><TextBlock x:Name="ThemeSatValue" DockPanel.Dock="Right"/><TextBlock Text="Saturation"/></DockPanel>
+      <Slider x:Name="ThemeSat" Style="{StaticResource tone}" Minimum="-100" Maximum="100" AutomationProperties.Name="Theme saturation" ToolTip="Adjust the intensity of theme colors. Neutral grays stay neutral. Right-click or double-click to reset.">
+       <Slider.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#858585" Offset="0"/><GradientStop Color="#2684E3" Offset="1"/>
        </LinearGradientBrush></Slider.Background>
       </Slider>
      </StackPanel>

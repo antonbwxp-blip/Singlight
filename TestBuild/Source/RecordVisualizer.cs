@@ -541,6 +541,7 @@ namespace VoiceRoom {
     static readonly BitmapSource originalVinyl=TintVinyl(StudioColors.DefaultVinyl);
     BitmapSource vinyl=originalVinyl;
     Color vinylColor=StudioColors.DefaultVinyl;
+    bool satinVinyl;
     static readonly Rect Face=new Rect(-100,-100,200,200);
     static readonly Rect Light=new Rect(-185,-185,370,370);
     readonly Geometry Label=new EllipseGeometry(Center,80,80);
@@ -588,10 +589,15 @@ namespace VoiceRoom {
     internal void SetPicture(ImageBrush value){
         picture=value;last=-10;spin.Angle=0;orbit.Angle=0;spectrum.Clear();InvalidateVisual();
     }
+    double barOpacity=1;
     internal void Palette(Color accent,Color alternate,bool paper,bool preview=false,Color? label=null,Color? logo=null,Color? disc=null){
+        double opacity=disc.HasValue&&StudioColors.DimVinylBars?.58:1;
+        if(barOpacity!=opacity){barOpacity=opacity;InvalidateVisual();}
         var tint=disc??StudioColors.DefaultVinyl;
-        if(tint!=vinylColor){
-            vinyl=tint==StudioColors.DefaultVinyl?originalVinyl:TintVinyl(tint);
+        bool satin=disc.HasValue&&(StudioColors.SatinVinyl||StudioColors.DimVinylBars);
+        if(tint!=vinylColor||satin!=satinVinyl){
+            satinVinyl=satin;
+            vinyl=!satin&&tint==StudioColors.DefaultVinyl?originalVinyl:TintVinyl(tint,satin);
             vinylColor=tint;InvalidateVisual();
         }
         Color stock=label??StudioColors.LabelPaper(accent,alternate,paper);
@@ -730,17 +736,19 @@ namespace VoiceRoom {
         return pixels;
     }
     // Reuse the groove geometry and only recolor it when the theme changes.
-    static BitmapSource TintVinyl(Color tint){
+    static BitmapSource TintVinyl(Color tint,bool satin=false){
         var shades=new int[256];
         double light=Math.Max(tint.R,Math.Max(tint.G,tint.B))/255.0;
         double baseScale=1-.27*light*light;
         for(int i=1;i<shades.Length;i++){
             double shine=Math.Max(0,i-10)*(1-.46*light);
+            // Keep the fine grooves visible while softening the brightest reflections.
+            if(satin)shine*=.74/(1+shine*.005);
             int r=Math.Min(255,(int)Math.Round(tint.R*baseScale+shine));
             int g=Math.Min(255,(int)Math.Round(tint.G*baseScale+shine));
             int b=Math.Min(255,(int)Math.Round(tint.B*baseScale+shine));
             shades[i]=unchecked((int)0xff000000)|(r<<16)|(g<<8)|b;
-            if(tint==StudioColors.DefaultVinyl)shades[i]=i==1?unchecked((int)0xff0d0c14):unchecked((int)0xff000000)|(i<<16)|((i+2)<<8)|(i+10);
+            if(!satin&&tint==StudioColors.DefaultVinyl)shades[i]=i==1?unchecked((int)0xff0d0c14):unchecked((int)0xff000000)|(i<<16)|((i+2)<<8)|(i+10);
         }
         var pixels=new int[grooveMap.Length];
         for(int i=0;i<pixels.Length;i++)pixels[i]=shades[grooveMap[i]];
@@ -776,6 +784,7 @@ namespace VoiceRoom {
         for(int i=0;i<RecordSpectrum.Bands;i++)average+=spectrum.Level[i];
         average/=RecordSpectrum.Bands;
         double glow=(light?.34:.56)+bass*(light?.28:.44);
+        if(barOpacity<1)glow*=.65;
         if(Exporting){bloomInk.Opacity=glow;dc.DrawDrawing(bloomLayer);}
         else{dc.PushOpacity(glow);dc.DrawImage(halo,Light);dc.Pop();}
         // Mirror each band left to right, from the low end to the highs.
@@ -786,7 +795,7 @@ namespace VoiceRoom {
             double energy=Math.Max(0,Math.Min(1,level*1.60-average*.92));
             height[i]=2.2+energy*energy*(14+15*Math.Abs(rays[i].X))+.65*Math.Abs(rays[i].X);
         }
-        double alpha=.75+.24*bass;
+        double alpha=barOpacity*(.75+.24*bass);
         if(!Exporting)dc.PushOpacity(alpha);
         for(int i=0;i<Bars;i++){
             Point ray=rays[i];double h=104.5+.68*height[i]+.16*(height[(i+Bars-1)%Bars]+height[(i+1)%Bars]);
@@ -804,10 +813,12 @@ namespace VoiceRoom {
         dc.PushTransform(spin);
         dc.DrawImage(vinyl,Face);
         dc.Pop();
+        if(barOpacity<1)dc.PushOpacity(.36);
         dc.DrawEllipse(null,rim,Center,99.7,99.7);
         dc.PushTransform(orbit);
         dc.DrawGeometry(null,needle,tracks[0]);dc.DrawGeometry(null,Highlight,tracks[1]);dc.DrawGeometry(null,trace,tracks[2]);
         dc.Pop();
+        if(barOpacity<1)dc.Pop();
         double labelRadius=showPicture?80:31;
         if(showPicture&&picture!=null)dc.DrawGeometry(picture,null,Label);
         else{
@@ -817,7 +828,9 @@ namespace VoiceRoom {
             if(showPicture)dc.Pop();
             dc.Pop();
         }
+        if(barOpacity<1)dc.PushOpacity(.42);
         dc.DrawEllipse(null,Bezel,Center,labelRadius,labelRadius);
+        if(barOpacity<1)dc.Pop();
         if(!showPicture||picture==null)dc.DrawEllipse(Brushes.Black,Hole,Center,2.65,2.65);
         dc.Pop();dc.Pop();
     }

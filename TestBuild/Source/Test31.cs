@@ -149,6 +149,35 @@ namespace VoiceRoom {
         Check(VocalBalance.Gain(late,r-1)==1&&VocalBalance.Gain(late,-1)==1,"offset beyond accompaniment");
         Console.WriteLine("PASS abrupt vocal attacks, stereo link, phrase balance, offsets and quiet vocals");
     }
+    static void ReleaseAndRoomChecks(){
+        const int r=Audio.Rate;
+        var score=new Arrangement{Words=new[]{new PartWord{Start=1,End=2},new PartWord{Start=6,End=7}}};
+        var source=new float[7*r];
+        for(int i=0;i<source.Length;i++){
+            double time=i/(double)r;
+            if((time>=1&&time<4.1)||time>5)
+                source[i]=(float)(.1*Math.Sin(2*Math.PI*210*time));
+        }
+        var gate=LyricGate.Create(score,3);
+        var cfg=new Settings{Lyrics=gate,Trim=false,Bypass=true,Reduction=0};
+        var result=Master.Render(source,null,cfg,n=>{});
+        Check(result.Vocal.Skip(r).Take(3*r).SequenceEqual(source.Skip(r).Take(3*r)),"preserve extended vowel");
+        Check(result.Vocal.Skip(5*r).Take(r/3).All(x=>x==0),"do not reopen for unrelated audio");
+        var page=new float[r];Array.Copy(source,r*3,page,0,r);
+        cfg.GuideOffset=3*r;
+        Check(Master.Render(page,null,cfg,n=>{},result).Vocal.SequenceEqual(page),"use resolved release on preview page");
+        var other=(float[])source.Clone();gate.Apply(other,1,0);
+        Check(other.Skip(3*r).Take(r).All(x=>x==0),"other takes retain their own mute windows");
+        var fx=Effects.Preset(0);fx.Reverb=fx.Width=fx.Echo=0;
+        int ch;Check(VocalProcessor.Space(source,fx,out ch)==source&&ch==1,"zero room is dry");
+        fx.Reverb=11;var wet=VocalProcessor.Space(source,fx,out ch);
+        double room=0,direct=0;
+        for(int i=0;i<source.Length;i++){
+            double delta=wet[2*i]-source[i];room+=delta*delta;direct+=source[i]*source[i];
+        }
+        Check(ch==2&&room>direct*.00001&&room<direct*.012,"subtle room energy");
+        Console.WriteLine("PASS sustained releases, muted gaps, preview continuity and room level");
+    }
     static void LyricGateChecks(){
         const int r=Audio.Rate,ms=r/1000;
         var song=new Arrangement{Words=new[]{
@@ -561,13 +590,30 @@ namespace VoiceRoom {
         ChoirReplies.Release(replies,tail,2.55);
         var cue=Arrangement.Create(replies).Words[2];
         Check(cue.HarmonyAfter&&Math.Abs(cue.End-2.55)<.001&&replies.Lines[0].B==4.9,"clear lead before sustained harmony");
+        var score=Arrangement.Create(replies);
+        var sample=new float[48000*5];
+        int at=(int)Math.Round(cue.End*48000),idx=0;
+        var fades=SingerAttack.ForTake(sample,1,null,0,null,score);
+        Check(SingerAttack.TakeGain(fades,ref idx,at-16000)==1&&
+              SingerAttack.TakeGain(fades,ref idx,at)<.99f&&
+              SingerAttack.TakeGain(fades,ref idx,at+34000)>.48f&&
+              SingerAttack.TakeGain(fades,ref idx,at+34000)<.52f&&
+              SingerAttack.TakeGain(fades,ref idx,5*48000-6000)==1,"gradual lead handoff before preserved harmony");
+        int page=0;
+        var local=SingerAttack.ForTake(sample,1,null,at,null,score);
+        Check(Math.Abs(SingerAttack.TakeGain(local,ref page,34000)-.49f)<.001,"handoff aligned on a preview page");
+        score.Words[2].HarmonyAfter=false;
+        Check(SingerAttack.ForTake(sample,1,null,0,null,score)==null,"ordinary endings unchanged");
         replies.Lines[1].Text="Ooh ooh ooh";
         Check(ChoirReplies.Find(replies).Length==0,"avoid isolated held words");
         var bed=new float[192000];var voices=new float[bed.Length];
         for(int i=0;i<voices.Length/2;i++)voices[2*i]=voices[2*i+1]=(float)(.15*Math.Sin(i*2*Math.PI*300/48000));
         Check(!ChoirReplies.Blend(bed,voices,0,96000,48000),"protect centered solo");
         for(int i=0;i<voices.Length/2;i++)voices[2*i+1]=(float)(.12*Math.Sin(i*2*Math.PI*360/48000));
-        Check(ChoirReplies.Blend(bed,voices,0,96000,48000)&&bed[0]==0&&bed.Any(x=>x>.08)&&bed.Last()==0,"stereo harmony with fades");
+        double onset;
+        Check(ChoirReplies.Blend(bed,voices,0,96000,48000,out onset)&&bed[0]==0&&bed.Any(x=>x>.08)&&bed.Last()==0,"stereo harmony with fades");
+        float early=bed.Skip(2*(int)((onset+.16)*48000)).Take(1920).Max(v=>Math.Abs(v));
+        Check(early>.002f&&early<.04f,"ease harmonies in under the lead");
         byte[] raw=new byte[200];for(int i=150;i<200;i++)raw[i]=164;
         raw[180]=0;
         var song=new Singlight.Project{Duration=1,PitchGuide=Convert.ToBase64String(raw)};
@@ -577,6 +623,17 @@ namespace VoiceRoom {
         Console.WriteLine("PASS sustained harmonies and live pitch guide");
     }
     static void InstrumentalChecks(){
+        double visual=0;
+        int steps=0;
+        for(int k=1;k<=120;k++){
+            double audio=Math.Floor(k*50.0/120)/50;
+            double next=Studio.WaveTime(visual,audio,1.0/120);
+            Check(next>=visual&&next<=audio&&audio-next<.04,"wave follows capture");
+            if(k>90)Check(Math.Abs(next-visual-1.0/120)<.00035,"steady waveform frame spacing");
+            if(next>visual)steps++;
+            visual=next;
+        }
+        Check(steps>100&&Studio.WaveTime(visual,.2,.01)==.2,"smooth waveform and immediate loop reset");
         const int r=Audio.Rate;
         var m=new InstrumentalSkips();
         m.Add(12,14,60);m.Add(23,24,60);
@@ -587,6 +644,32 @@ namespace VoiceRoom {
         song[2*31*r]=.75f;song[2*47*r+1]=.5f;
         var shortened=m.Monitor(song);
         Check(shortened.Length==92*r&&shortened[2*26*r]==.75f&&shortened[2*33*r+1]==.5f,"stereo break cuts");
+        // Two different stereo levels on either side of each skipped break.
+        for(int i=0;i<60*r;i++){
+            float level=i<28*r?.8f:i<40*r?.2f:.6f;
+            song[2*i]=level;song[2*i+1]=-level;
+        }
+        var smooth=m.Monitor(song);
+        foreach(int seam in new[]{25*r,32*r}){
+            Check(Math.Abs(smooth[2*seam]-(seam==25*r?.5f:.4f))<.001,"both sources audible at cut");
+            for(int i=seam-r/2;i<seam+r/2;i++){
+                Check(Math.Abs(smooth[2*i]-smooth[2*i-2])<.0001&&smooth[2*i]==-smooth[2*i+1],"continuous linked crossfade");
+            }
+        }
+        Check(song[50*r]==.8f&&song[60*r]==.2f,"monitor preserves full backing");
+        var pcm=new byte[4*960];
+        var block=Enumerable.Range(0,1920).Select(i=>i%2==0?.75f:-.75f).ToArray();
+        int prior=0;
+        for(int frame=0;frame<r;frame+=960){
+            Audio.Pack(block,0,pcm);
+            Device.FadeIntro(pcm,pcm.Length,frame,2);
+            for(int i=0;i<960;i++){
+                int v=BitConverter.ToInt16(pcm,i*4);
+                Check(v>=prior&&v-prior<=1&&v==-BitConverter.ToInt16(pcm,i*4+2),"smooth stereo intro across buffers");
+                prior=v;
+            }
+        }
+        Check(prior==24575,"full monitor gain before first lyric");
         int origin=8*r-1500;
         var mic=new float[40*r-origin];
         mic[26*r-origin]=.5f;mic[33*r-origin]=.8f;
@@ -662,7 +745,7 @@ namespace VoiceRoom {
         PunchChecks();
         EntranceChecks();
         PlaybackChecks();
-        LyricGateChecks();
+        LyricGateChecks();ReleaseAndRoomChecks();
         VocalBalanceChecks();
         VocalTimingChecks();
         WordChecks();ParagraphChecks();
@@ -765,7 +848,7 @@ namespace VoiceRoom {
         Check(TakeComp.Combine(current,new[]{other},a,notes).Replaced==0,"cross-song isolation");
         Console.WriteLine("PASS role swap, selection, timing, overlap protection and reversible same-key phrase selection");
         var settings=new Settings{Guide=notes,SongGuide=notes,Shape=reference.Shape,Parts=plan,Trim=false,Reduction=0,AutoTiming=false};
-        settings.Fx.Rebuild=100;settings.Fx.Blend=0;
+        settings.Fx.ExperimentalOn=true;settings.Fx.Rebuild=100;settings.Fx.Blend=0;
         var raw=(float[])first.Clone();var music=reference.Music;
         settings.Tune=0;var plain=Master.Render(raw,music,settings,n=>{});
         settings.Tune=100;var tuned=Master.Render(raw,music,settings,n=>{});

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -14,9 +15,9 @@ using System.Globalization;
 namespace VoiceRoom {
  // Keep the picker, saved overrides and clipboard format in the same order as Look.
  internal static class ThemePalette {
-    internal static readonly string[] Keys=(StudioColors.Roles+" PendingInk AccentText LeadIn RecordPaper RecordLogo PlayedInk RecordingLight RecordingOff LivePreview LivePreviewText SliderShadow ToggleShadow RepeatLight RecordMe RecordSecond SheetMe SheetSecond SheetSelection SmartButton SmartText SwitchOn SwitchOff TabTrack TabShadow TabRim UiText UiSubtle UiAccent UiSecond UiAccentText FolderIcon Vinyl ButtonText").Split(' ');
-    internal static readonly string[] Labels=("Canvas|Panels|Timeline background|Toolbars|Controls|Borders|Dividers|Slider track|Scrollbars|Main icons and graphics|Secondary icons and graphics|Primary accent and selection|Selected text|Highlight tint|Secondary accent and values|Save button text|Secondary tint|Slider fill|Record button|Record text|Delete text|Delete background|Upcoming lyrics|Icons and waveform|Count-in|Record label paper|Record logo|Played lyrics (Live lyrics)|Recording light|Recording light (off)|Preview button (Live lyrics)|Preview text (Live lyrics)|Slider inner shadow|Toggle inner shadow|Repeat light|Me (Record lyrics)|Second singer (Record lyrics)|Me (Live lyrics)|Second singer (Live lyrics)|Selected words (Live lyrics)|Smart AI button|Smart AI text|Toggle track (on)|Toggle track (off)|Tab track|Tab track shadow|Tab track rim|Main text|Small labels|Accent labels|Secondary labels and values|Highlighted text|Open folder icon|Vinyl color|Button text").Split('|');
-    internal static readonly int[] Against={9,9,23,9,9,1,1,17,1,4,4,12,11,23,16,14,14,7,19,18,21,20,1,13,1,26,25,1,4,4,31,30,7,3,4,1,1,1,1,1,41,40,43,42,4,44,44,1,1,1,1,1,3,1,4};
+    internal static readonly string[] Keys=(StudioColors.Roles+" PendingInk AccentText LeadIn RecordPaper RecordLogo PlayedInk RecordingLight RecordingOff LivePreview LivePreviewText SliderShadow ToggleShadow RepeatLight RecordMe RecordSecond SheetMe SheetSecond SheetSelection SmartButton SmartText SwitchOn SwitchOff TabTrack TabShadow TabRim UiText UiSubtle UiAccent UiSecond UiAccentText FolderIcon Vinyl ButtonText TabHighlight GearIcon BrandTile BrandMark IndicatorOff").Split(' ');
+    internal static readonly string[] Labels=("Canvas|Panels|Timeline background|Toolbars|Controls|Borders|Dividers|Slider track|Scrollbars|Main icons and graphics|Secondary icons and graphics|Primary accent and selection|Selected text|Highlight tint|Secondary accent and values|Save button text|Secondary tint|Slider fill|Record button|Record text|Delete text|Delete background|Upcoming lyrics|Icons and waveform|Count-in|Record label paper|Record logo|Played lyrics (Live lyrics)|Recording light|Recording light (off)|Preview button (Live lyrics)|Preview text (Live lyrics)|Slider inner shadow|Toggle inner shadow|Repeat light|Me (Record lyrics)|Second singer (Record lyrics)|Me (Live lyrics)|Second singer (Live lyrics)|Selected words (Live lyrics)|Smart AI button|Smart AI text|Toggle track (on)|Toggle track (off)|Tab track|Tab track shadow|Tab track rim|Main text|Small labels|Accent labels|Secondary labels and values|Highlighted text|Open folder icon|Vinyl color|Button text|Tab handle highlight|Gear icons and section arrows|Singlight logo background|Singlight logo waveform|Indicator lights (off)").Split('|');
+    internal static readonly int[] Against={9,9,23,9,9,1,1,17,1,4,4,12,11,23,16,14,14,7,19,18,21,20,1,13,1,26,25,1,4,4,31,30,7,3,4,1,1,1,1,1,41,40,43,42,4,44,44,1,1,1,1,1,3,1,4,4,4,58,57,4};
     internal static readonly int[] InterfaceText=new[]{"UiText","UiSubtle","UiAccent","UiSecond","UiAccentText","OnAccent","OnSecond","OnCoral","Danger","LivePreviewText","SmartText","ButtonText"}.Select(k=>Array.IndexOf(Keys,k)).ToArray();
     static readonly int[][] Groups={new[]{9,10,14,23},new[]{11,18,20},new[]{12,19},new[]{13,16,21},new[]{1,2,3,4},new[]{5,6,7},new[]{8,17}};
     internal static int[] Related(int role){return Groups.FirstOrDefault(g=>g.Contains(role))??new[]{role};}
@@ -38,7 +39,7 @@ namespace VoiceRoom {
         return data;
     }
     internal static Color[] Decode(Dictionary<string,string> data,Color? vinyl=null){
-        if(data==null||data.Count!=Keys.Length&&data.Count!=54&&data.Count!=53&&data.Count!=52&&data.Count!=47&&data.Count!=44&&data.Count!=42&&data.Count!=35&&data.Count!=34&&data.Count!=32&&data.Count!=30&&data.Count!=28&&data.Count!=27&&data.Count!=25)return null;
+        if(data==null||data.Count!=Keys.Length&&data.Count!=59&&data.Count!=57&&data.Count!=56&&data.Count!=55&&data.Count!=54&&data.Count!=53&&data.Count!=52&&data.Count!=47&&data.Count!=44&&data.Count!=42&&data.Count!=35&&data.Count!=34&&data.Count!=32&&data.Count!=30&&data.Count!=28&&data.Count!=27&&data.Count!=25)return null;
         var colors=new Color[Keys.Length];
         for(int i=0;i<data.Count;i++){
             string s;if(!data.TryGetValue(Keys[i],out s)||!Parse(s,out colors[i]))return null;
@@ -70,6 +71,10 @@ namespace VoiceRoom {
             // Older palettes shared text brushes with icons, controls and waveform graphics.
             for(int i=47;i<52;i++)colors[i]=colors[Array.IndexOf(Keys,Keys[i].Substring(2))];
         }
+        if(data.Count<=59)colors[59]=StudioColors.OffColor(colors[4]);
+        if(data.Count<=57){colors[57]=Color.FromRgb(255,137,111);colors[58]=Color.FromRgb(37,27,35);}
+        if(data.Count<=56)colors[56]=colors[9];
+        if(data.Count<=55)colors[55]=Colors.White;
         if(data.Count<=54)colors[54]=colors[47];
         if(data.Count<=44){colors[44]=colors[7];colors[45]=colors[32];colors[46]=Colors.White;}
         return colors;
@@ -92,6 +97,18 @@ namespace VoiceRoom {
         Dictionary<string,string> data;
         if(all==null||!all.TryGetValue(preset.Item.Name,out data))return preset;
         var colors=Decode(data,preset.Colors["Vinyl"]);
+        // Only update the old default ink set as a whole. Keep custom surfaces intact.
+        if(colors!=null&&preset.Item.Name=="Mono Black"){
+            var prior=Read(StudioColors.PreviousMonoBlack());
+            var updated=Read(preset);
+            var ink=Enumerable.Range(0,Keys.Length).Where(i=>prior[i]!=updated[i]).ToArray();
+            if(ink.All(i=>colors[i]==prior[i]))foreach(int i in ink)colors[i]=updated[i];
+        }
+        if(colors!=null&&data.Count<=59&&preset.Item.Name=="Mono White")colors[59]=preset.Colors["IndicatorOff"];
+        if(colors!=null&&data.Count<=57&&(preset.Item.Name=="Dark Red"||preset.Item.Name=="Mono Black")){
+            colors[57]=colors[9];colors[58]=colors[0];
+        }
+        if(colors!=null&&data.Count<=55)colors[55]=preset.Colors["TabHighlight"];
         // Older themes inherited their button lettering from main text.
         if(colors!=null&&data.Count<=54&&colors[47]==preset.Colors["UiText"])
             colors[54]=preset.Colors["ButtonText"];
@@ -146,7 +163,7 @@ namespace VoiceRoom {
     internal static readonly string[] ThemeGroups={"Official","Special","Extra","Custom"};
     internal static string GroupFor(string name){
         switch(name){
-            case "Mono White":case "Mono Black":case "Mono Grey":case "Studio":case "Dark Red":return ThemeGroups[0];
+            case "Mono White":case "Mono Black":case "Mono Grey":case "Dark Red":case "Studio":case "Afterglow":return ThemeGroups[0];
         }
         if(CustomBase(name)!=null)return ThemeGroups[3];
         return ConcertScene.Index(name)>0?ThemeGroups[1]:ThemeGroups[2];
@@ -182,18 +199,29 @@ namespace VoiceRoom {
         // A named copy can have no color overrides if it matches its base.
         var colors=prefs.ThemeColors==null?null:new Dictionary<string,Dictionary<string,string>>(prefs.ThemeColors);
         if(colors!=null)colors.Remove(name);
-        return Commit(basis.Item.Name,names,colors);
+        return Commit(basis.Item.Name,names,colors,name,DefaultHandleShadow);
     }
-    static bool Commit(string name,Dictionary<string,string> names,Dictionary<string,Dictionary<string,string>> colors){
+    internal const int DefaultHandleShadow=27;
+    internal static int HandleShadow(string name){
+        var map=Preferences.Data.TabHandleShadows;
+        int n;
+        return map!=null&&map.TryGetValue(name,out n)?Math.Max(0,Math.Min(100,n)):DefaultHandleShadow;
+    }
+    static bool Commit(string name,Dictionary<string,string> names,Dictionary<string,Dictionary<string,string>> colors,string shadowKey,int shadow){
         var prefs=Preferences.Data;
         var previous=prefs.Appearance;
         var priorNames=prefs.ThemeBases;
         var prior=prefs.ThemeColors;
+        var oldShadows=prefs.TabHandleShadows;
+        var shadows=oldShadows==null?new Dictionary<string,int>():new Dictionary<string,int>(oldShadows);
+        if(shadow==DefaultHandleShadow)shadows.Remove(shadowKey);else shadows[shadowKey]=shadow;
+        prefs.TabHandleShadows=shadows;
         prefs.ThemeBases=names;prefs.ThemeColors=colors;prefs.Appearance=name;
         if(Preferences.Save())return true;
+        prefs.TabHandleShadows=oldShadows;
         prefs.ThemeColors=prior;prefs.ThemeBases=priorNames;prefs.Appearance=previous;return false;
     }
-    internal static bool Save(StudioColors.Look preset,Color[] colors,string newName=null){
+    internal static bool Save(StudioColors.Look preset,Color[] colors,int shadow,string newName=null){
         var prefs=Preferences.Data;
         var prior=prefs.ThemeColors;
         var names=prefs.ThemeBases;
@@ -207,7 +235,7 @@ namespace VoiceRoom {
         var copy=prior==null?new Dictionary<string,Dictionary<string,string>>():new Dictionary<string,Dictionary<string,string>>(prior);
         if(Read(preset).SequenceEqual(colors))copy.Remove(name);
         else copy[name]=Map(colors);
-        return Commit(name,names,copy);
+        return Commit(name,names,copy,name,shadow);
     }
     internal static Color[] Import(string json){
         if(String.IsNullOrWhiteSpace(json)||json.Length>16384)return null;
@@ -269,8 +297,27 @@ namespace VoiceRoom {
         Cursor=Cursors.Cross;
         System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(this,true);
     }
+    Point pointer;
+    SolidColorBrush swatch;
+    internal void PreviewColor(Point at,Color? color){
+        if(!color.HasValue){
+            if(swatch==null)return;
+            swatch=null;
+        }else{
+            if(swatch==null||swatch.Color!=color.Value)swatch=PaletteItem.Solid(color.Value);
+            pointer=at;
+        }
+        InvalidateVisual();
+    }
     protected override void OnRender(DrawingContext dc){
         dc.DrawRectangle(Brushes.Transparent,null,new Rect(RenderSize));
+        if(swatch==null)return;
+        // Leave the crosshair clear and flip inward along the window edges.
+        var center=new Point(pointer.X+(pointer.X+29>ActualWidth?-18:18),
+                             pointer.Y+(pointer.Y+29>ActualHeight?-18:18));
+        dc.DrawEllipse(Brushes.Black,null,center,9,9);
+        dc.DrawEllipse(Brushes.White,null,center,8,8);
+        dc.DrawEllipse(swatch,null,center,7,7);
     }
     internal static string Pick(UIElement root,Point point){
         string role=null;
@@ -289,10 +336,10 @@ namespace VoiceRoom {
                 }
                 var lamp=node as Grid;
                 if(lamp!=null&&lamp.Name=="LoopLensTarget"){
-                    role="RepeatLight";return HitTestResultBehavior.Stop;
+                    role=Equals(lamp.DataContext,true)?"RepeatLight":"IndicatorOff";return HitTestResultBehavior.Stop;
                 }
                 if(lamp!=null&&lamp.Name=="RecordingLensTarget"){
-                    role="RecordingLight";return HitTestResultBehavior.Stop;
+                    role=Equals(lamp.Tag,"Recording")?"RecordingLight":"IndicatorOff";return HitTestResultBehavior.Stop;
                 }
                 var word=node as LyricWord;
                 if(word!=null){
@@ -301,12 +348,16 @@ namespace VoiceRoom {
                 }
                 var inset=node as Border;
                 string shadow=inset==null?null:inset.Tag as string;
+                if(inset!=null&&inset.Name=="PageSelector"){
+                    role=root.TranslatePoint(point,inset).Y<inset.ActualHeight*.4?"TabHighlight":"Control";
+                    return HitTestResultBehavior.Stop;
+                }
                 if(shadow=="TabTrack"){
                     double y=root.TranslatePoint(point,inset).Y;
                     role=y<5?"TabShadow":y>=inset.ActualHeight-2?"TabRim":"TabTrack";
                     return HitTestResultBehavior.Stop;
                 }
-                if(shadow=="FolderIcon"||shadow=="TabRim"||shadow=="Control"||shadow=="SliderShadow"||shadow=="ToggleShadow"||shadow=="SwitchOn"||shadow=="SwitchOff"){
+                if(shadow=="GearIcon"||shadow=="FolderIcon"||shadow=="TabRim"||shadow=="Control"||shadow=="SliderShadow"||shadow=="ToggleShadow"||shadow=="SwitchOn"||shadow=="SwitchOff"){
                     role=shadow;return HitTestResultBehavior.Stop;
                 }
                 var slider=node as Slider;
@@ -365,12 +416,30 @@ namespace VoiceRoom {
     readonly DispatcherTimer refresh=new DispatcherTimer(DispatcherPriority.Render){Interval=TimeSpan.FromMilliseconds(16)};
     // Each local edit establishes a fresh reference for just the edited colors.
     // Always recalculate from that reference, never from the last rounded frame.
+    internal struct Ranges {
+        internal double Whites,Highlights,Blacks,Shadows,Saturation;
+        static double Smooth(double x){
+            x=Math.Max(0,Math.Min(1,x));
+            return x*x*(3-2*x);
+        }
+        internal double Apply(double l,Ranges origin){
+            // Broad falloffs keep neighboring colors in order, even at full strength.
+            double black=1-Smooth(l/.32),white=Smooth((l-.56)/.44);
+            double shadow=(1-black)*(1-Smooth((l-.32)/.35));
+            // Include lighter grey labels on dark themes, tapering away at pure white.
+            double highlight=Smooth((l-.16)/.39)*(1-Smooth((l-.64)/.36));
+            double shift=(Whites-origin.Whites)*.002*white+
+                (Highlights-origin.Highlights)*.0015*highlight+
+                (Blacks-origin.Blacks)*.001*black+(Shadows-origin.Shadows)*.001*shadow;
+            return Math.Max(0,Math.Min(1,l+shift));
+        }
+    }
     struct Tone {
+        readonly Ranges basis;
         readonly Color source;
         readonly double brightness,contrast;
-        internal Tone(Color c,double b,double k){source=c;brightness=b;contrast=k;}
-        internal Color At(double b,double k){
-            if(b==brightness&&k==contrast)return source;
+        internal Tone(Color c,double b,double k,Ranges ranges=default(Ranges)){basis=ranges;source=c;brightness=b;contrast=k;}
+        internal Color At(double b,double k,Ranges ranges){
             var hsl=ThemePalette.Hsl(source);
             double l=hsl[2]/100,delta=(b-brightness)*.0035;
             l+=delta*(delta>0?1-l:l);
@@ -380,15 +449,23 @@ namespace VoiceRoom {
                 double edge=.5*Math.Pow(2*Math.Min(l,1-l),1+strength);
                 l=l<.5?edge:1-edge;
             }
-            return ThemePalette.Rgb(hsl[0],hsl[1],100*l);
+            l=ranges.Apply(l,basis);
+            double saturation=hsl[1]*(1+(ranges.Saturation-basis.Saturation)/100);
+            if(Math.Abs(100*l-hsl[2])<1e-8&&saturation==hsl[1])return source;
+            return ThemePalette.Rgb(hsl[0],saturation,100*l);
         }
     }
     sealed class Edit {
+        internal int Shadow;
         internal Tone[] Tones;
         internal double Brightness,Contrast;
+        internal Ranges Levels;
     }
     readonly Stack<Edit> undo=new Stack<Edit>();
-    readonly Slider brightness,contrast;
+    int shadow;
+    readonly Slider handleShadow;
+    readonly Slider brightness,contrast,whites,highlights,blacks,shadows,themeSat;
+    Ranges levels;
     Tone[] tones;
     bool globalDrag;
     double lightOffset,contrastOffset;
@@ -402,7 +479,7 @@ namespace VoiceRoom {
     static readonly int mainText=Array.IndexOf(ThemePalette.Keys,"UiText");
     // Keep the bulk action next to the individual text choices without changing saved palette order.
     // Preserve the saved palette slots for older builds, but hide unused overrides.
-    static bool VisibleRole(int i){return i<0||(ThemePalette.Keys[i]!="SmartButton"&&ThemePalette.Keys[i]!="SmartText");}
+    static bool VisibleRole(int i){return i<0||(ThemePalette.Keys[i]!="SmartButton"&&ThemePalette.Keys[i]!="SmartText"&&ThemePalette.Keys[i]!="RecordingOff");}
     static readonly int[] roleOrder=new[]{-1}.Concat(ThemePalette.InterfaceText).Concat(Enumerable.Range(0,ThemePalette.Keys.Length).Except(ThemePalette.InterfaceText)).Where(VisibleRole).ToArray();
     bool AllText{get{return roles.SelectedIndex==0;}}
     int role=mainText,paintedRole=-1;
@@ -418,7 +495,7 @@ namespace VoiceRoom {
         Text("EditorHeading").MouseLeftButtonDown+=delegate{win.DragMove();};
         win.Resources.MergedDictionaries.Add(owner.Resources);
         UpdateEditorInk(selected);
-        preview=look=>{UpdateEditorInk(look);show(look);};
+        preview=look=>{look.PreviewHandleShadow=shadow;UpdateEditorInk(look);show(look);};
         var area=SystemParameters.WorkArea;
         Find<ScrollViewer>("Scroll").MaxHeight=Math.Max(230,area.Height-230);
         win.Left=owner.Left+owner.ActualWidth-win.Width-35;win.Top=owner.Top+65;
@@ -451,9 +528,14 @@ namespace VoiceRoom {
         roles.SelectedIndex=Array.IndexOf(roleOrder,role);
         roles.SelectionChanged+=delegate{if(roles.SelectedIndex<0)return;role=AllText?mainText:roleOrder[roles.SelectedIndex];Sync();};
         linked.Click+=delegate{Sync();};
+        shadow=ThemePalette.HandleShadow(preset.Item.Name);
+        handleShadow=Find<Slider>("HandleShadow");Connect(handleShadow,true);
         foreach(var slider in sliders)Connect(slider);
         brightness=Find<Slider>("Brightness");contrast=Find<Slider>("Contrast");
         Connect(brightness,true);Connect(contrast,true);
+        whites=Find<Slider>("Whites");highlights=Find<Slider>("Highlights");blacks=Find<Slider>("Blacks");shadows=Find<Slider>("Shadows");
+        themeSat=Find<Slider>("ThemeSat");Connect(themeSat,true);
+        Connect(whites,true);Connect(highlights,true);Connect(blacks,true);Connect(shadows,true);
         hex.TextChanged+=delegate{
             if(syncing)return;
             Color c;hexValid=ThemePalette.Parse(hex.Text,out c);
@@ -466,13 +548,13 @@ namespace VoiceRoom {
         Btn("Undo").Click+=delegate{
             if(undo.Count==0)return;
             var edit=undo.Pop();
-            tones=edit.Tones;lightOffset=edit.Brightness;contrastOffset=edit.Contrast;
+            shadow=edit.Shadow;tones=edit.Tones;lightOffset=edit.Brightness;contrastOffset=edit.Contrast;levels=edit.Levels;
             ApplyTones();
         };
         Btn("Reset").Click+=delegate{
             Remember();
             tones=ThemePalette.Read(preset).Select(c=>new Tone(c,0,0)).ToArray();
-            lightOffset=contrastOffset=0;
+            shadow=ThemePalette.DefaultHandleShadow;lightOffset=contrastOffset=0;levels=new Ranges();
             ApplyTones();
         };
         bool custom=ThemePalette.CustomBase(preset.Item.Name)!=null;
@@ -498,7 +580,7 @@ namespace VoiceRoom {
                 if(name.Length==0||name.Any(Char.IsControl)){Notice("Enter a theme name.");nameBox.Focus();return;}
                 if(ThemePalette.Taken(name)){Notice("That name is in use. Choose another.");nameBox.Focus();nameBox.SelectAll();return;}
             }
-            if(!ThemePalette.Save(preset,colors,name)){Notice("Couldn't save settings. Try again or copy the palette.");return;}
+            if(!ThemePalette.Save(preset,colors,shadow,name)){Notice("Couldn't save settings. Try again or copy the palette.");return;}
             confirmed=true;win.Close();
         };
         nameBox.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Enter){e.Handled=true;save();}};
@@ -539,21 +621,115 @@ namespace VoiceRoom {
         if(old==null||old.IsFrozen)win.Resources[key]=new SolidColorBrush(ink);
         else if(old.Color!=ink)old.Color=ink;
     }
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd,IntPtr dc);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(System.Drawing.Point point);
+    [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr dc,int x,int y);
+    static Color? ScreenColor(System.Drawing.Point at){
+        IntPtr dc=GetDC(IntPtr.Zero);
+        if(dc==IntPtr.Zero)return null;
+        try{
+            uint rgb=GetPixel(dc,at.X,at.Y);
+            if(rgb==0xffffffff)return null;
+            return Color.FromRgb((byte)(rgb&255),(byte)((rgb>>8)&255),(byte)((rgb>>16)&255));
+        }finally{ReleaseDC(IntPtr.Zero,dc);}
+    }
+    void MatchColor(Color value){
+        anchor=null;
+        Change(value,ThemePalette.Hsl(value),false);
+        Sync();
+    }
+    void BindMatch(ThemePicker picker,UIElement root,Func<Point,int> colorAt){
+        var match=Btn("MatchColor");
+        var ownerHandle=new System.Windows.Interop.WindowInteropHelper(win.Owner).Handle;
+        bool active=false;
+        Cursor previous=null;
+        Action stop=()=>{
+            if(!active)return;
+            active=false;
+            if(win.IsMouseCaptured)win.ReleaseMouseCapture();
+            Mouse.OverrideCursor=previous;
+            picker.PreviewColor(new Point(),null);
+            match.Content="Match with";
+            Find<Border>("Swatch").Background=PaletteItem.Solid(colors[role]);
+        };
+        Func<bool,Color?> sample=previewOnly=>{
+            var pos=System.Windows.Forms.Cursor.Position;
+            var screen=new Point(pos.X,pos.Y);
+            var target=WindowFromPoint(pos);
+            if(target==ownerHandle){
+                int index=colorAt(root.PointFromScreen(screen));
+                if(index>=0)return colors[index];
+            }else if(target==new System.Windows.Interop.WindowInteropHelper(win).Handle){
+                var hit=win.InputHitTest(win.PointFromScreen(screen)) as DependencyObject;
+                for(var node=hit;node is Visual;node=VisualTreeHelper.GetParent(node)){
+                    var button=node as Button;
+                    if(button==null)continue;
+                    var chip=button.Content as Border;
+                    int k=chip==null?-1:Array.IndexOf(swatches,chip);
+                    if(k>=0)return colors[k];
+                    break;
+                }
+            }
+            return previewOnly?(Color?)null:ScreenColor(pos);
+        };
+        match.Click+=delegate{
+            if(active)return;
+            match.Focus();
+            if(!Mouse.Capture(win,CaptureMode.Element)){Notice("Could not start the color picker.");return;}
+            active=true;previous=Mouse.OverrideCursor;
+            Mouse.OverrideCursor=Cursors.Cross;
+            match.Content="Pick color…";
+            Notice("");
+        };
+        win.PreviewMouseMove+=(s,e)=>{
+            if(!active)return;
+            var c=sample(true);
+            picker.PreviewColor(e.GetPosition(picker),c);
+            Find<Border>("Swatch").Background=PaletteItem.Solid(c??colors[role]);
+        };
+        win.PreviewMouseDown+=(s,e)=>{
+            if(!active)return;
+            e.Handled=true;
+            if(e.ChangedButton!=MouseButton.Left){stop();return;}
+            var color=sample(false);
+            stop();
+            if(color.HasValue)MatchColor(color.Value);
+            else Notice("Could not read that screen color.");
+        };
+        win.PreviewKeyDown+=(s,e)=>{
+            if(!active)return;
+            e.Handled=true;
+            if(e.Key==Key.Escape)stop();
+        };
+        win.LostMouseCapture+=delegate{if(active&&!win.IsMouseCaptured)stop();};
+        win.Deactivated+=delegate{stop();};
+        win.Closed+=delegate{stop();};
+    }
     internal void Show(Action<bool> done){
         var owner=win.Owner;
         var root=(UIElement)owner.Content;
         var layer=AdornerLayer.GetAdornerLayer(root);
         var picker=new ThemePicker(root);
         bool wasHitTestVisible=root.IsHitTestVisible;
-        picker.MouseDown+=(s,e)=>{
-            e.Handled=true;
-            if(e.ChangedButton!=MouseButton.Left)return;
-            var point=e.GetPosition(root);
+        Func<Point,int> colorAt=point=>{
             string sheet=SheetPreview==null?null:SheetPreview.PickSheetInk(root,point);
             // Stage overlays may be the first visual under the cursor.
             string record=RecordPreview!=null&&RecordPreview.IsVisible&&root.IsAncestorOf(RecordPreview)?
                 RecordPreview.PickPreview(root.TranslatePoint(point,RecordPreview)):null;
             int index=Array.IndexOf(ThemePalette.Keys,sheet??record??ThemePicker.Pick(root,point));
+            return index>=0&&VisibleRole(index)?index:-1;
+        };
+        BindMatch(picker,root,colorAt);
+        picker.MouseMove+=(s,e)=>{
+            int index=colorAt(e.GetPosition(root));
+            picker.PreviewColor(e.GetPosition(picker),index<0?(Color?)null:colors[index]);
+        };
+        picker.MouseLeave+=delegate{picker.PreviewColor(new Point(),null);};
+        picker.MouseDown+=(s,e)=>{
+            e.Handled=true;
+            if(e.ChangedButton!=MouseButton.Left)return;
+            int index=colorAt(e.GetPosition(root));
             win.Activate();
             if(index<0){Notice("This part has no editable theme color.");return;}
             int choice=Array.IndexOf(roleOrder,index);
@@ -574,7 +750,6 @@ namespace VoiceRoom {
         win.Closed+=delegate{
             refresh.Stop();
             owner.Resources.Remove("SlIdleLens");
-            owner.Resources.Remove("SlLoopIdleLens");
             owner.PreviewKeyDown-=blockKeys;
             if(layer!=null)layer.Remove(picker);
             else root.IsHitTestVisible=wasHitTestVisible;
@@ -593,24 +768,29 @@ namespace VoiceRoom {
         refresh.Start();
     }
     void Remember(){
-        undo.Push(new Edit{Tones=(Tone[])tones.Clone(),Brightness=lightOffset,Contrast=contrastOffset});
+        undo.Push(new Edit{Shadow=shadow,Tones=(Tone[])tones.Clone(),Brightness=lightOffset,Contrast=contrastOffset,Levels=levels});
     }
     void ApplyTones(){
-        colors=tones.Select(t=>t.At(lightOffset,contrastOffset)).ToArray();
+        colors=tones.Select(t=>t.At(lightOffset,contrastOffset,levels)).ToArray();
         Changed();Sync();
     }
     internal static bool NeedsSaturation(string key,double saturation){
         if(Array.IndexOf(ThemePalette.Keys,key)>=35||key=="RecordLogo"||key=="RecordPaper"||key=="PendingInk"||key=="LeadIn"||key=="Accent"||key=="Second")return saturation<8;
-        return saturation<8&&(key=="AccentText"||key=="PlayedInk"||key=="RepeatLight"||key=="RecordingLight"||key=="RecordingOff"||key=="LivePreview"||key=="LivePreviewText"||key=="SliderShadow"||key=="ToggleShadow");
+        return saturation<8&&(key=="AccentText"||key=="PlayedInk"||key=="IndicatorOff"||key=="RepeatLight"||key=="RecordingLight"||key=="RecordingOff"||key=="LivePreview"||key=="LivePreviewText"||key=="SliderShadow"||key=="ToggleShadow");
     }
     void Connect(Slider slider,bool global=false){
+        if(global)slider.PreviewMouseRightButtonDown+=(s,e)=>{
+            e.Handled=true;
+            if(slider.IsMouseCaptured)slider.ReleaseMouseCapture();
+            slider.Value=slider==handleShadow?ThemePalette.DefaultHandleShadow:0;
+        };
         Action<MouseEventArgs> move=e=>{
             double x=(e.GetPosition(slider).X-8)/Math.Max(1,slider.ActualWidth-16);
             slider.Value=slider.Minimum+Math.Max(0,Math.Min(1,x))*(slider.Maximum-slider.Minimum);
         };
         slider.PreviewMouseLeftButtonDown+=(s,e)=>{
             slider.Focus();
-            if(global&&e.ClickCount==2){slider.Value=0;e.Handled=true;return;}
+            if(global&&e.ClickCount==2){slider.Value=slider==handleShadow?ThemePalette.DefaultHandleShadow:0;e.Handled=true;return;}
             slider.CaptureMouse();move(e);e.Handled=true;
         };
         slider.PreviewMouseMove+=(s,e)=>{if(slider.IsMouseCaptured&&e.LeftButton==MouseButtonState.Pressed)move(e);};
@@ -624,7 +804,13 @@ namespace VoiceRoom {
             if(global){
                 if(!globalDrag)Remember();
                 globalDrag=slider.IsMouseCaptured;
+                if(slider==handleShadow){
+                    shadow=(int)Math.Round(slider.Value);
+                    Text("HandleShadowValue").Text=shadow+"%";
+                    Changed();return;
+                }
                 lightOffset=brightness.Value;contrastOffset=contrast.Value;
+                levels=new Ranges{Whites=whites.Value,Highlights=highlights.Value,Blacks=blacks.Value,Shadows=shadows.Value,Saturation=themeSat.Value};
                 ApplyTones();return;
             }
             double[] v=sliders.Select(t=>t.Value).ToArray();
@@ -640,19 +826,19 @@ namespace VoiceRoom {
             Paint(v,false);
         };
     }
-    void Change(Color color,double[] hsl){
+    void Change(Color color,double[] hsl,bool adjustRelated=true){
         if(anchor==null){anchor=colors;Remember();}
         colors=(Color[])anchor.Clone();colors[role]=color;
-        tones[role]=new Tone(color,lightOffset,contrastOffset);
+        tones[role]=new Tone(color,lightOffset,contrastOffset,levels);
         if(AllText){
             foreach(int i in ThemePalette.InterfaceText){colors[i]=color;tones[i]=tones[role];}
-        }else if(linked.IsChecked==true){
+        }else if(adjustRelated&&linked.IsChecked==true){
             var origin=ThemePalette.Hsl(anchor[role]);
             foreach(int i in ThemePalette.Related(role)){
                 if(i==role)continue;
                 var t=ThemePalette.Hsl(anchor[i]);
                 colors[i]=ThemePalette.Rgb(t[0]+hsl[0]-origin[0],t[1]+hsl[1]-origin[1],t[2]+hsl[2]-origin[2]);
-                tones[i]=new Tone(colors[i],lightOffset,contrastOffset);
+                tones[i]=new Tone(colors[i],lightOffset,contrastOffset,levels);
             }
         }
         Changed();
@@ -661,7 +847,15 @@ namespace VoiceRoom {
         var v=ThemePalette.Hsl(colors[role]);
         if(!typing){anchor=null;Notice("");}
         syncing=true;
+        handleShadow.Value=shadow;Text("HandleShadowValue").Text=shadow+"%";
         brightness.Value=lightOffset;contrast.Value=contrastOffset;
+        whites.Value=levels.Whites;highlights.Value=levels.Highlights;blacks.Value=levels.Blacks;shadows.Value=levels.Shadows;
+        themeSat.Value=levels.Saturation;
+        Text("ThemeSatValue").Text=levels.Saturation.ToString("+0;-0;0")+"%";
+        Text("HighlightsValue").Text=levels.Highlights.ToString("+0;-0;0")+"%";
+        Text("WhitesValue").Text=levels.Whites.ToString("+0;-0;0")+"%";
+        Text("BlacksValue").Text=levels.Blacks.ToString("+0;-0;0")+"%";
+        Text("ShadowsValue").Text=levels.Shadows.ToString("+0;-0;0")+"%";
         Text("BrightnessValue").Text=lightOffset.ToString("+0;-0;0")+"%";
         Text("ContrastValue").Text=contrastOffset.ToString("+0;-0;0")+"%";
         for(int i=0;i<3;i++)sliders[i].Value=v[i];
@@ -683,9 +877,7 @@ namespace VoiceRoom {
             swatch.BorderThickness=new Thickness(i==role?2:1);
             swatch.SetResourceReference(Border.BorderBrushProperty,i==role?"EditorLabel":"SlEdge");
         }
-        // Preview each lamp even when its button is idle.
-        if(ThemePalette.Keys[role]=="RepeatLight")win.Owner.Resources["SlLoopIdleLens"]=StudioColors.RepeatLens(colors[role]);
-        else if(paintedRole>=0&&ThemePalette.Keys[paintedRole]=="RepeatLight")win.Owner.Resources.Remove("SlLoopIdleLens");
+        // The recording lamp can be previewed without starting a take.
         if(ThemePalette.Keys[role]=="RecordingLight")win.Owner.Resources["SlIdleLens"]=StudioColors.LitLens(colors[role]);
         else if(paintedRole>=0&&ThemePalette.Keys[paintedRole]=="RecordingLight")win.Owner.Resources.Remove("SlIdleLens");
         bool changedRole=paintedRole!=role;

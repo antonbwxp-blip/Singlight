@@ -102,12 +102,15 @@ namespace VoiceRoom {
         end=Math.Min(end,finish+2*hop);
         if(end-first<rate*.7)return false;
         stop=(double)first/rate;
+        // Let the lead trail off naturally, leaving a steady middle even on short replies.
+        float duration=(end-first)/(float)rate;
+        float rise=Math.Min(.75f,duration*.44f),fall=Math.Min(.50f,duration*.28f);
         // Ease the upper harmonics in later to suppress trailing consonants.
         var low=new float[8];
         float alpha=(float)(1-Math.Exp(-2*Math.PI*1000/rate));
         for(int i=first;i<end;i++){
             float elapsed=(i-first)/(float)rate;
-            float envelope=SingerAttack.Ease(Math.Min(1,Math.Min(elapsed,(end-1-i)/(float)rate)/.18f));
+            float envelope=SingerAttack.Ease(Math.Min(1,Math.Min(elapsed/rise,(end-1-i)/(rate*fall))));
             float bright=SingerAttack.Ease(Math.Min(1,Math.Max(0,(elapsed-.20f)/.35f)));
             for(int ch=0;ch<2;ch++){
                 int j=2*i+ch;
@@ -617,8 +620,8 @@ namespace VoiceRoom {
         if(peak<=normal)return null;
         return new SingerAttack{peak=at,End=at+68*ms,depth=(float)(.33*Ease((float)Math.Min(1,peak/normal-1)))};
     }
-    internal static SingerAttack[] ForTake(float[] voice,int channels,int[] cues,int origin,int[] overlaps=null){
-        if((cues==null||cues.Length==0)&&(overlaps==null||overlaps.Length==0))return null;
+    internal static SingerAttack[] ForTake(float[] voice,int channels,int[] cues,int origin,int[] overlaps=null,Arrangement replies=null,float replyMix=1){
+        if((cues==null||cues.Length==0)&&(overlaps==null||overlaps.Length==0)&&replies==null)return null;
         var attacks=new System.Collections.Generic.List<SingerAttack>();
         if(cues!=null)foreach(int cue in cues){
             var attack=Find(voice,channels,cue-origin,null,0);
@@ -640,6 +643,24 @@ namespace VoiceRoom {
             attacks.Add(new SingerAttack{peak=at+Math.Min(75*ms,(end-at)/3),rise=Math.Min(75*ms,(end-at)/3),
                 End=end,depth=.16f*Ease((float)Math.Min(1,(rms-.018)/.08))});
         }
+        // Ease the end of the recorded lead into a preserved choir. Anchor to
+        // song time so preview pages and punch-ins follow the same curve.
+        var words=replies==null?null:replies.Words;
+        if(words!=null&&replyMix>0)for(int i=0;i<words.Length;i++){
+            var w=words[i];
+            if(!w.HarmonyAfter||w.End<=w.Start)continue;
+            int at=(int)Math.Round(w.End*Audio.Rate)-origin;
+            int gap=i+1<words.Length?(int)Math.Round((words[i+1].Start-w.End)*Audio.Rate):2500*ms;
+            if(gap<700*ms)continue;
+            int before=Math.Min(280*ms,(int)((w.End-w.Start)*Audio.Rate*.55));
+            int after=Math.Min(690*ms,gap*2/5);
+            int end=at+Math.Min(2200*ms,gap-120*ms);
+            if(end<=0||at-before>=voice.Length/channels)continue;
+            int recover=Math.Min(740*ms,(end-at-after)/2);
+            attacks.Add(new SingerAttack{peak=at+after,rise=before+after,
+                hold=end-at-after-recover,End=end,depth=.51f*replyMix});
+        }
+        if(attacks.Count==0)return null;
         attacks.Sort((a,b)=>a.Begin.CompareTo(b.Begin));
         return attacks.ToArray();
     }

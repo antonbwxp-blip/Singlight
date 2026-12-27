@@ -673,7 +673,8 @@ namespace VoiceRoom {
         }
     }
     readonly CueLight lightCue;
-    Row leaving,finished,active,coming;
+    Row leaving,finished,active,coming,prepared;
+    bool preparationQueued;
     internal static FontFamily Face(int index){
         var shared=LyricFontChoice.Current;
         return shared!=null?shared.Face:new FontFamily(Fonts[Math.Max(0,Math.Min(Fonts.Length-1,index))]);
@@ -819,7 +820,7 @@ namespace VoiceRoom {
             currentFlow.Viewport=new Rect((phase*.073)%1,.045*Math.Sin(t*1.22),1,1);
             glimmers.Viewport=new Rect((-phase*.041)%1,-(t*.056)%1,1,1);
             currentFlow.Opacity=(paperInk?.56:.86)+.12*force;
-            glimmers.Opacity=(paperInk?.38:.63)+.18*force;
+            glimmers.Opacity=(paperInk?.30:.45)+.12*force;
             return;
         }
         if(effect=="Prism"||effect=="Quicksilver"||effect=="Neon Pulse"||effect=="Phoenix"){
@@ -939,11 +940,16 @@ namespace VoiceRoom {
             surge.Color=bloom.Color=glint.Color=core.Color=rim.Color=color;
             return;
         }
+        if(effect=="Lava"){
+            // Reveal the moving texture directly up to the unsung letters.
+            trail.Color=surge.Color=bloom.Color=glint.Color=core.Color=sung.Color=rim.Color=Color.FromArgb(0,text.R,text.G,text.B);
+            return;
+        }
         bool dark=score.Color!=0||StudioColors.Get("Panel").Color.R<=145;
         surge.Color=Blend(color,Saturate(color),dark?.98:.62);
         trail.Color=Color.FromArgb(0,surge.Color.R,surge.Color.G,surge.Color.B);
         bloom.Color=Blend(surge.Color,Colors.White,dark?.61:.41);
-        if(effect=="Lava")bloom.Color=Color.FromRgb(255,152,32);
+
         if(effect=="Phoenix")bloom.Color=Color.FromRgb(255,173,55);
         if(effect=="Neon Pulse")bloom.Color=Color.FromRgb(58,245,255);
         if(effect=="Prism")bloom.Color=Color.FromRgb(255,166,242);
@@ -1186,11 +1192,11 @@ namespace VoiceRoom {
                     double yw=r+.39*Math.Sin(3*p-r)+.16*Math.Cos(8*p+3*r);
                     double d=Math.Sin(4*xw+yw)+.72*Math.Cos(2*yw-xw)+.31*Math.Sin(9*xw-2*yw);
                     double molten=Stripe(d,.54),seam=Stripe(d,.166);
-                    c=Blend(Color.FromRgb(174,25,9),Color.FromRgb(255,105,8),molten);
-                    c=Blend(c,Color.FromRgb(255,239,136),seam);
+                    c=Blend(Color.FromRgb(110,14,6),Color.FromRgb(190,55,6),molten);
+                    c=Blend(c,Color.FromRgb(226,114,25),seam);
                     alpha=.46+.54*molten;
                     if(name=="Fissures"){
-                        c=Color.FromRgb(255,198,62);
+                        c=Color.FromRgb(196,76,15);
                         alpha=Stripe(Math.Sin(6*xw-yw)+.81*Math.Cos(yw+3*xw),.155);
                     }
                     break;
@@ -1251,7 +1257,7 @@ namespace VoiceRoom {
         new FillOption("Phoenix","Flame and golden embers that rise with the music."),
         new FillOption("Neon Pulse","A bright waveform gliding over electric blue bars."),
         new FillOption("Quicksilver","Polished silver reflections tinted by the singer’s color."),
-        new FillOption("Lava","Slow currents of molten rock with glowing gold seams.")
+        new FillOption("Lava","Slow currents of molten rock with deep amber seams.")
     };
     internal static readonly string[] FillStyles=FillOptions.Select(o=>o.Name).ToArray();
 
@@ -1302,7 +1308,7 @@ namespace VoiceRoom {
         mine.Aura.Visibility=second.Aura.Visibility=mine.Visibility=second.Visibility=duet?Visibility.Visible:Visibility.Collapsed;
         ApplyInk(a,only,false);
         mine.Light(0);second.Light(0);
-        lyrics.Children.Clear();leaving=finished=active=coming=null;
+        lyrics.Children.Clear();leaving=finished=active=coming=prepared=null;
         Place();
     }
     internal void PreviewPalette(bool preview=true){
@@ -1311,7 +1317,7 @@ namespace VoiceRoom {
         backdrop.Update(lastTime,cover.Spectrum,bg);
         if(active==null)return;
         // Reuse the measured words, letter outlines and playback clock.
-        foreach(var row in new[]{leaving,finished,active,coming}){
+        foreach(var row in new[]{leaving,finished,active,coming,prepared}){
             if(row==null)continue;
             row.Line.Foreground=unsungInk;
             if(Karaoke&&(row==leaving||row==finished))
@@ -1436,10 +1442,9 @@ namespace VoiceRoom {
             if(w.Start-shownEnd>=CountInSeconds){
                 earliest=w.Start-LongLead;
                 fadeLead[visible]=LongLead;
-            }else if(visible>0&&display.Words[visible-1].HarmonyAfter&&w.Start-shownEnd>.55){
-                // Clear the lead, then cue the next line over the remaining harmony.
-                fadeLead[visible]=Math.Min(1.15,(w.Start-shownEnd)*.55);
-                earliest=w.Start-fadeLead[visible];
+            }else if(visible>0&&display.Words[visible-1].HarmonyAfter&&!rest&&w.Start-shownEnd<Singlight.Timing.InstrumentalGap){
+                // Keep the following line readable across short harmony replies.
+                earliest=double.NegativeInfinity;
             }else if(rest||(gap>=ShortRest&&display.StartsLine(visible)))
                 fadeLead[visible]=Math.Min(gap,Singlight.Timing.LyricLead);
             revealAt[visible++]=earliest;
@@ -1504,6 +1509,25 @@ namespace VoiceRoom {
         }
         return row;
     }
+    // Prepare just one extra row between frames. Glyph masks require the WPF
+    // dispatcher, but do not have to be built in the presentation callback.
+    void PrepareFollowing(){
+        if(coming==null||prepared!=null)return;
+        int first=coming.Last+1;
+        if(first>=display.Words.Length||StartsSection(first))return;
+        prepared=MakeRow(first,false);
+        lyrics.Children.Remove(prepared.Line);
+        if(prepared.Tops!=null)lyrics.Children.Remove(prepared.Tops);
+        if(prepared.Halo!=null)lyrics.Children.Remove(prepared.Halo);
+    }
+    void QueueFollowing(){
+        if(preparationQueued||prepared!=null||coming==null||coming.Last+1>=display.Words.Length||StartsSection(coming.Last+1))return;
+        preparationQueued=true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(delegate{
+            preparationQueued=false;
+            if(animateScene&&moving!=null&&IsVisible)PrepareFollowing();
+        }));
+    }
     void LoadRows(int word){
         left=StartOf(word);
         if(coming!=null&&coming.First==left){
@@ -1528,7 +1552,14 @@ namespace VoiceRoom {
             active=MakeRow(left,false);
         }
         right=active.Last;runs=active.Words;
-        coming=StartsSection(right+1)?null:MakeRow(right+1,false);
+        if(prepared!=null&&prepared.First==right+1){
+            coming=prepared;
+            if(coming.Halo!=null)lyrics.Children.Add(coming.Halo);
+            lyrics.Children.Add(coming.Line);
+            if(effects&&coming.Tops!=null)lyrics.Children.Add(coming.Tops);
+        }else coming=StartsSection(right+1)?null:MakeRow(right+1,false);
+        prepared=null;
+        if(animateScene)QueueFollowing();
         previous=-1;progress=-1;
     }
     // Interpolate between completed audio buffers. Evaluate the row, word,
@@ -1571,6 +1602,7 @@ namespace VoiceRoom {
         if(show)Scroll(seconds);
         if(!scene&&(!show||!Animating&&!CueMoving(seconds)))return;
         animateScene=scene;
+        if(scene&&show)QueueFollowing();
         scrollClock.Reset(seconds);
         moving=playback;renderTime=seconds;sampleTime=deviceAtTick;
         clockOffset=seconds-sampleTime;lastFrame=lastBuffer=0;
@@ -1634,6 +1666,7 @@ namespace VoiceRoom {
         if(finished!=null){
             double began=display.Words[left-1].End;
             double span=Math.Min(RecordViewer?1.44:1.28,Math.Max(.001,(display.Words[right].End-began)*(RecordViewer?.92:.86)));
+            if(display.Words[left-1].HarmonyAfter)span=Math.Min(1.85,Math.Max(span,display.Words[left].Start-began));
             t=Glide((seconds-began)/span);
         }else if(StartsSection(left)){
             t=Glide((seconds-revealAt[left])/(fadeLead[left]==LongLead?1.4:.65));
@@ -1642,7 +1675,7 @@ namespace VoiceRoom {
         if(coming==null){
             double start=display.Words[right].End+.18;
             double span=StartsSection(right+1)?Math.Min(2.30,Math.Max(.1,revealAt[right+1]-start)):2.30;
-            if(display.Words[right].HarmonyAfter){start=display.Words[right].End;span=.18;}
+            if(display.Words[right].HarmonyAfter){start=display.Words[right].End;span=1.25;}
             tail=Glide((seconds-start)/span);
         }
         // Spread long entrances over the whole count-in. Keep the quicker
@@ -1679,7 +1712,11 @@ namespace VoiceRoom {
         }
         if(finished!=null){
             double from=second?opening:center;
-            if(singleExit){
+            if(display.Words[left-1].HarmonyAfter){
+                // Rise toward the disc with the incoming row, fading before the next lead.
+                double fade=1-Fade(t/.78);
+                finished.Position(from*(1-t),1-.62*t,fade);
+            }else if(singleExit){
                 double remaining=1-t;
                 finished.Position(from*remaining,remaining,remaining);
             }else{
@@ -1782,9 +1819,10 @@ namespace VoiceRoom {
             if(effects)FlowInk(seconds,force,sweep.StartPoint.X==1);
             width*=(1+.52*force)*(.60+.40*Fade((1-part)*7));
             double edge=part;
-            double shine=effects?Math.Min(Math.Min(part,1-part),Math.Min(.105,scale*(.032+.008*force))):0;
+            bool band=effects&&effect!="Lava";
+            double shine=band?Math.Min(Math.Min(part,1-part),Math.Min(.105,scale*(.032+.008*force))):0;
             // The moving edge is independent of the outline around each letter.
-            double border=effects?Math.Min(.0125,.005*scale):0;
+            double border=band?Math.Min(.0125,.005*scale):0;
             trail.Offset=Math.Max(0,edge-width*2.6);
             surge.Offset=Math.Max(0,edge-width*1.35);
             bloom.Offset=Math.Max(0,edge-Math.Max(shine,width*.48));
@@ -1792,7 +1830,7 @@ namespace VoiceRoom {
             core.Offset=edge+shine;
             sung.Offset=Math.Min(1,core.Offset+border*.30);
             rim.Offset=Math.Min(1,sung.Offset+border);
-            pending.Offset=Math.Min(1,rim.Offset+(effects?border*.44:.009));
+            pending.Offset=Math.Min(1,rim.Offset+(band?border*.44:.009));
         }
         if(showBall||starry)lightCue.InvalidateVisual();
     }

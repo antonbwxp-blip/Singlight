@@ -3,9 +3,10 @@ using System;
 namespace VoiceRoom {
  internal sealed class Effects {
     public Effects(){}
-    // Missing fields in older presets default to enabled.
+    // Preserve old slider amounts, but require opt-in for experimental processing.
+    public bool ExperimentalOn=false;
     public bool EssentialsOn=true,HarmoniesOn=true,MicrophoneOn=true,DynamicsOn=true,SpaceOn=true;
-    internal bool AnyGroup{get{return EssentialsOn||HarmoniesOn||MicrophoneOn||DynamicsOn||SpaceOn;}}
+    internal bool AnyGroup{get{return EssentialsOn||HarmoniesOn||MicrophoneOn||DynamicsOn||SpaceOn||ExperimentalOn;}}
     // Rebuild is read only for older presets. Never opt them into Follow.
     public int Rebuild=0,Fix=0,Follow=0,Blend=0,Wet=100,Harmony,HarmonyMode;
     // The new rack has one parallel mix. Legacy per-insert blend values
@@ -15,6 +16,7 @@ namespace VoiceRoom {
         Wet=Math.Max(0,Math.Min(100,Wet));Fix=Math.Max(0,Math.Min(100,Math.Max(Fix,Rebuild)));Rebuild=0;
         Follow=Math.Max(0,Math.Min(100,Follow));
     }
+    public int Bass,Mid,Treble;
     public int AutoEq=65,SmartEq=50,Adapt=70,Declip=80;
     public int BodyWet=100,ClarityWet=100,AirWet=100,CompWet=100,EssWet=100,DriveWet=100,WidthWet=100,ReverbWet=100,EchoWet=100,LevelWet=100,TuneWet=100,NoiseWet=100;
     public int Breath=45,LearnedMaster=0;
@@ -52,13 +54,17 @@ namespace VoiceRoom {
     const int R=48000;
     static double Clamp(double a,double l,double h){return a<l?l:a>h?h:a;}
     static double Gain(double db){return Math.Pow(10,db/20);}
-    // Three bell filters and an upper shelf, with normalized biquad coefficients.
+    // Bell and shelving filters with normalized biquad coefficients.
     internal struct Band {
         double b0,b1,b2,a1,a2,x,y;
-        public Band(double hz,double db,double q,bool shelf=false){
+        public Band(double hz,double db,double q,bool shelf=false,bool lowShelf=false){
             x=y=0;
             double a=Gain(db/2),w=2*Math.PI*hz/R,c=Math.Cos(w),alpha=Math.Sin(w)/(2*q),a0;
-            if(shelf){
+            if(lowShelf){
+                double d=2*Math.Sqrt(a)*alpha;
+                b0=a*((a+1)-(a-1)*c+d);b1=2*a*((a-1)-(a+1)*c);b2=a*((a+1)-(a-1)*c-d);
+                a0=(a+1)+(a-1)*c+d;a1=-2*((a-1)+(a+1)*c);a2=(a+1)+(a-1)*c-d;
+            }else if(shelf){
                 double d=2*Math.Sqrt(a)*alpha;
                 b0=a*((a+1)+(a-1)*c+d);b1=-2*a*((a-1)+(a+1)*c);b2=a*((a+1)+(a-1)*c-d);
                 a0=(a+1)-(a-1)*c+d;a1=2*((a-1)-(a+1)*c);a2=(a+1)-(a-1)*c-d;
@@ -73,6 +79,15 @@ namespace VoiceRoom {
             return v;
         }
     }
+    internal static void ManualEq(float[] samples,Effects fx){
+        if(!fx.MicrophoneOn)return;
+        if(fx.Bass!=0)Filter(samples,new Band(200,Clamp(fx.Bass,-6,6),.7071,lowShelf:true));
+        if(fx.Mid!=0)Filter(samples,new Band(1000,Clamp(fx.Mid,-6,6),.7));
+        if(fx.Treble!=0)Filter(samples,new Band(5000,Clamp(fx.Treble,-6,6),.7071,true));
+    }
+    static void Filter(float[] samples,Band band){
+        for(int i=0;i<samples.Length;i++)samples[i]=(float)band.Tick(samples[i]);
+    }
     // A gentle two-sided phrase rider avoids boosting gaps and mouth noises.
     static double[] Ride(float[] input,double scale,int amount){
         const int step=2400;
@@ -81,7 +96,7 @@ namespace VoiceRoom {
             double energy=0;int from=k*step,to=Math.Min(input.Length,from+step);
             for(int i=from;i<to;i++)energy+=input[i]*input[i];
             double db=10*Math.Log10(1e-12+scale*scale*energy/(to-from));
-            values[k]=Clamp((-19-db)*.52,-6,7)*Clamp((db+50)/15,0,1)*amount*.01;
+            values[k]=Clamp((-19-db)*.34,-5,5)*Clamp((db+50)/15,0,1)*amount*.01;
         }
         for(int k=1;k<count;k++)values[k]=.82*values[k-1]+.18*values[k];
         for(int k=count-2;k>=0;k--)values[k]=.78*values[k+1]+.22*values[k];
@@ -96,7 +111,8 @@ namespace VoiceRoom {
         var split=new Band(6950,-12,.85);
         var ride=Ride(input,scale,fx.Level);
         double env=0,g=1,sibilance=0,broad=0,ess=0;
-        double comp=fx.Comp*.01,knee=8,threshold=-16-comp*9,slope=1-1/(1+comp*4);
+        // Leave space for syllable attacks and avoid riding every quiet vowel.
+        double comp=fx.Comp*.01,knee=9,threshold=-13-comp*8,slope=1-1/(1+comp*2.4);
         double drive=fx.Drive*.01,driveGain=1.2+drive*5,wet=drive*.68*fx.DriveWet*.01;
         double aim=1;
         for(int i=0;i<input.Length;i++){
@@ -112,13 +128,13 @@ namespace VoiceRoom {
             double target=Clamp((sibilance/(broad+.00004)-.055)*4.4,0,1)*Clamp(sibilance/.00045,0,1);
             ess+=(target-ess)*(target>ess?.024:.00034);
             s-=hf*ess*.0115*fx.Ess*fx.EssWet*.01;
-            p=s*s;env+=(p-env)*(p>env?.004:.00042);
+            p=s*s;env+=(p-env)*(p>env?.002:.00032);
             if((i&15)==0){
                 double over=10*Math.Log10(env+1e-12)-threshold;
                 double reduction=over< -knee/2?0:over>knee/2?over:(over+knee/2)*(over+knee/2)/(2*knee);
                 aim=Gain(-slope*reduction);
             }
-            g+=(aim-g)*(aim<g?.0029:.00027);
+            g+=(aim-g)*(aim<g?.0015:.00018);
             s*=1+(g-1)*fx.CompWet*.01;
             if(wet>0)s+=(Math.Tanh(s*driveGain)/driveGain-s)*wet;
             input[i]=(float)s;
@@ -179,7 +195,10 @@ namespace VoiceRoom {
         var room=fx.Reverb>0?new Ambience(fx.Decay*.01):null;
         var echo=new double[fx.Time*48];int cursor=0;
         double low=0,high=0,smoothed=0,duck=0,voice=0;
-        double verb=fx.Reverb*.012,send=fx.Echo*.012,wide=fx.Width*.0048,layer=.65,sustain=0;
+        // Keep small rooms subtle. Recover slowly between syllables so the tail
+        // never jumps forward just as the singer releases a word.
+        double roomEnvelope=0;
+        double verb=fx.Reverb*(.005+.00014*fx.Reverb),send=fx.Echo*.012,wide=fx.Width*.0048,layer=.65,sustain=0;
         for(int i=0;i<frames;i++){
             double s=i<dry.Length?dry[i]:0;
             double l=s,r=s;
@@ -206,7 +225,8 @@ namespace VoiceRoom {
             if(room!=null){
                 double a,b;int j=i-1104;
                 room.Run(j>=0&&j<dry.Length?dry[j]:0,out a,out b);
-                double mix=verb*(.68+.32*duck);l+=a*mix;r+=b*mix;
+                roomEnvelope+=(voice-roomEnvelope)*(voice>roomEnvelope?.002:.00010);
+                double mix=verb*(.52+.48/(1+roomEnvelope*16));l+=a*mix;r+=b*mix;
             }
             output[2*i]=(float)l;output[2*i+1]=(float)r;
         }

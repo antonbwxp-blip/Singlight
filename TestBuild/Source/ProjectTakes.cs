@@ -12,6 +12,7 @@ namespace VoiceRoom {
         public double Gain;
     }
     internal sealed class Index {
+        public string CustomName;
         public int Version,Number,CleanedFrom,BoostedFrom,Key,Start,Latency,Correction,Length,From,To;
         public bool Recorded,Crop,Stitched;
         public Edit[] Edits;
@@ -57,7 +58,7 @@ namespace VoiceRoom {
         }
     }
     static string Describe(KeptVocal take){
-        return Singlight.Studio.Json().Serialize(new Index{Version=1,Number=take.Number,CleanedFrom=take.CleanedFrom,BoostedFrom=take.BoostedFrom,Key=take.Key,
+        return Singlight.Studio.Json().Serialize(new Index{Version=1,CustomName=take.CustomName,Number=take.Number,CleanedFrom=take.CleanedFrom,BoostedFrom=take.BoostedFrom,Key=take.Key,
             Stitched=take.Stitched,Recorded=take.Recorded,Start=take.Start,Latency=take.Latency,Correction=take.Correction,
             Length=take.Length,From=take.From,To=take.To,Crop=take.Crop,
             Edits=take.Repairs.Select(e=>new Edit{Start=e.Start,End=e.End,Gain=e.Gain}).ToArray()});
@@ -138,7 +139,7 @@ namespace VoiceRoom {
                 Plain(root+".wav",false);
                 using(var s=File.OpenRead(root+".wav"))CheckAudio(s,x.Length);
                 var take=new KeptVocal{File=file,Stored=root,Snapshot=text,StoredLength=x.Length,
-                    Start=x.Start,Latency=x.Latency,Correction=x.Correction,Number=x.Number,CleanedFrom=x.CleanedFrom,BoostedFrom=x.BoostedFrom,Key=x.Key,
+                    Start=x.Start,Latency=x.Latency,Correction=x.Correction,Number=x.Number,CustomName=x.CustomName,CleanedFrom=x.CleanedFrom,BoostedFrom=x.BoostedFrom,Key=x.Key,
                     From=x.From,To=x.To,Crop=x.Crop,Stitched=x.Stitched,Recorded=x.Recorded};
                 foreach(var e in x.Edits){
                     if(e.Start<0||e.End<=e.Start||e.End>x.Length||!(e.Gain>=0&&e.Gain<=1))throw new InvalidDataException();

@@ -18,7 +18,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("3.1.345.0")]
+[assembly:AssemblyVersion("3.1.394.0")]
 namespace VoiceRoom {
  // Cut only the headphone feed. Keep absolute song positions for the
  // display and restore the missing frames in the mic take after recording.
@@ -54,6 +54,20 @@ namespace VoiceRoom {
             for(int c=0;c<channels;c++)x[at*channels+c]*=i/(float)n;
         }
     }
+    // Blend across the cut using audio from inside the skipped section.
+    // Complementary gains keep correlated channels from peaking above either
+    // source. Neither the song clock nor the microphone alignment moves.
+    static void Crossfade(float[] source,float[] output,int from,int to,int at){
+        int half=Math.Min(R*2/5,Math.Min(at,output.Length/2-at));
+        for(int i=-half;i<half;i++){
+            float t=(i+half)/(float)(2*half-1);
+            float mix=t*t*(3-2*t);
+            for(int c=0;c<2;c++){
+                float before=source[2*(from+i)+c],after=source[2*(to+i)+c];
+                output[2*(at+i)+c]=before*(1-mix)+after*mix;
+            }
+        }
+    }
     internal float[] Monitor(float[] stereo){
         if(removed==0)return stereo;
         var output=new float[stereo.Length-2*removed];
@@ -64,7 +78,12 @@ namespace VoiceRoom {
             src+=length+gap.Length;dst=gap.At;
         }
         Array.Copy(stereo,2*src,output,2*dst,output.Length-2*dst);
-        foreach(var gap in gaps){Fade(output,gap.At,2,false);Fade(output,gap.At,2,true);}
+        int shift=0;
+        foreach(var gap in gaps){
+            int from=gap.At+shift;
+            Crossfade(stereo,output,from,from+gap.Length,gap.At);
+            shift+=gap.Length;
+        }
         return output;
     }
     internal float[] Restore(float[] mic,int origin){
@@ -329,7 +348,7 @@ namespace VoiceRoom {
             if(livePane!=null&&!livePane.Close()){e.Cancel=true;return;}
             CrashReports.Mark(Activity.Closing);
             FinishTone.Stop();CancelUpdate();StoreSettings();maker.Dispose();
-            ForgetRecognition();StopPlaying();tick.Stop();ClearVideo();
+            StopWaveFrames();ForgetRecognition();StopPlaying();tick.Stop();ClearVideo();
         };
         wave.SizeChanged+=delegate{if(Have&&!Recording&&Samples(selected)!=null){Draw(Samples(selected),Channels(selected));ShowPosition();}};
         settle.Tick+=delegate{FinishEdit();};
@@ -426,7 +445,8 @@ namespace VoiceRoom {
         var plan=recordParts!=null&&recordParts.FinalMode==0?recordParts.Plan:null;
         var gate=recordParts!=null&&Get<CheckBox>("MuteBetweenLyrics").IsChecked==true?
             recordParts.MicGate:null;
-        return new Settings{MasterMix=Get<CheckBox>("MasterMix").IsChecked==true,Lyrics=gate,BreathCues=recordParts==null?null:recordParts.Score,Shape=recordParts!=null?recordParts.Audio.Shape:null,Parts=plan,SingerEntries=plan!=null?plan.MyEntries:null,BackingOverlaps=plan!=null?plan.Overlaps:null,
+        return new Settings{MasterMix=Get<CheckBox>("MasterMix").IsChecked==true,Lyrics=gate,BreathCues=recordParts==null?null:recordParts.Score,
+            ChoirCues=recordParts!=null&&(recordParts.FinalMode==0||recordParts.FinalMode==3)&&recordParts.Song!=null&&!recordParts.Song.SkipHarmonies?recordParts.Score:null,Shape=recordParts!=null?recordParts.Audio.Shape:null,Parts=plan,SingerEntries=plan!=null?plan.MyEntries:null,BackingOverlaps=plan!=null?plan.Overlaps:null,
             TakeStart=HasTrack?takeStart:0,MicDelay=HasTrack?takeDelay:0,Study=result!=null&&result.Input!=null&&result.Input.Target==RenderInput&&result.ReferenceGuide==guide&&result.Lyrics==gate&&(gate==null||result.LyricDelay==(takeShift??0))?result.Study:null,SongGuide=guide,Personal=CurrentProfile(),CutIn=cutIn,CutOut=cutOut,TrimMusic=trimMusic,Voice=(int)Slide("VoiceGain").Value,Fx=current,Reduction=(int)Slide("Reduce").Value,Music=(int)Slide("Music").Value,Delay=takeShift??0,AutoTiming=HasTrack&&!takeShift.HasValue,Trim=true,Bypass=Get<CheckBox>("Filters").IsChecked!=true,Tune=(int)Slide("Tune").Value,Guide=Pick("PitchMode").SelectedIndex==0?guide:null};
     }
     bool NeedsSave{get{return Have&&(unsaved||!saved[selected]);}}
@@ -476,59 +496,144 @@ namespace VoiceRoom {
         shape.Freeze();wave.Children.Add(new System.Windows.Shapes.Path{Data=shape,Stroke=selected==0?BrushFor("Subtle"):selected==1?lilac:mint,StrokeThickness=detail?1.5:viewSpan>0?1:1.9});
         markBand=new Rectangle{Fill=BrushFor("Second"),Opacity=.35,Height=h,IsHitTestVisible=false};
         wave.Children.Add(markBand);DrawWaveMarks(h);UpdateEditor();
-        cursor=new Line{Stroke=coral,Y1=2,Y2=h-2,StrokeThickness=2};wave.Children.Add(cursor);
+        cursor=new Line{RenderTransform=cursorMove,Stroke=coral,Y1=2,Y2=h-2,StrokeThickness=2};wave.Children.Add(cursor);
         ShowPosition();
     }
     void ShowPosition(){
         if(recordDisplay!=null&&play==null&&trackPreview==null&&Have&&!Recording)trackTime=Math.Max(0,Math.Min(TrackSeconds,VideoPosition(position)));
         Label("Clock").Text=viewSpan>0?FineTime(position):Time(position);
-        if(cursor!=null)cursor.X1=cursor.X2=WaveX(position);
+        if(cursor!=null){
+            if(play!=null&&!Recording)FollowWave(play);
+            else cursorMove.X=WaveX(position);
+        }
         if(Have)WordCursor(VideoPosition(position));
         if(Have&&!Recording&&viewSpan>0)Label("Length").Text=FineTime(viewStart)+" – "+FineTime(viewStart+SpanSeconds);
     }
-    // A single fixed-size mask keeps the draw cost independent of take length.
-    // The themed brush supplies the color, including changes during recording.
-    WriteableBitmap liveMask;
-    byte[] livePixels;
-    Border liveWave;
-    readonly List<double> liveHeights=new List<double>();
-    int lastWaveSample=-1;
-    void Live(double peak){
-        // Keep the peak history for input advice, but don't rebuild the visual
-        // tree or recalculate every earlier amplitude on each lyric frame.
-        points.Add(peak);
-        liveHeights.Add(Math.Pow(peak,.62));
-        int count=Math.Max(1,(int)(wave.ActualWidth/4));
-        if(points.Count>count){
-            points.RemoveRange(0,points.Count-count);
-            liveHeights.RemoveRange(0,liveHeights.Count-count);
-        }
-        LiveAdvice(peak);
-        int sample=rec.Samples;
+    // Keep completed waveform strips on the compositor. Only the last
+    // strip changes as new capture blocks arrive.
+    Canvas liveWave;
+    readonly TranslateTransform cursorMove=new TranslateTransform(),waveMove=new TranslateTransform();
+    readonly RectangleGeometry waveReveal=new RectangleGeometry();
+    int firstBar=-1,lastWaveBlocks;
+    double waveHeight,scrollWidth;
+    void EndWaveScroll(){
+        if(!waveMove.HasAnimatedProperties)return;
+        double left=waveMove.X;
+        waveMove.BeginAnimation(TranslateTransform.XProperty,null);
+        waveMove.X=left;
+    }
+    void ScrollRibbon(double width,double offset){
+        // Run the translation independently of the cadence of the UI thread
+        // and audio callbacks. Only re-anchor on resize or real clock drift.
+        if(waveMove.HasAnimatedProperties&&width==scrollWidth&&Math.Abs(waveMove.X+offset)<12)return;
+        scrollWidth=width;
+        var motion=new Anim.DoubleAnimation(-offset,-offset-200.0*Audio.MaxSeconds,
+            new Duration(TimeSpan.FromSeconds(Audio.MaxSeconds)));
+        motion.Freeze();
+        waveMove.BeginAnimation(TranslateTransform.XProperty,motion);
+    }
+    Device waveSource;
+    double displayTime;
+    TimeSpan waveStamp;
+    void StopWaveFrames(){
+        EndWaveScroll();
+        CompositionTarget.Rendering-=WaveFrame;
+        waveSource=null;
+    }
+    void FollowWave(Device device){
+        if(waveSource==device)return;
+        EndWaveScroll();
+        if(waveSource==null)CompositionTarget.Rendering+=WaveFrame;
+        waveSource=device;waveStamp=TimeSpan.Zero;displayTime=device.Seconds;
+    }
+    // Smooth the block clock for presentation only. Follow seeks, loops and
+    // long UI stalls immediately and never run ahead of the audio.
+    internal static double WaveTime(double previous,double actual,double dt){
+        double next=previous+dt;
+        if(dt>.10||actual<previous||Math.Abs(next-actual)>.10)return actual;
+        // Leave a small presentation buffer for uneven audio callbacks.
+        // Slew gently instead of chasing the 20 ms staircase on each frame.
+        double correction=Math.Max(-.035,Math.Min(.035,(actual-.022-next)*2));
+        return Math.Max(previous,Math.Min(actual,next+dt*correction));
+    }
+    void WaveFrame(object sender,EventArgs args){
+        var device=waveSource;
+        if(device==null||device!=(rec??play)){StopWaveFrames();return;}
         if(!wave.IsVisible||wave.ActualHeight<1)return;
-        if(lastWaveSample>=0&&sample-lastWaveSample<rec.SampleRate/30)return;
-        lastWaveSample=sample;
-        int width=count*4,height=Math.Max(2,(int)Math.Ceiling(wave.ActualHeight));
-        if(liveMask==null||liveMask.PixelWidth!=width||liveMask.PixelHeight!=height){
-            liveMask=new WriteableBitmap(width,height,96,96,PixelFormats.Pbgra32,null);
-            livePixels=new byte[width*height*4];
-            if(liveWave==null)liveWave=new Border{IsHitTestVisible=false};
-            liveWave.Width=width;liveWave.Height=height;
-            liveWave.OpacityMask=new ImageBrush(liveMask);
-        }
-        liveWave.Background=coral;
+        var now=((RenderingEventArgs)args).RenderingTime;
+        if(now==waveStamp)return;
+        double dt=waveStamp==TimeSpan.Zero?0:(now-waveStamp).TotalSeconds;
+        waveStamp=now;
+        displayTime=WaveTime(displayTime,device.Seconds,dt);
+        if(device==rec)DrawLiveWave(device);
+        else if(cursor!=null)cursorMove.X=WaveX(displayTime);
+    }
+    void Live(double peak){
+        points.Add(peak);
+        int count=Math.Max(1,(int)(wave.ActualWidth/4));
+        if(points.Count>count)points.RemoveRange(0,points.Count-count);
+        LiveAdvice(peak);
+    }
+    static double WaveAmplitude(Device device,int boundary,double mid){
+        int i=Math.Max(0,boundary-1);
+        double peak=.75*device.WavePeak(i)+.25*device.WavePeak(Math.Max(0,i-1));
+        return Math.Max(1,Math.Pow(peak,.62)*(mid-5));
+    }
+    void DrawLiveWave(Device device){
+        int blocks=device.WaveBlocks;
+        if(blocks==0)return;
+        const int strip=32;
+        double width=wave.ActualWidth,height=wave.ActualHeight;
+        double edge=Math.Min(blocks,displayTime*50)*4;
+        double scroll=Math.Max(0,edge-width);
+        // Keep one extra strip behind the left edge for clock correction.
+        int start=Math.Max(Math.Max(0,(int)(scroll/4)/strip-1)*strip,Math.Max(0,blocks-4032)/strip*strip);
+        if(liveWave==null)liveWave=new Canvas{IsHitTestVisible=false,RenderTransform=waveMove,
+            Clip=waveReveal,SnapsToDevicePixels=false,UseLayoutRounding=false};
         if(liveWave.Parent==null)wave.Children.Add(liveWave);
-        Array.Clear(livePixels,0,livePixels.Length);
-        int mid=height/2,stride=width*4;
-        for(int k=0;k<liveHeights.Count;k++){
-            int amp=Math.Min(mid,Math.Max(1,(int)Math.Round(liveHeights[k]*(mid-5))));
-            int end=(mid+amp)*stride;
-            for(int p=(mid-amp)*stride+k*16+3;p<end;p+=stride){
-                livePixels[p]=livePixels[p+8]=204;
-                livePixels[p+4]=255;
-            }
+        if(firstBar<0||start<firstBar||start>lastWaveBlocks||height!=waveHeight){
+            liveWave.Children.Clear();firstBar=lastWaveBlocks=start;waveHeight=height;
         }
-        liveMask.WritePixels(new Int32Rect(0,0,width,height),livePixels,stride,0);
+        while(firstBar<start&&liveWave.Children.Count>0){
+            liveWave.Children.RemoveAt(0);firstBar+=strip;
+        }
+        if(blocks!=lastWaveBlocks){
+            double mid=height*.5;
+            for(int at=lastWaveBlocks/strip*strip;at<blocks;at+=strip){
+                int index=(at-firstBar)/strip;
+                if(index==liveWave.Children.Count){
+                    var path=new System.Windows.Shapes.Path{Fill=coral,Opacity=.72};
+                    Canvas.SetLeft(path,at*4);
+                    liveWave.Children.Add(path);
+                }
+                var shape=new StreamGeometry();
+                using(var ctx=shape.Open()){
+                    // Adjacent strips share a boundary amplitude. A continuous
+                    // silhouette avoids the strobing four-pixel bar pattern.
+                    int n=Math.Min(strip,blocks-at);
+                    for(int k=0;k<=n;k++){
+                        double amp=WaveAmplitude(device,at+k,mid);
+                        var top=new Point(k*4,mid-amp);
+                        if(k==0)ctx.BeginFigure(top,true,true);
+                        else ctx.LineTo(top,true,false);
+                    }
+                    for(int k=n;k>=0;k--)
+                        ctx.LineTo(new Point(k*4,mid+WaveAmplitude(device,at+k,mid)),true,false);
+                }
+                shape.Freeze();
+                ((System.Windows.Shapes.Path)liveWave.Children[index]).Data=shape;
+            }
+            lastWaveBlocks=blocks;
+        }
+        liveWave.Width=Math.Ceiling(blocks/(double)strip)*strip*4;liveWave.Height=height;
+        if(scroll>0){
+            if(liveWave.Clip!=null)liveWave.Clip=null;
+            ScrollRibbon(width,scroll);
+        }else{
+            EndWaveScroll();waveMove.X=0;
+            if(liveWave.Clip==null)liveWave.Clip=waveReveal;
+            waveReveal.Rect=new Rect(0,0,edge,height);
+        }
     }
     void Tick(){
         var interval=TimeSpan.FromMilliseconds((recordDisplay!=null&&(trackPreview!=null||play!=null||followingLive)||takingInEditor)?16:40);
@@ -787,7 +892,13 @@ namespace VoiceRoom {
             SelectSeatedPage(notch);
         }
     }
+    // During a slide the lamp follows each seated notch, while the page
+    // stays loaded until arrival. A manual drag still selects each page.
+    void LightPageNotch(int index){
+        for(int i=0;i<pages.Items.Count;i++)((TabItem)pages.Items[i]).Tag=i==index;
+    }
     void SelectSeatedPage(int next){
+        LightPageNotch(((TabItem)pages.Items[next]).IsEnabled?next:pages.SelectedIndex);
         if(next==pages.SelectedIndex||!((TabItem)pages.Items[next]).IsEnabled)return;
         selectingDragTab=true;
         try{pages.SelectedIndex=next;}finally{selectingDragTab=false;}
@@ -829,11 +940,12 @@ namespace VoiceRoom {
         if(slide==null||slide.IsFrozen)selector.RenderTransform=slide=new TranslateTransform();
         if(target<0)target=pages.SelectedIndex;
         double from=slide.X,to=target*pages.ActualWidth/pages.Items.Count;
-        // Commit the lamp and page together with the click, unless another
+        // Commit the destination page with the final click, unless another
         // gesture superseded this movement or the tab became unavailable.
         Action arrive=delegate{
             if(motionId!=pageMotionId||pageDrag!=null)return;
             if(!pages.IsEnabled||!((TabItem)pages.Items[target]).IsEnabled){
+                LightPageNotch(pages.SelectedIndex);
                 if(target!=pages.SelectedIndex)PositionPageSelector(false);
                 return;
             }
@@ -847,14 +959,14 @@ namespace VoiceRoom {
             motion.KeyFrames.Add(new Anim.LinearDoubleKeyFrame(from,TimeSpan.Zero));
             double step=pages.ActualWidth/pages.Items.Count;
             int direction=Math.Sign(to-from);
-            var passTimes=new Queue<TimeSpan>();
+            var passes=new Queue<KeyValuePair<TimeSpan,int>>();
             double elapsed=0,previous=from;
             for(int i=0;i<pages.Items.Count;i++){
                 double stop=direction>0?i*step:(pages.Items.Count-1-i)*step;
                 if(snappingPage||direction*(stop-from)<10||direction*(to-stop)<1)continue;
                 elapsed+=440*Math.Abs(stop-previous)/Math.Abs(to-from);
                 motion.KeyFrames.Add(new Anim.LinearDoubleKeyFrame(stop,TimeSpan.FromMilliseconds(elapsed)));
-                if(click)passTimes.Enqueue(TimeSpan.FromMilliseconds(elapsed));
+                passes.Enqueue(new KeyValuePair<TimeSpan,int>(TimeSpan.FromMilliseconds(elapsed),(int)Math.Round(stop/step)));
                 elapsed+=NotchPauseMs;
                 motion.KeyFrames.Add(new Anim.LinearDoubleKeyFrame(stop,TimeSpan.FromMilliseconds(elapsed)));
                 previous=stop;
@@ -866,12 +978,12 @@ namespace VoiceRoom {
             // including when a slow frame crosses more than one notch.
             Action<TimeSpan> playThrough=time=>{
                 if(motionId!=pageMotionId||pageDrag!=null||!pages.IsEnabled)return;
-                while(passTimes.Count>0&&passTimes.Peek()<=time){
-                    passTimes.Dequeue();
-                    ClickPageNotch();
+                while(passes.Count>0&&passes.Peek().Key<=time){
+                    LightPageNotch(passes.Dequeue().Value);
+                    if(click)ClickPageNotch();
                 }
             };
-            if(passTimes.Count>0)motion.CurrentTimeInvalidated+=(sender,args)=>{
+            if(passes.Count>0)motion.CurrentTimeInvalidated+=(sender,args)=>{
                 var time=((Anim.Clock)sender).CurrentTime;
                 if(time.HasValue)playThrough(time.Value);
             };
@@ -1050,7 +1162,8 @@ namespace VoiceRoom {
                     double from=recordingStart/(double)Audio.Rate;
                     if(stage!=null)await stage.Cue(from);
                     var headphones=breaks==null?back:await Task.Run(()=>breaks.Monitor(back));
-                    play=Device.Playback(headphones,2,from,MonitorGain,visualize:recordParts!=null);
+                    play=Device.Playback(headphones,2,from,MonitorGain,visualize:recordParts!=null,
+                        fadeIn:punch==null&&recordingStart>0);
                     play.Skips=breaks;
                 }
                 if(play!=null)recordingStart=(int)(play.Samples/2);
@@ -1074,7 +1187,7 @@ namespace VoiceRoom {
                 if(punch==null){
                     learned=false;activeTake=null;composite=null;source=null;result=null;unsaved=false;saved=new bool[3];
                 }
-                points.Clear();liveHeights.Clear();lastWaveSample=-1;cursor=null;
+                points.Clear();firstBar=-1;cursor=null;FollowWave(rec);
                 wave.Children.Clear();Label("Length").Text="";clipped=false;position=0;
                 State("Recording",coral);
                 if(punch!=null)Say("Punch in at "+FineTime(punch.Start/(double)Hz)+(punch.Selection?" · Stops at "+FineTime(punch.End/(double)Hz):" · Press Stop after your correction.")+(skipped?" Calibration skipped.":""));

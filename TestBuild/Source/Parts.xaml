@@ -67,7 +67,7 @@
         <Button x:Name="Redo" Height="33" Padding="9,0" Margin="5,0,0,0" Content="Redo" FontSize="14" ToolTip="Ctrl+Y"/>
        </StackPanel>
        <Button x:Name="Corrections" VerticalAlignment="Bottom" HorizontalAlignment="Right" Height="33" Width="46" Padding="0" AutomationProperties.Name="Lyric corrections" ToolTip="Lyric corrections">
-        <Path Width="18" Height="18" Data="{DynamicResource SettingsGear}" Stroke="{DynamicResource SlText}" StrokeThickness="1.4" StrokeLineJoin="Round"/>
+        <Border Tag="GearIcon" Background="Transparent" Width="22" Height="22"><Path Width="18" Height="18" Data="{DynamicResource SettingsGear}" Stroke="{DynamicResource SlGearIcon}" StrokeThickness="1.4" StrokeLineJoin="Round"/></Border>
        </Button>
       </Grid>
       <Grid Grid.Row="2" x:Name="Sheet" Margin="0,85,0,0">

@@ -126,7 +126,7 @@ namespace VoiceRoom {
     }
     // One plan per take, also reused across live preview pages. The slow
     // envelope only attenuates strong notes. It never turns up a rest.
-    internal static void Apply(float[] x,Plan plan,int amount){
+    internal static void Apply(float[] x,Plan plan,int amount,double dynamics=1){
         if(plan==null||amount<=0)return;
         double wet=Math.Min(1,amount*.01);
         for(int i=0;i<Outputs;i++){
@@ -141,7 +141,7 @@ namespace VoiceRoom {
             power+=.00055*(x[j]*x[j]-power);
             if(j%240==0){
                 double db=10*Math.Log10(Math.Max(1,power/plan.Threshold));
-                aim=Math.Pow(10,-wet*Math.Min(1.8,plan.Strength*db)/20);
+                aim=Math.Pow(10,-wet*dynamics*Math.Min(1.8,plan.Strength*db)/20);
             }
             g+=(aim-g)*(aim<g?.001:.00018);
             x[j]*=(float)g;

@@ -578,6 +578,13 @@ namespace VoiceRoom {
         ProjectTakes.Update(take);
         int skipped;
         var copy=ProjectTakes.Find(dir,file,out skipped).Single();
+        Must(copy.DisplayName=="Take 2","default take name");
+        copy.Rename("  Verse / 2  ");
+        copy=ProjectTakes.Find(dir,file,out skipped).Single();
+        Must(copy.DisplayName=="Verse / 2"&&copy.Stored==take.Stored,"rename saved take");
+        copy.Rename(" ");
+        copy=ProjectTakes.Find(dir,file,out skipped).Single();
+        Must(copy.DisplayName=="Take 2","reset take name");
         Must(skipped==0&&copy.Raw==null&&copy.Key==-2&&copy.Origin==580&&copy.Recorded&&copy.Number==2,"stored take index");
         Must(copy.From==50&&copy.To==47000&&copy.Repairs.Count==2&&copy.Repairs.Last().Gain==.65,"stored take edits");
         Must(copy.Read(123,444).SequenceEqual(raw.Skip(123).Take(444))&&copy.Load().SequenceEqual(raw),"lossless take");
@@ -643,9 +650,20 @@ namespace VoiceRoom {
                 &&scenePrefs.Appearance==name,"match scene "+name);
         }
         Must(StudioColors.All.Select(x=>x.Colors["Vinyl"]).Distinct().Count()==StudioColors.All.Length,"distinct vinyl colors");
-        Must(StudioColors.All.Take(4).Select(x=>x.Item.Name).SequenceEqual(new[]{"Mono White","Mono Black","Mono Grey","Studio"}),"scheme order");
+        var neutralTones=new ThemeEditor.Ranges();
+        var highlights=new ThemeEditor.Ranges{Highlights=-21};
+        Must(highlights.Apply(.42,neutralTones)<.41&&highlights.Apply(.07,neutralTones)==.07&&
+            highlights.Apply(1,neutralTones)==1,"highlights reach gray text and preserve endpoints");
+        var whites=new ThemeEditor.Ranges{Whites=-100};
+        var shadowRange=new ThemeEditor.Ranges{Shadows=100};
+        var blacks=new ThemeEditor.Ranges{Blacks=100};
+        Must(whites.Apply(1,neutralTones)<.9&&whites.Apply(.45,neutralTones)==.45&&
+            blacks.Apply(0,neutralTones)>.05&&blacks.Apply(.4,neutralTones)==.4&&
+            shadowRange.Apply(.3,neutralTones)>.35&&shadowRange.Apply(0,neutralTones)==0&&shadowRange.Apply(1,neutralTones)==1&&
+            shadowRange.Apply(.3,shadowRange)==.3,"independent whole theme whites, blacks and shadows");
+        Must(StudioColors.All.Take(4).Select(x=>x.Item.Name).SequenceEqual(new[]{"Mono White","Mono Black","Mono Grey","Dark Red"}),"scheme order");
         var grouped=ThemePalette.Schemes().GroupBy(x=>x.Item.ThemeGroup).ToArray();
-        Must(grouped.Take(3).Select(g=>g.Key).SequenceEqual(new[]{"Official","Special","Extra"})&&grouped.Skip(3).All(g=>g.Key=="Custom")&&grouped[0].Select(x=>x.Item.Name).SequenceEqual(new[]{"Mono White","Mono Black","Mono Grey","Studio","Dark Red"})&&grouped[2].First().Item.Name=="Daylight"&&ConcertScene.Names.Skip(1).All(n=>grouped[1].Any(x=>x.Item.Name==n)),"grouped color schemes");
+        Must(grouped.Take(3).Select(g=>g.Key).SequenceEqual(new[]{"Official","Special","Extra"})&&grouped.Skip(3).All(g=>g.Key=="Custom")&&grouped[0].Select(x=>x.Item.Name).SequenceEqual(new[]{"Mono White","Mono Black","Mono Grey","Dark Red","Studio","Afterglow"})&&grouped[2].First().Item.Name=="Daylight"&&ConcertScene.Names.Skip(1).All(n=>grouped[1].Any(x=>x.Item.Name==n)),"grouped color schemes");
         scenePrefs.Appearance="Meteor Orbit";
         Must(MusicBackdrop.Parse(scenePrefs.ActiveOverlays())==132,"default shooting stars");
         scenePrefs.ChangeOverlay("Running Road",true);
@@ -697,7 +715,7 @@ namespace VoiceRoom {
             var original=ThemePalette.Read(preset);
             if(preset.Item.Name=="Mono Black"){
                 var fill=preset.Colors["PlayedInk"];
-                Must(ThemePalette.Hex(fill)=="3C3C3C"&&fill!=preset.Colors["Second"]&&fill!=preset.Colors["AccentText"],
+                Must(ThemePalette.Hex(fill)=="424242"&&fill!=preset.Colors["Second"]&&fill!=preset.Colors["AccentText"],
                     "Mono Black uses distinct played ink for both singers");
                 Must(ThemePalette.Hex(StudioColors.PlayedColor(System.Windows.Media.Colors.White,preset.Colors["Panel"]))=="8D8D8D",
                     "legacy white lyrics retain a visible automatic fill");
@@ -707,10 +725,21 @@ namespace VoiceRoom {
             var uiOnly=original.ToArray();
             foreach(int index in ThemePalette.InterfaceText)uiOnly[index]=Colors.Magenta;
             var recolored=ThemePalette.Make(preset,ThemePalette.Import(ThemePalette.Export(preset.Item.Name,uiOnly)));
-            foreach(string key in new[]{"RecordMe","RecordSecond","SheetMe","SheetSecond","PlayedInk","PendingInk","SheetSelection","LeadIn","RecordLogo","Control","Accent","Second","Slider"})
+            foreach(string key in new[]{"RecordMe","RecordSecond","SheetMe","SheetSecond","PlayedInk","PendingInk","SheetSelection","LeadIn","RecordLogo","BrandTile","BrandMark","Control","Accent","Second","Slider"})
                 Must(recolored.Colors[key]==preset.Colors[key],"interface text preserves "+key);
             var legacyMap=ThemePalette.Map(original);
             var legacyExpected=original.ToArray();
+            legacyMap.Remove("IndicatorOff");legacyExpected[59]=StudioColors.OffColor(original[4]);
+            Must(ThemePalette.Decode(legacyMap).SequenceEqual(legacyExpected),"inherit prior idle lamp color");
+            legacyMap.Remove("BrandTile");legacyMap.Remove("BrandMark");
+            legacyExpected[57]=Color.FromRgb(255,137,111);legacyExpected[58]=Color.FromRgb(37,27,35);
+            Must(ThemePalette.Decode(legacyMap).SequenceEqual(legacyExpected),"inherit classic logo colors");
+            legacyMap.Remove("GearIcon");
+            legacyExpected[56]=original[9];
+            Must(ThemePalette.Decode(legacyMap).SequenceEqual(legacyExpected),"inherit existing gear ink");
+            legacyMap.Remove("TabHighlight");
+            legacyExpected[55]=Colors.White;
+            Must(ThemePalette.Decode(legacyMap).SequenceEqual(legacyExpected),"preserve older tab highlights");
             legacyMap.Remove("ButtonText");
             legacyExpected[54]=original[47];
             Must(ThemePalette.Decode(legacyMap).SequenceEqual(legacyExpected),"preserve older button text");
@@ -916,6 +945,24 @@ namespace VoiceRoom {
         UpdateChecks();
         ThemeChecks();
         StoredTakeChecks();
+        var flatEq=Singlight.Studio.Json().Deserialize<Effects>("{\"AutoEq\":65}");
+        foreach(int hz in new[]{60,1000,14000}){
+            var signal=Enumerable.Range(0,48000).Select(i=>(float)(.1*Math.Sin(2*Math.PI*hz*i/48000))).ToArray();
+            var test=(float[])signal.Clone();
+            VocalProcessor.ManualEq(test,flatEq);
+            Must(signal.SequenceEqual(test),"neutral EQ preserves older presets");
+            foreach(int gain in new[]{-6,6})foreach(int band in new[]{60,1000,14000}){
+                var eq=new Effects{Bass=band==60?gain:0,Mid=band==1000?gain:0,Treble=band==14000?gain:0};
+                test=(float[])signal.Clone();
+                VocalProcessor.ManualEq(test,eq);
+                double db=10*Math.Log10(test.Skip(4800).Sum(v=>(double)v*v)/signal.Skip(4800).Sum(v=>(double)v*v));
+                Must(Math.Abs(db-(band==hz?gain:0))<.7,"manual EQ response "+hz+" Hz, band "+band+" gain "+gain);
+                eq.MicrophoneOn=false;
+                var muted=(new Settings{Fx=eq}).ForPlayback().Fx;
+                Must(muted.Bass==0&&muted.Mid==0&&muted.Treble==0,"EQ group bypass");
+            }
+        }
+        Console.WriteLine("PASS three-band vocal EQ response, neutral presets and bypass");
         var languages=new List<string>();
         foreach(string report in new[]{"he (p = 0.925)","he (p = 0.99)","es (p = 0.12)","en (p = 0.95)"})
             Singlight.Studio.ReadLanguage(languages,"whisper_full_with_state: auto-detected language: "+report);
@@ -1259,6 +1306,31 @@ namespace VoiceRoom {
         }
         PartChecks.Must(song.Rows().Count()==3&&!song.Words.Any(w=>w.TimingEdited),"display breaks are temporary");
         Console.WriteLine("PASS Record zoom at all 14 sizes, short and long phrases, RTL and multiple aspect ratios");
+        var ahead=new LyricStage{RecordViewer=true};
+        ahead.Reset(song,3);ahead.Paint(.1);
+        int attached=ahead.lyrics.Children.Count;
+        ahead.PrepareFollowing();
+        var cached=ahead.prepared;
+        PartChecks.Must(cached!=null&&ahead.lyrics.Children.Count==attached,"prepare row off stage");
+        ahead.Paint(song.Words[ahead.active.Last].End+.01);
+        PartChecks.Must(ahead.coming==cached&&ahead.prepared==null,"reuse next lyric row at handoff");
+        ahead.PrepareFollowing();ahead.Reset(song,3);
+        PartChecks.Must(ahead.prepared==null,"discard cached row on reset");
+        Console.WriteLine("PASS recording lookahead, handoff and reset");
+        var reply=new LyricStage{RecordViewer=true};
+        var phrases=Arrangement.Create(new Project{Duration=10,Lines=new List<Line>{new Line(0,2,"First"),new Line(4.1,7,"Next")}});
+        phrases.Words[0].HarmonyAfter=true;
+        reply.Reset(phrases,3);reply.Paint(1.9);
+        var upcoming=reply.coming;
+        PartChecks.Must(upcoming!=null,"preview through short harmony");
+        reply.Paint(2.4);
+        PartChecks.Must(reply.active==upcoming&&reply.active.Line.Opacity>.5&&reply.finished.Line.Opacity>0,"gentle harmony handoff");
+        var departing=reply.finished.Transform.Matrix.OffsetY;
+        reply.Paint(2.9);
+        PartChecks.Must(reply.finished.Transform.Matrix.OffsetY<departing-10&&reply.finished.Line.Opacity>.1,"harmony line visibly rises while fading");
+        reply.Paint(3.9);
+        PartChecks.Must(reply.finished.Line.Opacity==0&&reply.active.Line.Opacity>.9,"settle before next lead");
+        Console.WriteLine("PASS short harmony handoff");
     }
     internal static void CheckLyricFonts(){
         string old=Preferences.Data.LyricFont;
@@ -1420,6 +1492,8 @@ namespace VoiceRoom {
             var seams=stage.glimmers.Viewport;
             PartChecks.Must(stage.effects&&stage.effect=="Lava"&&texture.IsFrozen&&
                 stage.glimmers.ImageSource==fissures.Value,"cached lava textures");
+            PartChecks.Must(stage.sweep.GradientStops.Take(7).All(stop=>stop.Color.A==0)&&stage.pending.Color.A>0&&
+                stage.rim.Offset<stage.pending.Offset,"lava shows its texture up to the fill edge without a bright band");
             stage.Paint(2.35);
             if(SystemParameters.ClientAreaAnimation)PartChecks.Must(stage.currentFlow.Viewport!=first&&
                 stage.glimmers.Viewport!=seams,"lava currents move");
@@ -1585,6 +1659,7 @@ namespace VoiceRoom {
         stage.Reset(song);stage.Paint(6.64);
         PartChecks.Must(stage.solo.Count.Visibility==Visibility.Visible&&stage.leaving.Transform.Matrix.OffsetY>=0,"clear solo countdown");
         Console.WriteLine("PASS bottom entry, RTL handoff, shrinking exit, outro and solo countdown clearance");
+
     }
     void CheckReturn(double start,double lead=4){
         double reveal=start-lead;
@@ -2038,6 +2113,9 @@ namespace VoiceRoom {
               }
           }
           Console.WriteLine("PASS embedded sheet fonts and Hebrew vowels");
+        var gearBox=new Border{Tag="GearIcon",Background=Brushes.Transparent,Child=new System.Windows.Shapes.Ellipse{Stroke=Brushes.Red}};
+        gearBox.Measure(new Size(22,22));gearBox.Arrange(new Rect(0,0,22,22));
+        PartChecks.Must(ThemePicker.Pick(gearBox,new Point(11,11))=="GearIcon"&&ThemePicker.Pick(gearBox,new Point(.5,11))=="GearIcon","pick gear center and outline");
         var transport=new Grid();
         var previewButton=new Button{Tag="LivePreviewButton",Background=Brushes.Gray,Content="Preview"};
         var oldTab=new Border{Background=StudioColors.Get("Panel")};

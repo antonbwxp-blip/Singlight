@@ -138,6 +138,7 @@ namespace VoiceRoom {
     public string InputDevice;
     public MicCalibration Calibration;
     public int FontPercent=100;
+    public Dictionary<string,int> TabHandleShadows=new Dictionary<string,int>();
     public Dictionary<string,Dictionary<string,string>> ThemeColors=new Dictionary<string,Dictionary<string,string>>();
     public Dictionary<string,string> ThemeBases=new Dictionary<string,string>();
     public string Appearance=StudioColors.DefaultName,VideoColors="Aurora";
@@ -604,12 +605,25 @@ namespace VoiceRoom {
         foreach(var a in reflect)a();
         settingPreset=false;Change();
     }
+    Snapshot SelectedDefaults(){
+        Snapshot custom;
+        var name=Pick("Tone").SelectedItem as string;
+        if(name!=null&&Preferences.Data.Custom.TryGetValue(name,out custom)&&custom.Fx!=null)return custom;
+        var preset=CapturePreset();
+        preset.Fx=Effects.Preset(Pick("Tone").SelectedIndex);
+        preset.Noise=68;preset.Tune=60;
+        return preset;
+    }
+    void ResetOnRightClick(Slider slider,Func<Snapshot,int> read){
+        slider.PreviewMouseRightButtonDown+=(sender,e)=>{
+            e.Handled=true;
+            slider.Value=read(SelectedDefaults());
+        };
+    }
     void Recall(){
         if(settingPreset)return;
-        Snapshot custom;var name=Pick("Tone").SelectedItem as string;
-        if(name==null)return;
-        if(Preferences.Data.Custom.TryGetValue(name,out custom))ShowPreset(custom);
-        else{var preset=CapturePreset();preset.Fx=Effects.Preset(Pick("Tone").SelectedIndex);preset.Noise=68;preset.Tune=60;ShowPreset(preset);}
+        if(Pick("Tone").SelectedItem==null)return;
+        ShowPreset(SelectedDefaults());
         Get<DockPanel>("PresetEditor").Visibility=Visibility.Collapsed;
     }
     void ListPresets(string name){
@@ -638,6 +652,7 @@ namespace VoiceRoom {
         var label=new TextBlock{HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center,Foreground=BrushFor("UiSecond"),FontSize=13};
         var slider=new Slider{Minimum=min,Maximum=max,Margin=new Thickness(129,0,57,0),SmallChange=1,LargeChange=5};
         System.Windows.Automation.AutomationProperties.SetName(slider,name);
+        ResetOnRightClick(slider,p=>(int)info.GetValue(p.Fx));
         Action display=()=>{int v=(int)slider.Value;label.Text=(field=="Decay"?(v*.01).ToString("0.00"):v.ToString())+suffix;
             info.SetValue(fx,v);};
         slider.ValueChanged+=delegate{display();if(!settingPreset)Change();};
@@ -724,11 +739,15 @@ namespace VoiceRoom {
         InitSmart();
         InitSettings();
         ControlRow(rows,"Dry / Wet","Wet",0,100,"%","All vocal effects together. 0% is your dry voice. 100% is the full effect chain. Instrumental level stays independent.");
-        ControlRow(rows,"Vocal repair","Fix",0,100,"%","Repair brief dropouts and settle uneven phrases. Pitch and noise reduction have their own controls.");
-        ControlRow(rows,"Reference · beta","Follow",0,100,"%","Follow the original performance using your voice. Start at 30%. Live lyrics adds dynamics and tone. Use Tune to song for pitch. Zero turns this off.");
         ControlRow(rows,"Vocal blend","Blend",0,100,"%","Ease loud vocal phrases into the backing without boosting quiet gaps. Choose Mix to hear it. Live lyrics also matches the original song’s tone.");
         InitCoach(rows);
+        ResetOnRightClick(Slide("Reduce"),p=>p.Noise);
+        ResetOnRightClick(Slide("Room"),p=>p.Fx.Reverb);
+        ResetOnRightClick(Slide("Tune"),p=>p.Tune);
         var smart=Group("Microphone & EQ",()=>fx.MicrophoneOn,on=>fx.MicrophoneOn=on);
+        ControlRow(smart,"Bass","Bass",-6,6," dB","Adjust warmth below 200 Hz. Right-click to reset to the preset.");
+        ControlRow(smart,"Mid","Mid",-6,6," dB","Bring the voice forward or soften it around 1 kHz. Right-click to reset to the preset.");
+        ControlRow(smart,"Treble","Treble",-6,6," dB","Adjust brightness above 5 kHz. Right-click to reset to the preset.");
         ControlRow(smart,"Mic EQ","AutoEq",0,100,"%","Estimate a gentle seven-band correction from the vocal tone across the take. Set to zero to keep the mic colour.");
         ControlRow(smart,"Dynamic EQ","SmartEq",0,100,"%","Ease low boom, harsh high notes and sharp consonants only while they stand out.");
         AutoSwitch(smart,"Adapt to this take","Adapt",70,"Adjust compression, leveling, de-essing and noise control to the recording. Zero settings stay off.");
@@ -752,6 +771,13 @@ namespace VoiceRoom {
 
         ControlRow(space,"Echo","Echo",0,45,"%","Add filtered repeats that recede during phrases and come forward between lines.");
         ControlRow(space,"Echo time","Time",65,650," ms","Try 90–120 ms for slapback, or 250–400 ms for a longer rhythmic repeat.");
+
+        var experimental=Group("Experimental",()=>fx.ExperimentalOn,on=>fx.ExperimentalOn=on);
+        var tune=Get<Grid>("TuneRow");
+        Get<StackPanel>("Rack").Children.Remove(tune);
+        experimental.Children.Add(tune);
+        ControlRow(experimental,"Vocal repair","Fix",0,100,"%","Repair brief dropouts and settle uneven phrases. Pitch and noise reduction have their own controls.");
+        ControlRow(experimental,"Reference","Follow",0,100,"%","Follow the original performance using your voice. Start at 30%. Live lyrics adds dynamics and tone. Use Tune to song for pitch. Zero turns this off.");
 
         var data=Preferences.Data;var editor=Get<DockPanel>("PresetEditor");var field=Get<TextBox>("PresetName");
         Btn("SavePreset").Click+=delegate{

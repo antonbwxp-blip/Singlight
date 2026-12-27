@@ -354,6 +354,11 @@ namespace VoiceRoom {
         using(var pcm=captureBuffer){captureBuffer=null;return Audio.Unpack(pcm,rate);}
     }
     internal MicLevel Auto;
+    // One published peak per 20 ms input block. The audio thread never
+    // waits for the display, even when the window is hidden or resizing.
+    readonly float[] wavePeaks=new float[4096];
+    internal volatile int WaveBlocks;
+    internal float WavePeak(int block){return wavePeaks[block&4095];}
     int peakSinceTick;
     public float MeterPeak(){
         float peak=Interlocked.Exchange(ref peakSinceTick,0)/32768f;
@@ -382,7 +387,7 @@ namespace VoiceRoom {
         }catch{d.Dispose();throw;}
     }
     public volatile float Volume=1f;
-    public static Device Playback(float[] samples,int channels,double seconds,float volume=1f,LiveFeed feed=null,PartPipe pipe=null,bool visualize=false,int repeatEnd=-1){
+    public static Device Playback(float[] samples,int channels,double seconds,float volume=1f,LiveFeed feed=null,PartPipe pipe=null,bool visualize=false,int repeatEnd=-1,bool fadeIn=false){
         var d=new Device{rate=48000,channels=feed==null?channels:2,playback=samples,Volume=volume,initialFeed=feed,parts=pipe};
         try{
             d.offset=Math.Max(0,Math.Min(feed==null?samples.Length:feed.Frames*2,(int)(seconds*d.rate)*d.channels));d.Samples=d.offset;
@@ -393,6 +398,7 @@ namespace VoiceRoom {
                 d.offset=d.Samples=d.repeatStart=first*d.channels;
                 d.repeatLength=(last-first)*d.channels;
             }
+            if(fadeIn)d.fadeStart=d.offset;
             if(visualize)d.Output=new OutputWindow(d.channels,d.offset);
             var fmt=new Format(d.channels,d.rate);
             int selected=WindowsMic.ResolveIndex(-1,false);
@@ -411,11 +417,29 @@ namespace VoiceRoom {
             prepared[i]=true;Queue(i);
         }
     }
+    int fadeStart=-1;
+    // Apply the same envelope to both channels, including prequeued buffers.
+    internal static void FadeIntro(byte[] pcm,int bytes,int firstFrame,int channels){
+        const int frames=Audio.Rate*4/5;
+        for(int i=0;i<bytes&&firstFrame<frames;firstFrame++){
+            double t=firstFrame/(double)frames;
+            double gain=t*t*(3-2*t);
+            for(int c=0;c<channels;c++,i+=2){
+                int value=(int)Math.Round((short)(pcm[i]|pcm[i+1]<<8)*gain);
+                pcm[i]=(byte)value;
+                pcm[i+1]=(byte)(value>>8);
+            }
+        }
+    }
     void Queue(int i){
         if(capture)Check(waveInAddBuffer(handle,heads[i],size),true);
         else{
             int n=RepeatingSelection?FillLoop():
                 parts!=null?parts.Read(offset/2,buffer,Volume):Feed==null?Audio.Pack(playback,offset,buffer,Volume):Feed.Read(offset/2,buffer,Volume);if(n==0)return;
+            if(fadeStart>=0){
+                FadeIntro(buffer,n,(offset-fadeStart)/channels,channels);
+                if(offset+n/2-fadeStart>=Audio.Rate*4/5*channels)fadeStart=-1;
+            }
             if(Output!=null)Output.Write(buffer,n);
             offset+=n/2;
             Marshal.Copy(buffer,0,data[i],n);Marshal.WriteInt32(heads[i],P.Size,n);
@@ -434,6 +458,8 @@ namespace VoiceRoom {
             if(captureBuffer!=null)captureBuffer.Write(buffer,0,n);
             int high=0;for(int j=0;j<n;j+=2)high=Math.Max(high,Math.Abs((int)(short)(buffer[j]|buffer[j+1]<<8)));
             Level=high/32768f;if(high>=32760)Clipped=true;
+            wavePeaks[WaveBlocks&4095]=Level;
+            WaveBlocks++;
             int last;
             do{last=Volatile.Read(ref peakSinceTick);if(last>=high)break;}
             while(Interlocked.CompareExchange(ref peakSinceTick,high,last)!=last);

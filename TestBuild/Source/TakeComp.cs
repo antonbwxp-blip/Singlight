@@ -89,6 +89,16 @@ namespace VoiceRoom {
     public void Dispose(){if(cache!=null)cache.Dispose();cache=null;Raw=null;Analysis=null;}
     internal string File;
     internal int Key,Start,Latency,Correction,Number;
+    internal string CustomName;
+    internal string DefaultName{get{return (Recorded?"Take ":"Import ")+Number+(BoostedFrom>0?" · Processed":CleanedFrom>0?" · Clean":"");}}
+    internal string DisplayName{get{return String.IsNullOrWhiteSpace(CustomName)?DefaultName:CustomName;}}
+    internal void Rename(string value){
+        string prior=CustomName;
+        string label=value.Trim();
+        CustomName=label.Length==0||label==DefaultName?null:label;
+        try{if(Stored!=null)ProjectTakes.Update(this);}
+        catch{CustomName=prior;throw;}
+    }
     internal int Origin{get{return Start-Latency+Correction;}}
  }
  // One correction on the song clock. All bounds are exclusive at the right.
@@ -404,7 +414,7 @@ namespace VoiceRoom {
             var t=activeTake;
             if(recordingWithSpeakers||!Have||Recording||t==null||t.Leakage==null||!t.Leakage.Found)return null;
             var at=Math.Max(0,t.Origin+t.Leakage.Ranges.First().From);
-            return "Playback detected in Take "+t.Number+" near "+Time(at/(double)Hz)+
+            return "Playback detected in "+t.DisplayName+" near "+Time(at/(double)Hz)+
                 ". Excluded from the mix. Check Best take or punch in with headphones. Original is unchanged.";
         }
     }
@@ -598,7 +608,7 @@ namespace VoiceRoom {
         position=TakePosition(Math.Max(0,joined.From/(double)Hz-1));
         pausedTake=true;ShowPosition();
         if(stage!=null)stage.ShowFrame(VideoPosition(position));
-        Say("Patched "+FineTime(joined.From/(double)Hz)+" – "+FineTime(joined.To/(double)Hz)+" in Take "+activeTake.Number+". "+TakeNotice);
+        Say("Patched "+FineTime(joined.From/(double)Hz)+" – "+FineTime(joined.To/(double)Hz)+" in "+activeTake.DisplayName+". "+TakeNotice);
     }
     void InitComp(){
         InitPunch();
@@ -659,14 +669,27 @@ namespace VoiceRoom {
         catch(Exception ex){Alert(ex);}
         finally{cleaningTake=null;job.Dispose();busy=false;Refresh();}
     }
+    void RenameTake(KeptVocal item){
+        var field=new TextBox{Text=item.DisplayName,MaxLength=64,FontSize=16,Padding=new Thickness(9,6,9,6),
+            Background=BrushFor("Inset"),Foreground=BrushFor("UiText"),CaretBrush=BrushFor("UiText")};
+        field.Loaded+=delegate{field.Focus();field.SelectAll();};
+        if(!LiveLyricsPane.Dialog(Win,"Rename take","Save",panel=>{
+            panel.Children.Add(field);
+            LiveLyricsPane.Caption(panel,"Leave blank to restore "+item.DefaultName+".");
+        },()=>{item.Rename(field.Text);return null;}))return;
+        shownTakes=new KeptVocal[0];
+        Refresh();
+    }
     DockPanel TakeRow(KeptVocal item,bool current){
         var row=new DockPanel{Margin=new Thickness(0,0,0,4)};
-        string name=(item.Recorded?"Take ":"Import ")+item.Number;
-        if(item.BoostedFrom>0)name+=" · Processed";
-        else if(item.CleanedFrom>0)name+=" · Clean";
+        string name=item.DisplayName;
         string recordedKey=SongKey.Label(item.Key);
         var more=RowOptions("Take",name,32,0);
         var menu=more.ContextMenu;
+        var rename=new MenuItem{Header="Rename take…",Foreground=BrushFor("UiText"),
+            Template=(ControlTemplate)Win.Resources["CardOption"]};
+        rename.Click+=delegate{RenameTake(item);};
+        menu.Items.Add(rename);
         var clean=new MenuItem{Header="Clean take",Foreground=BrushFor("UiText"),
             Template=(ControlTemplate)Win.Resources["CardOption"],IsEnabled=item.Length>=Audio.Rate&&item.CleanedFrom==0,
             ToolTip="Isolate vocals locally and save a separate copy. The original stays unchanged."};
@@ -702,7 +725,7 @@ namespace VoiceRoom {
         face.Children.Add(new ContentPresenter{Content=current,ContentTemplate=(DataTemplate)Win.Resources["StatusLight"],
             HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,5,5,0)});
         var listen=new Button{Content=face,Padding=new Thickness(0),Height=32,FontWeight=FontWeights.Normal,
-            ToolTip=(current?"Play or pause this take":"Select and play "+name)+(item.BoostedFrom>0?" · Processed copy of "+(item.Recorded?"Take ":"Import ")+item.BoostedFrom:item.CleanedFrom>0?" · Vocals isolated from "+(item.Recorded?"Take ":"Import ")+item.CleanedFrom:"")+(HasTrack?" · Recorded in "+recordedKey+" · Playing in "+SongKey.Label(sessionKey):"")+(item.Stored!=null?" · Saved in project":" · Session only")};
+            ToolTip=(current?"Play or pause "+name:"Select and play "+name)+(item.BoostedFrom>0?" · Processed copy of "+(item.Recorded?"Take ":"Import ")+item.BoostedFrom:item.CleanedFrom>0?" · Vocals isolated from "+(item.Recorded?"Take ":"Import ")+item.CleanedFrom:"")+(HasTrack?" · Recorded in "+recordedKey+" · Playing in "+SongKey.Label(sessionKey):"")+(item.Stored!=null?" · Saved in project":" · Session only")};
         listen.SizeChanged+=delegate{face.Width=Math.Max(40,listen.ActualWidth);};
         listen.SetResourceReference(Control.BackgroundProperty,"SlTray");
         System.Windows.Automation.AutomationProperties.SetItemStatus(listen,current?"Selected":"");
@@ -742,7 +765,7 @@ namespace VoiceRoom {
             markStart=first/(double)Audio.Rate;
             markEnd=(first+player.LoopFrames)/(double)Audio.Rate;
             Draw(raw,1);
-            Say("Looping the same passage on "+(item.Recorded?"Take ":"Import ")+item.Number+".");
+            Say("Looping the same passage on "+item.DisplayName+".");
             var all=keeps.ToArray();
             await Task.Run(()=>LimitTakeMemory(all,item,SessionSamples));
         }catch(Exception ex){Say("Could not switch the looping take. "+ex.Message);}
@@ -771,7 +794,7 @@ namespace VoiceRoom {
         if(Locked||ToolsOpen||!OnRecord)return;
         var items=(item==null?AvailableTakes():SongTakes().Where(t=>t==item)).ToArray();
         if(items.Length==0)return;
-        string which=item==null?(items.Length==1?"the only take":"all "+items.Length+" takes")+" for this song and key":(item.Recorded?"Take ":"Import ")+item.Number;
+        string which=item==null?(items.Length==1?"the only take":"all "+items.Length+" takes")+" for this song and key":item.DisplayName;
         string scope=items.Any(t=>t.Stored!=null)?"Delete "+which+" from this project, including the auto-saved audio and edits?":"Remove "+which+" from this session?";
         if(RemovalPrompt("Remove takes?",scope,"This cannot be undone. Original imports and exported files stay on disk.","Remove").ShowDialog()==true)
             RemoveSessionTakes(items);

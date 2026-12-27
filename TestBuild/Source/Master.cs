@@ -25,6 +25,43 @@ namespace VoiceRoom {
         }
         return pairs.Count==0?null:new LyricGate(pairs.ToArray());
     }
+    // Extend only an already voiced phrase. Never open a closed window for a
+    // separate sound during a rest. Work on the take, not the shared score.
+    internal LyricGate FollowReleases(float[] mic,int origin){
+        const int hop=20*Ms;
+        var low=new float[280];
+        var pairs=(int[])windows.Clone();
+        for(int k=1;k<pairs.Length;k+=2){
+            int end=windows[k]-Hang-origin;
+            int limit=Math.Min(end+2500*Ms,mic.Length-low.Length*6);
+            if(k+1<pairs.Length)limit=Math.Min(limit,windows[k+1]-origin);
+            if(end<0||limit<=end)continue;
+            int last=end,hits=0;
+            double floor=.0009;
+            for(int at=Math.Max(0,end-120*Ms);at<=limit;at+=hop){
+                double mean=0,power=0;
+                for(int i=0,j=at;i<low.Length;i++,j+=6){
+                    float v=(mic[j]+mic[j+1]+mic[j+2]+mic[j+3]+mic[j+4]+mic[j+5])/6;
+                    low[i]=v;mean+=v;
+                }
+                mean/=low.Length;
+                for(int i=0;i<low.Length;i++){
+                    low[i]-=(float)mean;power+=low[i]*low[i];
+                }
+                double rms=Math.Sqrt(power/low.Length);
+                if(rms>floor&&BreathFilter.Periodic(low,0,.36)){
+                    if(at<=end+60*Ms)hits++;
+                    last=at+hop;floor=Math.Max(floor,rms*.09);
+                }
+                if((at>=end+60*Ms&&hits<2)||at-last>100*Ms)break;
+            }
+            if(hits<2||last<=end)continue;
+            int stop=last+origin+Hang;
+            if(k+1<pairs.Length&&stop+MinSilence>=windows[k+1])stop=windows[k+1];
+            pairs[k]=Math.Max(pairs[k],stop);
+        }
+        return new LyricGate(pairs);
+    }
     static void Ramp(float[] audio,int channels,int first,int length,bool up){
         int end=Math.Min(audio.Length/channels,first+length);
         for(int i=Math.Max(0,first);i<end;i++){
@@ -55,7 +92,7 @@ namespace VoiceRoom {
  }
 
  internal class Settings {
-    internal Arrangement BreathCues;
+    internal Arrangement BreathCues,ChoirCues;
     internal LyricGate Lyrics;
     public bool Trim=true,TrimMusic,AutoTiming;
     public int CutIn=-1,CutOut=-1;
@@ -86,10 +123,11 @@ namespace VoiceRoom {
         var s=Copy();var f=s.Fx;
         if(!f.AnyGroup)s.Bypass=true;
         if(!f.EssentialsOn){
-            f.Wet=100;f.Fix=f.Rebuild=f.Follow=f.Reverb=f.Blend=s.Reduction=s.Tune=0;
+            f.Wet=100;f.Reverb=f.Blend=s.Reduction=0;
         }
+        if(!f.ExperimentalOn)f.Fix=f.Rebuild=f.Follow=s.Tune=0;
         if(!f.HarmoniesOn)f.Harmony=0;
-        if(!f.MicrophoneOn){f.AutoEq=f.SmartEq=f.Adapt=f.Declip=0;s.Personal=null;}
+        if(!f.MicrophoneOn){f.Bass=f.Mid=f.Treble=f.AutoEq=f.SmartEq=f.Adapt=f.Declip=0;s.Personal=null;}
         if(!f.DynamicsOn)f.Body=f.Clarity=f.Air=f.Comp=f.Ess=f.Breath=f.Level=f.LearnedMaster=0;
         if(!f.SpaceOn){f.Drive=f.Width=f.Echo=0;f.Decay=110;f.Time=240;}
         return s;
@@ -103,7 +141,7 @@ namespace VoiceRoom {
     public int From,To,MixFrom,Shift,VocalChannels=1,DetectedFrom,DetectedTo;
     public double Peak;
     public bool Quiet;
-    internal LyricGate Lyrics;
+    internal LyricGate Lyrics,ResolvedGate;
     internal int LyricDelay,FirstVoice;
     public byte[] ReferenceGuide;
     public TakeAnalysis Analysis;
@@ -270,7 +308,7 @@ namespace VoiceRoom {
  // leveling. The original samples, backing track and effect tails stay separate.
  internal static class BreathFilter {
     const int Hop=480; // 10 ms at 48 kHz
-    static bool Periodic(float[] x,int at,double threshold=.22){
+    internal static bool Periodic(float[] x,int at,double threshold=.22){
         // A stable period in the 8 kHz signal protects quiet sung notes.
         const int width=160;
         if(at<0||at+width+114>x.Length)return false;
@@ -594,6 +632,9 @@ namespace VoiceRoom {
         int lyricOrigin=settings.GuideOffset+settings.Delay*48;
         var mic=raw; // Keep the full inhale available even when the lyric gate opens late.
         var gate=settings.Lyrics;
+        // Resolve once so live preview pages use the same release as the full take.
+        if(gate!=null)gate=preview&&reference.Lyrics==gate&&reference.ResolvedGate!=null?
+            reference.ResolvedGate:gate.FollowReleases(raw,lyricOrigin);
         bool pendingShift=gate!=null&&settings.AutoTiming&&!preview&&settings.Delay==0;
         if(gate!=null){
             raw=(float[])raw.Clone();
@@ -609,7 +650,7 @@ namespace VoiceRoom {
         if(!dryOnly&&fx.MicrophoneOn)for(int i=0;i<raw.Length;i++){
             lp+=.0072*(filtered[i]-lp);double s=filtered[i]-lp;lp2+=.0072*(s-lp2);filtered[i]=(float)(s-lp2);
         }
-        var r=Bounds(filtered,true);r.Input=input;r.Lyrics=gate;r.LyricDelay=settings.Delay;r.Peak=0;
+        var r=Bounds(filtered,true);r.Input=input;r.Lyrics=settings.Lyrics;r.ResolvedGate=gate;r.LyricDelay=settings.Delay;r.Peak=0;
         r.DetectedFrom=r.From;r.DetectedTo=r.To;
         bool manualRange=settings.Trim&&settings.CutIn>=0&&settings.CutOut>settings.CutIn&&settings.CutOut<=raw.Length;
         if(!settings.Trim){r.From=0;r.To=raw.Length;}
@@ -667,7 +708,7 @@ namespace VoiceRoom {
             if(rescue>0&&fx.DynamicsOn){
                 // Level uneven phrases, control bright consonants, and balance low mids.
                 var before=(float[])part.Clone();
-                var correct=new Effects{Level=64,Comp=36,Ess=48,Body=-1,Clarity=1};
+                var correct=new Effects{Level=fx.Level>0?0:32,Comp=fx.Comp>0?0:20,Ess=48,Body=-1,Clarity=1};
                 VocalProcessor.Tone(part,correct,1);
                 BlendDry(part,before,rescue);
             }
@@ -675,15 +716,17 @@ namespace VoiceRoom {
             r.FirstVoice=preview?reference.FirstVoice:VocalBalance.FindFirstVoice(part,.13/r.InputGain);
             VocalProcessor.Tone(part,fx,r.InputGain);
             VocalBalance.EaseLeadIn(part,r.FirstVoice,clock,strength*wetNoise);
-            if(follow>0&&settings.Shape!=null)settings.Shape.Shape(part,songAt,settings.Parts,follow,fx.Reverb>0);
+            if(follow>0&&settings.Shape!=null)settings.Shape.Shape(part,songAt,settings.Parts,follow,Limit(fx.Reverb*fx.ReverbWet/4500.0,0,1));
             if(breaths!=null)BreathFilter.Apply(part,breaths,fx.Breath);
             // Analyze the actual processed voice before ambience and stereo
             // effects. Use the same settings throughout a streaming preview.
             if(fx.LearnedMaster>0){
                 r.Learned=preview?reference.Learned:VocalMaster.Estimate(
                     VocalMaster.Measure(part,0,part.Length),VocalMasterWeights.Learned);
-                VocalMaster.Apply(part,r.Learned,fx.LearnedMaster);
+                VocalMaster.Apply(part,r.Learned,fx.LearnedMaster,1-.007*fx.Comp);
             }
+            // Manual tone choices follow automatic corrections, before ambience and output gain.
+            VocalProcessor.ManualEq(part,fx);
             Fade(part,1);
             progress(81);
             r.Vocal=VocalProcessor.Space(part,fx,out r.VocalChannels,clock,preview,settings.Shape,songAt);
@@ -739,7 +782,8 @@ namespace VoiceRoom {
             double[] bass=new double[2],roomL=new double[1397],roomR=new double[1699];
             // Only the mixed vocal gets this correction. Keep the original
             // take, the separate mastered vocal and the instrumental intact.
-            var attacks=SingerAttack.ForTake(r.Vocal,r.VocalChannels,settings.SingerEntries,settings.SongOrigin+at,settings.BackingOverlaps);
+            var attacks=SingerAttack.ForTake(r.Vocal,r.VocalChannels,settings.SingerEntries,settings.SongOrigin+at,settings.BackingOverlaps,
+                settings.Music>0&&!dryOnly?settings.ChoirCues:null,(float)wet);
             int entry=0;
             for(int j=begin;j<frames;j++){
                 float switchGain=SingerAttack.TakeGain(attacks,ref entry,j-at);
