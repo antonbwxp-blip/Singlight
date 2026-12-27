@@ -749,7 +749,7 @@ namespace VoiceRoom {
             dc.PushClip(television?deckMask:cabinetMask);
             dc.PushTransform(television?new MatrixTransform(1,0,0,.143,1575.5,731.3):
                 new MatrixTransform(1.65,0,0,.37,879,256));
-            const double secondsPerTurn=3.0;
+            const double secondsPerTurn=5.0;
             dc.PushTransform(new RotateTransform((seconds%secondsPerTurn)*360/secondsPerTurn));
             dc.DrawImage(disc,new Rect(-112,-112,224,224));
             dc.Pop();dc.Pop();dc.Pop();

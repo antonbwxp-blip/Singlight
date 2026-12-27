@@ -1,4 +1,4 @@
-Singlight Studio 3.1.410 TEST
+Singlight Studio 3.1.411 TEST
 
 Choose Listening Room in Settings under Color scheme to sing along on a vintage TV beside a slowly spinning record. Turn off VCR television in Lyric graphics to put the words on the walnut cabinet. Live lyrics scrolls more smoothly, and Create video remembers your export settings and last save folder. Skipping a long instrumental now leaves eight seconds to prepare for the next line.
 
