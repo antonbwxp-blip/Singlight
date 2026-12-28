@@ -1319,6 +1319,52 @@ namespace Singlight {
         line.Marks=times.Select(t=>(t-start)/(stop-start)).ToArray();
         line.Releases=times.Select((t,k)=>(Release(levels,t,k+1<times.Length?times[k+1]:stop)-start)/(stop-start)).ToArray();
     }
+    // A provisional Hebrew line can land on an instrumental swell, beyond
+    // the normal local correction window. Never search through another line.
+    static void CheckHebrewRest(CueEvidence[] cues,int index,double previous,double next,float[] scores,CancellationToken ct){
+        var c=cues[index];
+        int n=c.Keys.Length;
+        if(n<3||c.Line.Check!="Review"||c.Old[0]!=c.Line.A)return;
+        bool compressed=n>=5&&c.Old[n-1]-c.Old[0]<.34*(n-1)&&c.Line.A-previous>=2;
+        if(!compressed&&(!c.CanMove||next-c.Line.B<1.2))return;
+        int first=(int)Math.Ceiling(50*Math.Max(previous,c.Line.A-(compressed?6:.45)));
+        int end=Math.Min(scores.Length/Alphabet(true).Length,(int)(50*Math.Min(next,c.Line.B+(compressed?.35:10))));
+        if(first<0||end<=first||end-first>1400)return;
+        int[] frames;bool[] hit;
+        if(!PhrasePath(scores,first,end-first,String.Join("|",c.Keys),out frames,out hit,false,ct,true))return;
+        var times=new double[n];var evidence=new int[n];
+        int k=0;
+        for(int i=0;i<n;i++){
+            times[i]=frames[k]*.02-.07;
+            evidence[i]=hit.Skip(k).Take(c.Keys[i].Length).Count(b=>b);
+            if(times[i]<previous||i>0&&times[i]-times[i-1]<.09)return;
+            k+=c.Keys[i].Length+1;
+        }
+        if(evidence[0]<2||evidence[n-1]<2||evidence.Count(v=>v>=2)<3)return;
+        if(compressed){
+            if(times[0]>c.Old[0]-1.5||Math.Abs(times[n-1]-c.Old[n-1])>.35||
+                !Enumerable.Range(1,n-2).Any(i=>evidence[i]>=2&&times[i]<c.Old[i]-1))return;
+            // A repeated line provides better placement for a short word
+            // whose consonants were completely masked in this performance.
+            var repeat=cues.FirstOrDefault(other=>other!=null&&other!=c&&other.Keys.SequenceEqual(c.Keys)&&
+                Math.Abs((other.Old.Last()-other.Old[0])-(times.Last()-times[0]))<.35&&
+                Enumerable.Range(1,n-2).Any(j=>evidence[j]>=2&&Math.Abs(other.Old[j]-other.Old[0]-times[j]+times[0])<.25));
+            if(repeat==null)return;
+            for(int i=1;i<n-1;i++)if(evidence[i]==0){
+                if(c.Keys[i].Length>2)return;
+                times[i]=times[0]+repeat.Old[i]-repeat.Old[0];
+                if(times[i]-times[i-1]<.09||times[i+1]-times[i]<.09)return;
+            }
+        }else if(times[0]>c.Line.B&&evidence.All(v=>v>=2)){
+            if(times[n-1]-times[0]>3*(c.Line.B-c.Line.A))return;
+        }else{
+            if(evidence[n-1]>=3&&times[n-1]>c.Line.B+.6&&times[n-1]-times[n-2]<4&&
+                evidence[n-2]>=2&&Math.Abs(times[n-2]-c.Old[n-2])<.2&&Math.Abs(times[0]-c.Old[0])<.2)
+                c.Starts[n-1]=times[n-1];
+            return;
+        }
+        c.CanMove=true;c.Starts=times;
+    }
     internal static int ReviewTiming(Project song,float[] scores,double[] levels,bool he,CancellationToken ct,HashSet<Line> learned=null){
         if(scores==null||levels==null||song.Lines.Count<3||song.Lines.Count>700||song.LyricSource=="Imported LRC"||song.LyricSource=="Editor")return 0;
         int changes=RepeatRepair(song,levels,he);
@@ -1327,6 +1373,8 @@ namespace Singlight {
         for(int i=0;i<cues.Length;i++){
             ct.ThrowIfCancellationRequested();
             if(cues[i]!=null&&cues[i].CanMove&&(learned==null||!learned.Contains(cues[i].Line)))ContextPath(cues,i,scores,he,song.VocalReview||cues[i].Line.Check=="Review",ct);
+            if(he&&cues[i]!=null&&(song.LyricSource=="Suno lyrics"||song.LyricSource=="Pasted lyrics"))
+                CheckHebrewRest(cues,i,i==0?0:song.Lines[i-1].B,i+1<cues.Length?song.Lines[i+1].A:song.Duration,scores,ct);
         }
         // Drop conflicting proposals instead of compressing neighboring words.
         // A reverted word can itself block the next change.

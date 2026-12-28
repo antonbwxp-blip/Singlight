@@ -118,8 +118,32 @@ namespace VoiceRoom {
             Console.WriteLine("PASS held vowels, repeated letters, masked vocal repeat, timing stability and protected edits");
         }finally{File.Delete(path);}
     }
+    static void CheckDisplacedHebrew(){
+        var p=new Project{Duration=24,LyricSource="Pasted lyrics",ParagraphTimes=new[]{2.0}};
+        var first=new Line(2,5,"אור נעים בבית"){Check="Review",EstimatedMarks=true,Marks=new[]{0,.3,.6}};
+        p.Lines.Add(first);
+        p.Lines.Add(new Line(15,17,"ערב טוב"){Check="Edited",Marks=new[]{0,.5}});
+        p.Lines.Add(new Line(20,22,"סוף היום"){Check="Edited",Marks=new[]{0,.5}});
+        const string alphabet="תטעךקצפכיח'זףגרהדשמאבץסןנםו|ל?-";
+        var scores=Enumerable.Repeat(-16f,1200*alphabet.Length).ToArray();
+        var energy=new double[1200];
+        for(int i=0;i<1200;i++)scores[(i+1)*alphabet.Length-1]=0;
+        Must(VocalAlignment.ReviewTiming(p,scores,energy,true,CancellationToken.None)==0,"no evidence in instrumental");
+        int frame=456;
+        foreach(char c in "אור|נעים|בבית"){
+            scores[(frame+1)*alphabet.Length-1]=-16;
+            scores[frame*alphabet.Length+alphabet.IndexOf(c)]=0;
+            for(int i=frame-3;i<frame+9;i++)energy[i]=.15;
+            frame+=8;
+        }
+        Must(VocalAlignment.ReviewTiming(p,scores,energy,true,CancellationToken.None)==1&&
+            Math.Abs(first.A-9.05)<.01&&p.ParagraphTimes[0]==9.05&&p.Lines[1].A==15&&
+            VocalAlignment.ReviewTiming(p,scores,energy,true,CancellationToken.None)==0,"Hebrew line after instrumental");
+        Console.WriteLine("PASS displaced Hebrew entrance, stable edits and paragraph");
+    }
     static void TranscriptChecks(){
         PhraseChecks();
+        CheckDisplacedHebrew();
         var song=new Project{Title="Test Tune (Official HD Music Video) [4K]",Artist="Example",Duration=39,LyricSource="Automatic transcription",Lines=new List<Line>()};
         Must(Lyrics.Queries(song).First().EndsWith("artist_name=Example&track_name=Test%20Tune"),"video tags leaked into lookup");
         Must(Lyrics.BaseTitle("Tune (Live) [Official Music Video]")=="Tune (Live)"&&

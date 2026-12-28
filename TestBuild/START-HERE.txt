@@ -1,6 +1,6 @@
 Singlight Studio 3.1.435 TEST
 
-Listening Room now opens in daylight with a warmer palette, a switchable lamp and a vintage TV backdrop. Try Listening Room Night for a darker room. In Create karaoke, add an LRC file or paste your own lyrics. Singlight checks quiet first words after long breaks more closely. Record has smoother playback progress and clearer key suggestions when singing below the guide.
+Listening Room now opens in daylight with a warmer palette, a switchable lamp and a vintage TV backdrop. Try Listening Room Night for a darker room. In Create karaoke, add an LRC file or paste your own lyrics. Singlight checks for quiet first words and Hebrew lines misplaced during instrumental breaks. Record has smoother playback progress and clearer key suggestions when singing below the guide.
 
 The Live lyrics editor includes six offline typefaces. Font credits and licenses are in Source\LyricFontLicenses.txt.
 

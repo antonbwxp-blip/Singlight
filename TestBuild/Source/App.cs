@@ -417,7 +417,7 @@ namespace VoiceRoom {
             selected==0?"?   Play original":wet?"?   Play mastered vocal":"?   Play dry vocal";
         Btn("Vocal").Content=versions[1]=wet?"Mastered":"Dry vocal";
         Btn("Export").ToolTip=(RecordingLevel.Applies(selected,result)?
-            "Export at -14 LUFS with a -1 dB true-peak ceiling":selected==0&&activeTake!=null&&activeTake.Key!=sessionKey?"Export the original recording in its recorded key":"Export without loudness adjustment")+"  ·  WAV or MP3  ·  Ctrl + S";
+            "Export at -14 LUFS with a -1 dB true-peak ceiling":selected==0&&activeTake!=null&&activeTake.Key!=sessionKey?"Export the original recording in its recorded key":"Export without loudness adjustment")+"  Â·  WAV or MP3  Â·  Ctrl + S";
         Get<CheckBox>("MasterMix").IsEnabled=idle&&HasTrack;
         Slide("Music").IsEnabled=idle&&HasTrack;
         for(int i=0;i<3;i++){
@@ -1192,7 +1192,7 @@ namespace VoiceRoom {
                 points.Clear();firstBar=-1;cursor=null;FollowWave(rec);
                 wave.Children.Clear();Label("Length").Text="";clipped=false;position=0;
                 State("Recording",coral);
-                if(punch!=null)Say("Punch in at "+FineTime(punch.Start/(double)Hz)+(punch.Selection?" · Stops at "+FineTime(punch.End/(double)Hz):" · Press Stop after your correction.")+(skipped?" Calibration skipped.":""));
+                if(punch!=null)Say("Punch in at "+FineTime(punch.Start/(double)Hz)+(punch.Selection?" Â· Stops at "+FineTime(punch.End/(double)Hz):" Â· Press Stop after your correction.")+(skipped?" Calibration skipped.":""));
                 else Say(skipped?"Calibration skipped. The mic or output changed. Run the test in Settings after this take.":
                     (recordingDelay>0?Math.Round(recordingDelay/48.0)+" ms mic delay correction. ":"")+(TakeDirectory!=null?"Takes save automatically in this project. Press Stop or Ctrl + R to finish.":"Press Stop or Ctrl + R to finish. Export to keep this take."));
             }catch(Exception ex){punch=null;StopPlaying();if(rec!=null){rec.Dispose();rec=null;}Alert(ex);}finally{busy=false;Refresh();}
@@ -1305,8 +1305,8 @@ namespace VoiceRoom {
             Preferences.Data.AudioFormat=String.Equals(Path.GetExtension(target),".mp3",StringComparison.OrdinalIgnoreCase)?2:1;
             if(Preferences.Data.AudioFormat==2)Preferences.Data.Mp3Kbps=kbps;
             bool remembered=Preferences.Save();
-            string measured=reading==null?"":"  ·  "+reading.Summary;
-            Say("Saved "+versions[choice].ToLowerInvariant()+measured+"  ·  "+target+(remembered?"":" (folder could not be remembered)"));
+            string measured=reading==null?"":"  Â·  "+reading.Summary;
+            Say("Saved "+versions[choice].ToLowerInvariant()+measured+"  Â·  "+target+(remembered?"":" (folder could not be remembered)"));
         }finally{busy=false;Refresh();}
     }
 #if PREVIEW
