@@ -1,17 +1,18 @@
 {
   "since": "2026-12-21",
-  "updated": "2026-12-27T14:02:05.704Z",
+  "updated": "2026-12-28T02:21:37.466Z",
   "counts": {
-    "from-direct": 33,
+    "from-direct": 34,
     "country-ZZ": 16,
-    "link-windows": 3,
-    "downloadfrom-direct": 2,
-    "country-IL": 9,
-    "downloadcountry-IL": 3,
+    "link-windows": 4,
+    "downloadfrom-direct": 3,
+    "country-IL": 11,
+    "downloadcountry-IL": 4,
     "country-US": 14,
     "from-youtube": 3,
     "downloadfrom-youtube": 1,
     "from-facebook": 3,
-    "link-features": 1
+    "link-features": 1,
+    "from-google": 1
   }
 }
