@@ -238,6 +238,7 @@ namespace VoiceRoom {
     }
     bool LoopTrack{get{return HasTrack&&stage==null&&!Locked&&!ToolsOpen&&Get<ToggleButton>("TrackLoop").IsChecked==true;}}
     void TickTrackPreview(){
+        if(recordDisplay!=null&&trackPreview==null&&play==null&&!LivePreviewPlaying)recordDisplay.DeckOff();
         if(trackPreview!=null){
             if(trackPreview.Ended){
                 string error=trackPreview.Error;StopTrackPreview(true);Refresh();

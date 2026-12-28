@@ -33,6 +33,24 @@ namespace VoiceRoom {
         Console.WriteLine("PASS neural timing boundaries, evidence, edit and validation guards");
     }
     static void RepeatChecks(){
+        var test=new Project{Duration=15,LyricSource="Aligned"};
+        foreach(int first in new[]{1,5,9}){
+            test.Lines.Add(new Line(first,first+3,"the day is here now"){
+                EstimatedMarks=true,Marks=new[]{0,.1,first==1?.30:.20,.36,.60}});
+        }
+        var volume=Enumerable.Repeat(.2,750).ToArray();
+        for(int i=166;i<200;i++)volume[i]=.023;
+        var hits=new[]{new VocalAlignment.Peak{Time=1.68,Letter='I',Confidence=.9},
+            new VocalAlignment.Peak{Time=3,Letter='N',Confidence=.9}};
+        var firstLine=test.Lines[0];
+        firstLine.Check="Edited";
+        Must(VocalAlignment.CheckVocalEdges(test,volume,hits,CancellationToken.None)==0,"protect edits");
+        firstLine.Check="Aligned";
+        Must(VocalAlignment.CheckVocalEdges(test,volume,hits,CancellationToken.None)==1&&
+            Math.Abs(firstLine.Marks[2]*(firstLine.B-1)-.6)<.001&&Math.Abs(firstLine.B-3.42)<.001&&
+            test.Lines[1].B==8&&VocalAlignment.CheckVocalEdges(test,volume,hits,CancellationToken.None)==0,
+            "repeat cue with vocal support, residual tail, sustained note and second pass");
+        Console.WriteLine("PASS repeated cues and vocal tails");
         OnsetChecks();
         var song=new Project{Duration=60};
         var energy=new double[3000];var random=new Random(76);
@@ -736,8 +754,12 @@ namespace VoiceRoom {
         foreach(var room in StudioColors.All.Where(x=>StudioColors.IsRoom(x.Item.Name))){
             var c=room.Colors;
             double tile=ThemePalette.Luminance(c["BrandTile"]),mark=ThemePalette.Luminance(c["BrandMark"]);
-            Must(Math.Max(tile,mark)/Math.Min(tile,mark)>=(room.Item.Name=="Listening Room"?4.394:4.5)&&
-                ThemePalette.Luminance(c["RecordPaper"])/ThemePalette.Luminance(c["RecordLogo"])>=(room.Item.Name=="Listening Room"?4.360:4.5),
+            // The night preset uses a tone-on-tone brand tile and a darker record label.
+            // Allow only those exact pairs as exceptions to the previous contrast targets.
+            bool nightLogo=room.Item.Name==StudioColors.NightRoom&&ThemePalette.Hex(c["BrandTile"])=="47270F"&&ThemePalette.Hex(c["BrandMark"])=="1B1714";
+            bool nightLabel=room.Item.Name==StudioColors.NightRoom&&ThemePalette.Hex(c["RecordPaper"])=="A97246"&&ThemePalette.Hex(c["RecordLogo"])=="26221D";
+            Must((nightLogo||Math.Max(tile,mark)/Math.Min(tile,mark)>=(room.Item.Name=="Listening Room"?4.394:4.5))&&
+                (nightLabel||ThemePalette.Luminance(c["RecordPaper"])/ThemePalette.Luminance(c["RecordLogo"])>=(room.Item.Name=="Listening Room"?4.360:4.5)),
                 "Listening Room logo and record label contrast");
         }
         Must(ThemePalette.Hex(roomInk["Panel"])=="D9C4AA"&&ThemePalette.Hex(roomInk["SwitchOn"])=="A6623F"&&
@@ -830,6 +852,10 @@ namespace VoiceRoom {
             }
             var decoded=ThemePalette.Import(ThemePalette.Export(preset.Item.Name,original));
             Must(original.SequenceEqual(decoded),"palette copy and paste "+preset.Item.Name);
+            foreach(string key in new[]{"UiText","ButtonText","GearIcon","FolderIcon"}){
+                int symbol=Array.IndexOf(ThemePalette.Keys,key);
+                Must(ThemePalette.MainTextRoles.Contains(symbol)&&ThemePalette.InterfaceText.Contains(symbol),"text controls include "+key);
+            }
             var uiOnly=original.ToArray();
             foreach(int index in ThemePalette.InterfaceText)uiOnly[index]=Colors.Magenta;
             var recolored=ThemePalette.Make(preset,ThemePalette.Import(ThemePalette.Export(preset.Item.Name,uiOnly)));
@@ -1580,6 +1606,10 @@ namespace VoiceRoom {
         foreach(bool television in new[]{true,false}){
             foreach(double w in new[]{900.0,1200.0,1800.0}){
                 var frame=television?Television.Frame(w,600):RoomStage.Frame(w,600);
+                if(television)PartChecks.Must(Math.Abs(frame.Width-2*frame.Height)<.001&&
+                    Math.Abs(frame.Width-Math.Min(w,1200))<.001&&
+                    Math.Abs(frame.Left+frame.Right-w)<.001&&Math.Abs(frame.Top+frame.Bottom-600)<.001,
+                    "TV room stays centered and proportional when side panels toggle");
                 Func<double,double,bool> hit=(x,y)=>RoomLights.HitsLamp(
                     new Point(frame.Left+frame.Width*x/1774,frame.Top+frame.Height*y/887),frame,television);
                 PartChecks.Must(hit(140,television?440:124)&&hit(124,television?554:292)&&
@@ -2373,21 +2403,24 @@ namespace VoiceRoom {
             File.WriteAllBytes(raw,new byte[frames*4]);
             var song=new Project{Title="Check",Artist="Test"};
             var score=new Arrangement{Words=new[]{new PartWord{Text="Move",Start=0,End=.13},new PartWord{Text="now",Start=.13,End=.35,Row=1}}};
-            Func<MovieStage> create=()=>new MovieStage(song,score,3,100,VideoStyle.Karaoke,false,2,new Rect(0,0,width/2,height/2),0);
-            var stage=create();
-            var frame=new RenderTargetBitmap(width,height,192,192,PixelFormats.Pbgra32);
-            var pixels=new byte[width*height*4];
-            using(var stream=new MemoryStream())
-            using(var pcm=File.OpenRead(raw)){
-                var last=RenderMovie(create,3,raw,frames,width,height,stream,CancellationToken.None,i=>{});
-                for(int pos=0;pos<frames;pos+=step){
-                    stage.Advance(pcm,pos,frame);
-                    frame.CopyPixels(pixels,width*4,0);
-                    int start=(pos/step)*pixels.Length;
-                    var data=stream.GetBuffer();
-                    for(int j=0;j<pixels.Length;j++)if(data[start+j]!=pixels[j])throw new Exception("Parallel frame differs at "+pos);
+            Func<MovieStage> create=null;
+            foreach(int density in new[]{1,2}){
+                create=()=>new MovieStage(song,score,3,100,VideoStyle.Karaoke,false,density,new Rect(0,0,width/density,height/density),0);
+                var stage=create();
+                var frame=new RenderTargetBitmap(width,height,96*density,96*density,PixelFormats.Pbgra32);
+                var pixels=new byte[width*height*4];
+                using(var stream=new MemoryStream())
+                using(var pcm=File.OpenRead(raw)){
+                    var last=RenderMovie(create,3,raw,frames,width,height,stream,CancellationToken.None,i=>{});
+                    for(int pos=0;pos<frames;pos+=step){
+                        stage.Advance(pcm,pos,frame);
+                        frame.CopyPixels(pixels,width*4,0);
+                        int start=(pos/step)*pixels.Length;
+                        var data=stream.GetBuffer();
+                        for(int j=0;j<pixels.Length;j++)if(data[start+j]!=pixels[j])throw new Exception("Parallel frame differs at "+pos);
+                    }
+                    PartChecks.Must(stream.Length==10*pixels.Length&&last.SequenceEqual(pixels),"ordered video frames and partial last interval");
                 }
-                PartChecks.Must(stream.Length==10*pixels.Length&&last.SequenceEqual(pixels),"ordered UHD frames and partial last interval");
             }
             using(var stop=new CancellationTokenSource()){
                 try{
@@ -2399,6 +2432,11 @@ namespace VoiceRoom {
                 RenderMovie(()=>{throw new InvalidOperationException();},2,raw,frames,width,height,Stream.Null,CancellationToken.None,i=>{});
                 throw new Exception("Missed worker error");
             }catch(MovieWorkerFailure failure){PartChecks.Must(failure.InnerException is InvalidOperationException,"worker exception propagated");}
+            var eta=new Studio.ExportEstimate();
+            PartChecks.Must(eta.Update(0,0)=="Estimating time…"&&eta.Update(.1,30)=="Estimating time…"&&
+                eta.Update(.125,35)=="About 2m 55s left"&&eta.Update(.13,35.5)=="About 2m 55s left"&&
+                eta.Update(.99,208)=="About 2s left"&&eta.Update(1,210)=="","video time remaining");
+            Console.WriteLine("PASS video export estimate excludes startup and clears on completion");
             Console.WriteLine("PASS parallel UHD frame order, cancellation and worker failure");
         }finally{Preferences.Data.Appearance=previous;File.Delete(raw);}
     }

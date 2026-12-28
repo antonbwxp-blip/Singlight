@@ -18,7 +18,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("3.1.452.0")]
+[assembly:AssemblyVersion("3.1.476.0")]
 namespace VoiceRoom {
  // Cut only the headphone feed. Keep absolute song positions for the
  // display and restore the missing frames in the mic take after recording.
@@ -207,6 +207,7 @@ namespace VoiceRoom {
         Application.Current.Resources[typeof(ComboBox)]=Win.Resources[typeof(ComboBox)];
         Application.Current.Resources[typeof(ComboBoxItem)]=Win.Resources[typeof(ComboBoxItem)];
         Application.Current.Resources[typeof(CheckBox)]=Win.Resources[typeof(CheckBox)];
+        Application.Current.Resources[typeof(ToolTip)]=Win.Resources[typeof(ToolTip)];
         PointerBars.Install();
         InitAppearance();InitCaption(asm.GetName().Version);
         Win.SourceInitialized+=delegate{ThemeCaption(Win);};

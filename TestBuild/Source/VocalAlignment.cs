@@ -1495,6 +1495,92 @@ namespace Singlight {
         }
         return changed;
     }
+    // Correct isolated timing outliers only if the local vocal supports the
+    // rhythm of another rendition. Do not copy a chorus's entire timing.
+    internal static int CheckVocalEdges(Project song,double[] levels,Peak[] peaks,CancellationToken cancel){
+        if(levels==null||peaks==null||peaks.Length==0||song.LyricSource=="Imported LRC"||
+            Language(song.Lines,"auto")!="en")return 0;
+        var rows=song.Lines.Select(l=>Observe(song,l,false)).Where(c=>c!=null&&c.CanMove&&
+            c.Line.EstimatedMarks&&c.Keys.Length>=3&&c.Line.Releases==null).ToArray();
+        var starts=peaks.Where((p,i)=>char.IsLetter(p.Letter)&&p.Confidence>=.30&&
+            (i==0||peaks[i-1].Letter=='|'||p.Time-peaks[i-1].Time>.32)).ToArray();
+        int changed=0;
+        foreach(var group in rows.GroupBy(r=>String.Join(" ",r.Keys))){
+            var copies=group.Take(25).ToArray();
+            foreach(var row in group){
+                cancel.ThrowIfCancellationRequested();
+                var t=row.Old;var l=row.Line;
+                int n=t.Length;
+                var local=starts.Where(p=>p.Time>=l.A-.04&&p.Time<l.B).ToArray();
+                var offsets=new List<double[]>();
+                if(copies.Length>=2&&copies.Length<=24&&n>=4)foreach(var other in copies){
+                    if(other==row)continue;
+                    var shifts=t.Select((x,i)=>x-other.Old[i]).OrderBy(x=>x).ToArray();
+                    double shift=shifts[n/2];
+                    if(shifts.Count(x=>Math.Abs(x-shift)<.075)>=Math.Max(3,n*.65))
+                        offsets.Add(other.Old.Select(x=>x+shift).ToArray());
+                }
+                var times=(double[])t.Clone();
+                for(int i=0;i<n;i++){
+                    var votes=offsets.Select(o=>o[i]).OrderBy(x=>x).ToArray();
+                    if(votes.Length==0)continue;
+                    double target=votes[votes.Length/2];
+                    if(Math.Abs(target-t[i])<.14||Math.Abs(target-t[i])>.55||
+                       votes.Count(v=>Math.Abs(v-target)<.075)*2<=votes.Length)continue;
+                    // A consonant already at the cue outweighs the repeated rhythm.
+                    if(local.Any(p=>p.Letter==row.Keys[i][0]&&Math.Abs(p.Time-.08-t[i])<.07))continue;
+                    var hit=local.OrderBy(p=>Math.Abs(p.Time-.08-target)).FirstOrDefault();
+                    if(hit==null||Math.Abs(hit.Time-.08-target)>(votes.Length>=4?.13:.085)||
+                       (hit.Letter!=row.Keys[i][0]&&votes.Length<2))continue;
+                    double at=Math.Round(hit.Time-.08,2);
+                    if(at<(i==0?l.A:times[i-1]+.10)||at>(i+1<n?t[i+1]:l.B)-.10)continue;
+                    times[i]=at;
+                }
+                // Two short connector words can be squeezed into the previous
+                // syllable. Require consecutive matching vocal boundaries.
+                for(int j=2;j+2<n;j++){
+                    if(t[j+1]-t[j]>.105||t[j+2]-t[j+1]<.58||row.Keys[j].Length>3||row.Keys[j+1].Length>3)continue;
+                    int h=Array.FindIndex(local,p=>p.Time>=t[j]+.19&&p.Time<t[j]+.45&&p.Letter==row.Keys[j][0]);
+                    if(h<0||h+1>=local.Length||
+                        local[h+1].Time-local[h].Time<.16||local[h+1].Time-local[h].Time>.36||
+                        local[h+1].Time>times[j+2]-.08||local[h].Time<times[j-1]+.18)continue;
+                    // An unstressed vowel is ambiguous. Require the closing
+                    // consonant as well when accepting a different vowel.
+                    var key=row.Keys[j+1];
+                    if(local[h+1].Letter!=key[0]&&!(key.Length==2&&"AEIOU".Contains(key[0])&&
+                        "AEIOU".Contains(local[h+1].Letter)&&!"AEIOU".Contains(key[1])&&
+                        peaks.Any(p=>p.Time>local[h+1].Time&&p.Time<local[h+1].Time+.14&&
+                            p.Letter==key[1]&&p.Confidence>=.45)))continue;
+                    times[j]=Math.Round(local[h].Time-.08,2);
+                    times[j+1]=Math.Round(local[h+1].Time-.08,2);
+                }
+                bool moved=!times.SequenceEqual(t)&&StorePhrase(l,times,levels,song.ParagraphTimes);
+                // A sustained low residual after the last phoneme can be
+                // louder than the usual silence gate on separated vocals.
+                int a=(int)Math.Ceiling(times[n-1]*50),b=(int)Math.Floor(l.B*50);
+                if(a>=0&&b<=levels.Length&&b-a>=42&&b-a<=180&&l.Releases==null){
+                    double high=0;
+                    for(int j=a;j+4<b;j++){
+                        double sustained=levels[j];
+                        for(int f=1;f<5;f++)sustained=Math.Min(sustained,levels[j+f]);
+                        high=Math.Max(high,sustained);
+                    }
+                    int k=b;
+                    while(k>a&&levels[k-1]<Math.Min(.05,high*.25))k--;
+                    if(high>.05&&b-k>=19&&k>=a+10&&
+                        levels.Skip(k).Take(b-k).Average()<high*.16&&
+                        peaks.Any(p=>char.IsLetter(p.Letter)&&p.Time>=times[n-1]&&p.Time<k*.02)&&
+                        !peaks.Any(p=>char.IsLetter(p.Letter)&&p.Time>k*.02+.10&&p.Time<l.B)){
+                        double end=k*.02+.10;
+                        l.Marks=l.Marks.Select(m=>m*(l.B-l.A)/(end-l.A)).ToArray();
+                        l.B=end;moved=true;
+                    }
+                }
+                if(moved)changed++;
+            }
+        }
+        return changed;
+    }
     // Learn only from independent anchors before the network touches the
     // timing. Keep the first cue, edited lyrics and reliable consonants fixed.
     internal static int NeuralTiming(Project p,double[] levels,Peak[] peaks,double[] weights,out OnsetNet.Track examples){
@@ -1647,6 +1733,8 @@ namespace Singlight {
             OnsetNet.Track examples;
             int count=NeuralTiming(job.Song,levels,peaks,OnsetNet.Current(),out examples);
             if(count>0)job.Song.Report+=" Refined vocal entrances in "+count+" lines.";
+            int edges=CheckVocalEdges(job.Song,levels,peaks,job.Cancel);
+            if(edges>0)job.Song.Report+=" Checked repeated cues and vocal endings in "+edges+" lines.";
             OnsetNet.Enqueue(examples);
         }
     }

@@ -18,7 +18,8 @@ namespace VoiceRoom {
     internal static readonly string[] Keys=(StudioColors.Roles+" PendingInk AccentText LeadIn RecordPaper RecordLogo PlayedInk RecordingLight RecordingOff LivePreview LivePreviewText SliderShadow ToggleShadow RepeatLight RecordMe RecordSecond SheetMe SheetSecond SheetSelection SmartButton SmartText SwitchOn SwitchOff TabTrack TabShadow TabRim UiText UiSubtle UiAccent UiSecond UiAccentText FolderIcon Vinyl ButtonText TabHighlight GearIcon BrandTile BrandMark IndicatorOff").Split(' ');
     internal static readonly string[] Labels=("Canvas|Panels|Timeline background|Toolbars|Controls|Borders|Dividers|Slider track|Scrollbars|Main icons and graphics|Secondary icons and graphics|Primary accent and selection|Selected text|Highlight tint|Secondary accent and values|Save button text|Secondary tint|Slider fill|Record button|Record text|Delete text|Delete background|Upcoming lyrics|Icons and waveform|Count-in|Record label paper|Record logo|Played lyrics (Live lyrics)|Recording light|Recording light (off)|Preview button (Live lyrics)|Preview text (Live lyrics)|Slider inner shadow|Toggle inner shadow|Repeat light|Me (Record lyrics)|Second singer (Record lyrics)|Me (Live lyrics)|Second singer (Live lyrics)|Selected words (Live lyrics)|Smart AI button|Smart AI text|Toggle track (on)|Toggle track (off)|Tab track|Tab track shadow|Tab track rim|Main text|Small labels|Accent labels|Secondary labels and values|Highlighted text|Open folder icon|Vinyl color|Button text|Tab handle highlight|Gear icons and section arrows|Singlight logo background|Singlight logo waveform|Indicator lights (off)").Split('|');
     internal static readonly int[] Against={9,9,23,9,9,1,1,17,1,4,4,12,11,23,16,14,14,7,19,18,21,20,1,13,1,26,25,1,4,4,31,30,7,3,4,1,1,1,1,1,41,40,43,42,4,44,44,1,1,1,1,1,3,1,4,4,4,58,57,4};
-    internal static readonly int[] InterfaceText=new[]{"UiText","UiSubtle","UiAccent","UiSecond","UiAccentText","OnAccent","OnSecond","OnCoral","Danger","LivePreviewText","SmartText","ButtonText"}.Select(k=>Array.IndexOf(Keys,k)).ToArray();
+    internal static readonly int[] MainTextRoles=new[]{"UiText","ButtonText","GearIcon","FolderIcon"}.Select(k=>Array.IndexOf(Keys,k)).ToArray();
+    internal static readonly int[] InterfaceText=new[]{"UiText","UiSubtle","UiAccent","UiSecond","UiAccentText","OnAccent","OnSecond","OnCoral","Danger","LivePreviewText","SmartText"}.Select(k=>Array.IndexOf(Keys,k)).Union(MainTextRoles).ToArray();
     static readonly int[][] Groups={new[]{9,10,14,23},new[]{11,18,20},new[]{12,19},new[]{13,16,21},new[]{1,2,3,4},new[]{5,6,7},new[]{8,17}};
     internal static int[] Related(int role){return Groups.FirstOrDefault(g=>g.Contains(role))??new[]{role};}
     internal static string Hex(Color c){return c.R.ToString("X2")+c.G.ToString("X2")+c.B.ToString("X2");}
@@ -41,7 +42,7 @@ namespace VoiceRoom {
     }
     // Keep the original swatch when it reads clearly. Otherwise tint it toward
     // the higher-contrast endpoint just enough to work on the chosen surface.
-    static Color Readable(Color ink,Color paper,double ratio=4.5){
+    internal static Color Readable(Color ink,Color paper,double ratio=4.5){
         double bg=Luminance(paper);
         var target=bg>.23?Colors.Black:Colors.White;
         for(int step=0;step<=20;step++){
@@ -1008,8 +1009,8 @@ namespace VoiceRoom {
         if(anchor==null){anchor=colors;Remember();}
         colors=(Color[])anchor.Clone();colors[role]=color;
         tones[role]=new Tone(color,lightOffset,contrastOffset,levels);
-        if(AllText){
-            foreach(int i in ThemePalette.InterfaceText){colors[i]=color;tones[i]=tones[role];}
+        if(role==mainText){
+            foreach(int i in AllText?ThemePalette.InterfaceText:ThemePalette.MainTextRoles){colors[i]=color;tones[i]=tones[role];}
         }else if(adjustRelated&&linked.IsChecked==true){
             var origin=ThemePalette.Hsl(anchor[role]);
             foreach(int i in ThemePalette.Related(role)){

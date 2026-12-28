@@ -614,7 +614,29 @@ namespace VoiceRoom {
         }
         return ok?choice:-1;
     }
+    internal sealed class ExportEstimate {
+        double lastTime,lastFraction,rate;
+        string label="Estimating time…";
+        internal string Update(double fraction,double seconds){
+            if(fraction>=1)return "";
+            // Skip encoder startup. Sample at most once per second, using real
+            // elapsed time so slow frames and uneven batches carry their weight.
+            if(fraction<=0)return label;
+            if(lastFraction==0){lastTime=seconds;lastFraction=fraction;return label;}
+            double dt=seconds-lastTime;
+            if(dt<(rate==0?3:1)||fraction<=lastFraction)return label;
+            double sample=(fraction-lastFraction)/dt;
+            rate=rate==0?sample:rate+(sample-rate)*(1-Math.Exp(-dt/15));
+            lastTime=seconds;lastFraction=fraction;
+            int left=Math.Max(1,(int)Math.Round((1-fraction)/rate));
+            return label="About "+(left>=3600?left/3600+"h "+left/60%60+"m":
+                left>=60?left/60+"m "+left%60+"s":left+"s")+" left";
+        }
+    }
     internal sealed class ExportProgress:Window {
+        readonly TextBlock remaining;
+        readonly System.Diagnostics.Stopwatch clock=System.Diagnostics.Stopwatch.StartNew();
+        ExportEstimate estimate=new ExportEstimate();
         readonly TextBlock status,percent;
         readonly ProgressBar bar;
         internal readonly Button CancelButton;
@@ -632,16 +654,25 @@ namespace VoiceRoom {
             System.Windows.Automation.AutomationProperties.SetName(bar,"Video export progress");
             body.Children.Add(bar);
             CancelButton=new Button{Content="Cancel",HorizontalAlignment=HorizontalAlignment.Right,Width=96,Height=35};
-            body.Children.Add(CancelButton);
+            var footer=new DockPanel();
+            DockPanel.SetDock(CancelButton,Dock.Right);
+            footer.Children.Add(CancelButton);
+            remaining=new TextBlock{VerticalAlignment=VerticalAlignment.Center,Foreground=Foreground,FontSize=14};
+            footer.Children.Add(remaining);
+            body.Children.Add(footer);
             PreviewKeyDown+=(s,e)=>{if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;Close();}};
         }
         internal void Cancelling(){
-            CancelButton.IsEnabled=false;status.Text="Cancelling…";percent.Text="";
+            CancelButton.IsEnabled=false;status.Text="Cancelling…";percent.Text=remaining.Text="";
         }
-        internal string Encoder="";
+        string Encoder="";
+        internal void StartEncoder(string name){
+            Encoder=name;estimate=new ExportEstimate();
+        }
         internal void Report(double value){
             if(!CancelButton.IsEnabled)return;
             bar.Value=value;percent.Text=(int)(bar.Value*100)+"%";
+            remaining.Text=estimate.Update(value,clock.Elapsed.TotalSeconds);
             status.Text=value>=1?"Finishing video…":"Creating video"+(Encoder==""?"":" · "+Encoder);
         }
     }
@@ -688,10 +719,11 @@ namespace VoiceRoom {
                     var take=mode==RecordedMode?(movie?result:await VideoRecording()):null;
                     stop.Token.ThrowIfCancellationRequested();
                     await LiveLyricsPane.ExportLive(project,request.Score.Copy(),request.Audio,mode,zoom,path,replace,stop.Token,
-                        dialog.Report,take,mode==RecordedMode?request.FinalMode:mode,resolution,style,branded,x=>dialog.Encoder=x,keyShift:shift);
+                        dialog.Report,take,mode==RecordedMode?request.FinalMode:mode,resolution,style,branded,dialog.StartEncoder,keyShift:shift);
                     Preferences.Data.VideoFolder=Path.GetDirectoryName(path);
                     Preferences.Save();
                     Say("Video saved to "+path);
+                    FinishTone.Play(true);
                 }catch(OperationCanceledException){Say("Video cancelled.");}
                 catch(Exception ex){Say("Video could not be saved.");MessageBox.Show(dialog,ex.Message,"Create video");}
                 finally{done=true;dialog.Close();}
@@ -751,8 +783,10 @@ namespace VoiceRoom {
         readonly OutputWindow spectrum;
         readonly byte[] samples=new byte[Audio.Rate/30*4];
         readonly int origin;
+        internal readonly int Dpi;
         internal MovieStage(Project song,Arrangement score,int mode,int zoom,VideoStyle style,bool branded,int density,Rect rect,int origin){
             this.origin=origin;
+            Dpi=96*density;
             spectrum=new OutputWindow(2,origin*2);
             screen=new LyricStage{LiveControls=true,CornerRadius=new CornerRadius(0)};
             screen.PrepareExport(style,density);screen.Artwork(song,640*density);screen.SetScale(zoom);screen.Reset(score,mode);
@@ -795,7 +829,7 @@ namespace VoiceRoom {
                     try{
                         StudioColors.RenderingMovie=true;
                         var stage=create();
-                        var frame=new System.Windows.Media.Imaging.RenderTargetBitmap(width,height,192,192,PixelFormats.Pbgra32);
+                        var frame=new System.Windows.Media.Imaging.RenderTargetBitmap(width,height,stage.Dpi,stage.Dpi,PixelFormats.Pbgra32);
                         w.Pixels=new byte[width*height*4];
                         using(var pcm=File.OpenRead(raw)){
                             for(int pos=0;pos<frames;pos+=step){
@@ -813,7 +847,7 @@ namespace VoiceRoom {
                         w.Ready.Set();
                         Dispatcher.CurrentDispatcher.InvokeShutdown();
                     }
-                }){IsBackground=true,Name="Singlight UHD "+lane};
+                }){IsBackground=true,Name="Singlight video "+lane};
                 w.Thread.SetApartmentState(ApartmentState.STA);
                 w.Thread.Start();pool.Add(w);
             }
@@ -836,6 +870,19 @@ namespace VoiceRoom {
                 w.Thread.Join();w.Ready.Dispose();w.Free.Dispose();
             }
         }
+    }
+    static int MovieWorkers(int frameCount,bool hardware){
+        if(!Environment.Is64BitProcess||frameCount<12)return 1;
+        int cores=Environment.ProcessorCount;
+        int normal=Math.Max(1,Math.Min(4,cores/2));
+        // Hardware encoding leaves more CPU time for WPF. Allow for the additional
+        // full-resolution buffers, effects and visual trees before adding workers.
+        if(hardware&&cores>=8&&frameCount>=60&&Preferences.Data.RoomShow){
+            try{
+                using(var reserve=new System.Runtime.MemoryFailPoint(2048))return 6;
+            }catch(InsufficientMemoryException){}
+        }
+        return normal;
     }
     internal static async Task ExportLive(Project song,Arrangement score,PartAudio source,int mode,int zoom,
         string path,bool replace,CancellationToken token,Action<double> progress,Result take=null,int? visualMode=null,Studio.VideoResolution resolution=null,VideoStyle style=VideoStyle.Karaoke,bool branded=false,Action<string> encoderChanged=null,
@@ -883,10 +930,10 @@ namespace VoiceRoom {
             double highest=0;
             Action<double> report=value=>progress(highest=Math.Max(highest,value));
             // Bound GPU contexts and memory, and leave cores available to the encoder.
-            int workers=density==2&&Environment.Is64BitProcess&&frames>=step*12?Math.Min(4,Environment.ProcessorCount/2):1;
+            int workers=MovieWorkers(frames/step,hardware!=null);
             for(;;){
               token.ThrowIfCancellationRequested();
-              if(encoderChanged!=null)encoderChanged(CodecName(hardware));
+              if(encoderChanged!=null){highest=0;encoderChanged(CodecName(hardware));}
               report(0);
               bool encoderFailed=false;
               try{
@@ -995,6 +1042,7 @@ namespace VoiceRoom {
                 // zero, and never touch the destination until encoding succeeds.
                 File.Delete(video);
                 hardware=null;
+                if(workers>1)workers=MovieWorkers(frames/step,false);
               }
             }
             token.ThrowIfCancellationRequested();

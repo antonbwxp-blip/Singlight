@@ -1,4 +1,4 @@
-Singlight Studio 3.1.452 TEST
+Singlight Studio 3.1.476 TEST
 
 In Live lyrics, choose Keep second singer to make a new project with their vocals in the instrumental and only your words on screen. Your original project and takes stay untouched. Paste a color palette in Customize to try a new look. Listening Room now has softer TV lettering and a clock that follows playback. New installations start in Mono White.
 

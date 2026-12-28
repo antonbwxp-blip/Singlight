@@ -975,13 +975,70 @@ namespace VoiceRoom {
         }
         static readonly RoomPhotos photos=new RoomPhotos(true);
         static readonly Geometry glass=Glass();
+        static readonly Lazy<Drawing> dayEdge=new Lazy<Drawing>(()=>GlassEdge(false));
+        static readonly Lazy<Drawing> nightEdge=new Lazy<Drawing>(()=>GlassEdge(true));
+        // The cabinet shades the tube most at the lip. A broad reflection
+        // from the window or lamp follows the curved shoulder of the glass.
+        static Drawing GlassEdge(bool night){
+            var edge=new DrawingVisual();
+            using(var dc=edge.RenderOpen()){
+                dc.PushTransform(new TranslateTransform(-370,-60));
+                var lip=new RadialGradientBrush(Color.FromArgb(171,10,12,14),Color.FromArgb(0,10,12,14));
+                dc.PushTransform(new RotateTransform(4,390,199));
+                dc.DrawEllipse(lip,null,new Point(390,199),10,95);
+                dc.Pop();
+                dc.PushClip(glass);
+                for(int i=15;i>0;i--){
+                    double depth=1+i*i*.117;
+                    byte alpha=(byte)(7+66*Math.Exp(-i*.31));
+                    dc.DrawGeometry(null,new Pen(PaletteItem.Solid(Color.FromArgb(alpha,5,5,7)),2*depth),glass);
+                }
+                var light=night?Color.FromRgb(255,195,135):Color.FromRgb(241,242,239);
+                var shine=new RadialGradientBrush{Center=new Point(.061,.107),GradientOrigin=new Point(.061,.107),RadiusX=.37,RadiusY=.58};
+                shine.GradientStops.Add(new GradientStop(Color.FromArgb(night?(byte)4:(byte)6,light.R,light.G,light.B),0));
+                shine.GradientStops.Add(new GradientStop(Color.FromArgb(0,light.R,light.G,light.B),1));
+                for(int i=1;i<=12;i++)dc.DrawGeometry(null,new Pen(shine,9+i*i*.52),glass);
+                // Reflections narrow as the glass turns away from the light.
+                // Keep the bright arc inside the lip, with a softer return opposite it.
+                var arc=Geometry.Parse("M 395,249 C 402,116 414,103 511,96 Q 600,88 729,84 Q 614,89 513,100 C 424,110 407,121 395,249 Z");
+                var reflection=new RadialGradientBrush{Center=new Point(.16,.20),GradientOrigin=new Point(.16,.20),RadiusX=.68,RadiusY=.76};
+                reflection.GradientStops.Add(new GradientStop(Color.FromArgb(night?(byte)12:(byte)16,light.R,light.G,light.B),0));
+                reflection.GradientStops.Add(new GradientStop(Color.FromArgb(0,light.R,light.G,light.B),1));
+                for(int i=-4;i<=10;i++){
+                    double offset=i<0?i*.72:i*.47+i*i*.095;
+                    dc.PushTransform(new TranslateTransform(offset,offset));
+                    dc.DrawGeometry(reflection,null,arc);
+                    dc.Pop();
+                }
+                dc.PushTransform(new MatrixTransform(-1,0,0,-1,1782,804));
+                for(int i=0;i<5;i++){
+                    dc.PushTransform(new TranslateTransform(i*1.6,i*1.6));
+                    dc.DrawGeometry(reflection,null,arc);
+                    dc.Pop();
+                }
+                dc.Pop();
+                // Keep the narrow contact shadow inside the glass, leaving the casing crisp.
+                for(int i=1;i<=4;i++)
+                    dc.DrawGeometry(null,new Pen(PaletteItem.Solid(Color.FromArgb(48,7,6,7)),i*1.25),glass);
+                dc.Pop();
+                dc.DrawGeometry(null,new Pen(PaletteItem.Solid(Color.FromArgb(160,8,8,9)),1.55),glass);
+                dc.Pop();
+            }
+            // Cache just the glass bounds at twice the room's native scale.
+            var bitmap=new RenderTargetBitmap(2080,1360,192,192,PixelFormats.Pbgra32);
+            bitmap.Render(edge);bitmap.Freeze();
+            var result=new ImageDrawing(bitmap,new Rect(370,60,1040,680));
+            result.Freeze();return result;
+        }
         static Geometry Glass(){
-            var g=Geometry.Parse("M 425,84 Q 890,52 1350,84 Q 1390,88 1393,152 Q 1410,403 1392,657 Q 1389,717 1345,721 Q 880,751 437,722 Q 392,719 389,660 Q 372,398 388,151 Q 391,90 425,84 Z");
+            var g=Geometry.Parse("M 466,91 Q 891,45 1316,91 C 1371,97 1383,110 1389,178 Q 1413,402 1389,626 C 1383,694 1371,707 1316,713 Q 891,759 466,713 C 411,707 399,694 393,626 Q 369,402 393,178 C 399,110 411,97 466,91 Z");
             g.Freeze();return g;
         }
-        internal static Rect Frame(double w,double h){
-            double width=Math.Min(w,h*2.38),height=Math.Min(h,w/1.65);
-            return new Rect((w-width)*.5,(h-height)*.5,width,height);
+        internal static Rect Frame(double w,double h,bool export=false){
+            // Reserve a little headroom above the TV and extend the cabinet below
+            // for 16:9 exports. Keep the lamp, deck and all overlays at one scale.
+            double scale=export?Math.Max(w/1774,h/957):Math.Min(w/1774,h/887);
+            return new Rect((w-1774*scale)*.5,(h-887*scale)*(export?.30:.5),1774*scale,887*scale);
         }
         static readonly Brush surround=PaletteItem.Solid(Color.FromRgb(28,26,24));
         static readonly Brush smokedGlass=PaletteItem.Solid(Color.FromArgb(70,60,24,18));
@@ -1045,9 +1102,10 @@ namespace VoiceRoom {
         // Keep the two corner captions in focus with the singer labels,
         // without softening the glass, scanlines or turntable above them.
         internal sealed class Readout:FrameworkElement {
+            internal bool Export;
             internal readonly DrawingGroup Text=new DrawingGroup();
             protected override void OnRender(DrawingContext dc){
-                var r=Frame(ActualWidth,ActualHeight);
+                var r=Frame(ActualWidth,ActualHeight,Export);
                 if(r.Width<=0||r.Height<=0)return;
                 dc.PushTransform(new MatrixTransform(r.Width/1774,0,0,r.Height/887,r.Left,r.Top));
                 dc.DrawDrawing(Text);
@@ -1055,6 +1113,7 @@ namespace VoiceRoom {
             }
         }
         internal readonly Readout Captions;
+        internal bool Export;
         int stamp=-1;
         double clock;
         readonly bool front;
@@ -1064,6 +1123,133 @@ namespace VoiceRoom {
             if(front)Captions=new Readout{Effect=fineFocus,IsHitTestVisible=false,Visibility=Visibility.Collapsed};
         }
         // Advance the readout independently of layout and the repeating film.
+        bool playing;
+        RecordSpectrum recordingBands;
+        readonly double[] envelope=new double[RecordSpectrum.Bands],traceHeight=new double[RecordSpectrum.Bands];
+        internal void Deck(bool active,RecordSpectrum bands){
+            if(active==playing&&bands==recordingBands)return;
+            playing=active;recordingBands=bands;
+            Array.Clear(envelope,0,envelope.Length);
+            Array.Clear(traceHeight,0,traceHeight.Length);
+            InvalidateVisual();
+        }
+        static readonly Brush panel=Ink("#94100F0D"),scopePanel=Ink("#BD0A1510");
+        static readonly Pen gridLine=Beam("#24499D66",.54),baseLine=Beam("#5062CE86",.8),
+            traceHalo=Beam("#0714D74B",7.4),traceGlow=Beam("#101BE751",4.6),
+            traceSoft=Beam("#2236CA60",2.2),trace=Beam("#735DD185",.89),
+            clockGlow=Beam("#0EFF983C",4.6),clockSoft=Beam("#32FFB55D",2.3),clockLine=Beam("#93FFD198",1.18);
+        static Pen Beam(string color,double width){
+            var pen=new Pen(Ink(color),width){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round,LineJoin=PenLineJoin.Round};
+            pen.Freeze();return pen;
+        }
+        static readonly Drawing scopeGrid=ScopeGrid();
+        static double Bow(double x){return (x-152)*(x-152)*.00023;}
+        static Drawing ScopeGrid(){
+            var grid=new DrawingGroup();
+            using(var dc=grid.Open()){
+                for(int x=76;x<=228;x+=8)
+                    dc.DrawLine(gridLine,new Point(x,720.5+Bow(x)),new Point(x,741+Bow(x)));
+                for(int y=721;y<=741;y+=4){
+                    var line=new StreamGeometry();
+                    using(var path=line.Open()){
+                        path.BeginFigure(new Point(73,y+Bow(73)),false,false);
+                        path.QuadraticBezierTo(new Point(152,y-Bow(73)),new Point(231,y+Bow(231)),true,false);
+                    }
+                    dc.DrawGeometry(null,y==741?baseLine:gridLine,line);
+                }
+            }
+            grid.Freeze();return grid;
+        }
+        void EaseScope(double elapsed){
+            // Limit the step on seeks and blend adjacent bands to soften isolated peaks.
+            var levels=recordingBands.Level;
+            double dt=Math.Min(.06,Math.Max(0,elapsed));
+            double follow=1-Math.Exp(-dt/.18),drift=1-Math.Exp(-dt/.32);
+            for(int i=0;i<levels.Length;i++){
+                double mean=(levels[Math.Max(0,i-1)]+2*levels[i]+levels[Math.Min(levels.Length-1,i+1)])*.25;
+                envelope[i]+=(Math.Sqrt(mean)-envelope[i])*follow;
+                traceHeight[i]+=(envelope[i]-traceHeight[i])*drift;
+            }
+        }
+        void DrawScope(DrawingContext dc){
+            dc.DrawDrawing(scopeGrid);
+            var levels=traceHeight;
+            var wave=new StreamGeometry();
+            using(var path=wave.Open()){
+                double step=158.0/(levels.Length-1);
+                Point last=new Point();
+                for(int i=0;i<levels.Length;i++){
+                    double x=73+i*step;
+                    var p=new Point(x,741+Bow(x)-13*levels[i]);
+                    if(i==0)path.BeginFigure(p,false,false);
+                    else path.BezierTo(new Point(x-step*.5,last.Y),new Point(x-step*.5,p.Y),p,true,true);
+                    last=p;
+                }
+            }
+            wave.Freeze();
+            dc.DrawGeometry(null,traceHalo,wave);
+            dc.DrawGeometry(null,traceGlow,wave);
+            dc.DrawGeometry(null,traceSoft,wave);
+            dc.DrawGeometry(null,trace,wave);
+        }
+        static readonly Geometry playIcon=Geometry.Parse("M131.5,772.6 L138.6,775.9 L131.5,779.1 Z");
+        static readonly Brush playLens=PlayLens(),recordLens=RecordLens();
+        static Brush PlayLens(){
+            var light=new LinearGradientBrush(Color.FromArgb(205,255,215,154),Color.FromArgb(150,230,153,73),90);
+            light.Freeze();return light;
+        }
+        static Brush RecordLens(){
+            var light=new RadialGradientBrush{GradientOrigin=new Point(.43,.38)};
+            light.GradientStops.Add(new GradientStop(Color.FromArgb(230,255,102,69),0));
+            light.GradientStops.Add(new GradientStop(Color.FromArgb(212,237,52,30),.53));
+            light.GradientStops.Add(new GradientStop(Color.FromArgb(0,178,29,18),1));
+            light.Freeze();return light;
+        }
+        static readonly int[] digits={63,6,91,79,102,109,125,7,127,111};
+        static readonly Rect[] segments={new Rect(1,0,8,1.6),new Rect(8.5,1,1.5,7),
+            new Rect(8.5,9,1.5,7),new Rect(1,15.5,8,1.6),new Rect(0,9,1.5,7),
+            new Rect(0,1,1.5,7),new Rect(1,7.8,8,1.5)};
+        static void Digit(StreamGeometryContext path,int value,double x){
+            for(int i=0;i<segments.Length;i++){
+                if((digits[value]&(1<<i))==0)continue;
+                Rect s=segments[i];s.Offset(x,722.7+Bow(x+5));
+                double dx=s.Width>s.Height?s.Width*.39:0,dy=dx==0?s.Height*.39:0;
+                double cx=s.X+s.Width*.5,cy=s.Y+s.Height*.5;
+                path.BeginFigure(new Point(cx-dx,cy-dy),false,false);
+                path.LineTo(new Point(cx+dx,cy+dy),true,false);
+            }
+        }
+        static Geometry CounterGlass(int sec){
+            var time=new StreamGeometry();
+            using(var path=time.Open()){
+                Digit(path,sec/3600%10,110);
+                Digit(path,sec/600%6,132);Digit(path,sec/60%10,147);
+                Digit(path,sec/10%6,169);Digit(path,sec%10,184);
+                for(int x=126;x<=163;x+=37)
+                    for(int y=728;y<=734;y+=6){
+                        path.BeginFigure(new Point(x,y),false,false);
+                        path.LineTo(new Point(x,y+.52),true,false);
+                    }
+            }
+            time.Freeze();return time;
+        }
+        Geometry deckTime;
+        void DrawDeck(DrawingContext dc){
+            if(!playing)return;
+            dc.DrawRoundedRectangle(recordingBands==null?panel:scopePanel,null,new Rect(67,719,170,25),3,3);
+            if(recordingBands!=null){
+                // The two room photos have slightly different lens diameters.
+                double radius=Night?3.6:4.7;
+                dc.DrawEllipse(recordLens,null,Night?new Point(247.5,776):new Point(248,775.5),radius,radius);
+                DrawScope(dc);
+            }else{
+                dc.DrawGeometry(playLens,null,playIcon);
+                if(deckTime==null)deckTime=CounterGlass(Math.Max(0,stamp));
+                dc.DrawGeometry(null,clockGlow,deckTime);
+                dc.DrawGeometry(null,clockSoft,deckTime);
+                dc.DrawGeometry(null,clockLine,deckTime);
+            }
+        }
         internal void SetCounter(double time){
             int second=(int)Math.Max(0,time);
             if(!front||second==stamp)return;
@@ -1078,8 +1264,11 @@ namespace VoiceRoom {
                 dc.DrawText(counter,new Point(1200,118));
             }
             stamp=second;
+            deckTime=null;
+            if(playing&&recordingBands==null)InvalidateVisual();
         }
         internal void Tick(double time){
+            if(recordingBands!=null)EaseScope(time-clock);
             clock=Math.Max(0,time);
             if(texture!=null){
                 var shift=(TranslateTransform)texture.Transform;
@@ -1091,10 +1280,25 @@ namespace VoiceRoom {
         }
         protected override void OnRender(DrawingContext dc){
             if(ActualWidth<=0||ActualHeight<=0)return;
-            var r=Frame(ActualWidth,ActualHeight);
+            var r=Frame(ActualWidth,ActualHeight,Export);
             if(!front){
                 dc.DrawRectangle(surround,null,new Rect(RenderSize));
-                dc.DrawImage(photos.Get(Night,LampOff),r);
+                var photo=photos.Get(Night,LampOff);
+                if(Export&&r.Top>0){
+                    // Continue only the outer shelf and wood grain beyond the photo.
+                    double k=r.Height/887;
+                    double top=r.Top+25*k,bottom=r.Bottom-42*k;
+                    dc.PushClip(new RectangleGeometry(new Rect(0,0,ActualWidth,top+1)));
+                    dc.DrawImage(photo,new Rect(r.Left,0,r.Width,top*887/25));
+                    dc.Pop();
+                    double extended=(ActualHeight-bottom)*887/42;
+                    dc.PushClip(new RectangleGeometry(new Rect(0,bottom-1,ActualWidth,ActualHeight-bottom+1)));
+                    dc.DrawImage(photo,new Rect(r.Left,ActualHeight-extended,r.Width,extended));
+                    dc.Pop();
+                    dc.PushClip(new RectangleGeometry(new Rect(0,top,ActualWidth,bottom-top)));
+                    dc.DrawImage(photo,r);
+                    dc.Pop();
+                }else dc.DrawImage(photo,r);
                 dc.PushTransform(new MatrixTransform(r.Width/1774,0,0,r.Height/887,r.Left,r.Top));
                 dc.DrawGeometry(smokedGlass,null,glass);
                 if(filmFrame!=null){
@@ -1111,6 +1315,7 @@ namespace VoiceRoom {
             }
             dc.PushTransform(new MatrixTransform(r.Width/1774,0,0,r.Height/887,r.Left,r.Top));
             Pressing.Draw(dc,clock,true);
+            DrawDeck(dc);
             dc.PushClip(glass);
             // Light from the film, lettering and clock passes through the same glass.
             dc.DrawGeometry(vignette,null,glass);
@@ -1122,7 +1327,9 @@ namespace VoiceRoom {
                 double y=692+8*Math.Sin(clock*7+i*41);
                 dc.DrawLine(noise,new Point(x,y),new Point(x+14+i*4,y));
             }
-            dc.Pop();dc.Pop();
+            dc.Pop();
+            dc.DrawDrawing((Night?nightEdge:dayEdge).Value);
+            dc.Pop();
         }
     }
     readonly Television tv=new Television(false),tape=new Television(true);
@@ -1566,7 +1773,7 @@ namespace VoiceRoom {
                 double limit=body.ActualHeight;
                 if(tv.Visibility==Visibility.Visible){
                     // Clip incoming lines at the glass, even during a rapid seek.
-                    var screen=Television.Frame(body.ActualWidth,body.ActualHeight);
+                    var screen=Television.Frame(body.ActualWidth,body.ActualHeight,tv.Export);
                     limit=screen.Top+.80*screen.Height;
                     double y=holder.TranslatePoint(new Point(),body).Y;
                     holder.Clip=new RectangleGeometry(new Rect(0,screen.Top+.18*screen.Height-y,holder.ActualWidth,.62*screen.Height));
@@ -1589,7 +1796,7 @@ namespace VoiceRoom {
         double w=ActualWidth,h=ActualHeight;
         body.Clip=new RectangleGeometry(new Rect(0,0,w,h),CornerRadius.TopLeft,CornerRadius.TopLeft);
         if(tv.Visibility==Visibility.Visible){
-            var r=Television.Frame(w,h);
+            var r=Television.Frame(w,h,tv.Export);
             double left=r.Left+r.Width*.235;
             double right=w-r.Right+r.Width*.235;
             recordOffset.Y=0;
@@ -1667,6 +1874,7 @@ namespace VoiceRoom {
     internal void PrepareExport(VideoStyle choice=VideoStyle.Karaoke,int density=1){
         sceneDensity=density;
         cover.Exporting=true;
+        tv.Export=tape.Export=tape.Captions.Export=true;
         style=choice;
     }
     internal void SetScale(int percent){
@@ -1804,6 +2012,7 @@ namespace VoiceRoom {
     bool effects,showBall,starry,outerGlow;
     string effect;
     internal void Reset(Arrangement a,int mode=0){
+        DeckOff();
         StopMotion();
         score=a;previous=-1;runs=null;
         var option=FillOptions.FirstOrDefault(o=>o.Name==Preferences.Data.ActiveEffect)??FillOptions[1];
@@ -1926,7 +2135,7 @@ namespace VoiceRoom {
         // Leave headroom for the white core on dark stages.
         unsungInk=themed?StudioColors.Snapshot("PendingInk"):(SolidColorBrush)White;
         // A white fill on a gray stage needs distinct unsung text even in Simple mode.
-        if(Karaoke&&StudioColors.PendingInk.HasValue&&(themed||StudioColors.Customized("PendingInk")))unsungInk=PaletteItem.Solid(StudioColors.PendingInk.Value);
+        if(Karaoke&&StudioColors.PendingInk.HasValue&&(themed||scene>0||StudioColors.Customized("PendingInk")))unsungInk=PaletteItem.Solid(StudioColors.PendingInk.Value);
         else if(effects&&!paper)unsungInk=PaletteItem.Solid(Blend(unsungInk.Color,Colors.Black,.17));
         muted=themed?StudioColors.Get("LeadIn").Color:Color.FromRgb(208,208,208);
         myInk=StageInk(PartRole.Me,!themed&&light);
@@ -1940,7 +2149,7 @@ namespace VoiceRoom {
         }
         bool television=listening&&!Preferences.Data.HideRoomTV&&style!=VideoStyle.NoLyrics;
         if(tv.Night!=Preferences.Data.NightRoom||tv.LampOff!=Preferences.Data.RoomLampOff){
-            tv.Night=room.Night=Preferences.Data.NightRoom;
+            tape.Night=tv.Night=room.Night=Preferences.Data.NightRoom;
             tv.LampOff=room.LampOff=Preferences.Data.RoomLampOff;
             tv.InvalidateVisual();room.InvalidateVisual();
         }
@@ -1957,11 +2166,13 @@ namespace VoiceRoom {
         bool artwork=scene==0?!Preferences.Data.HideStudioArtwork:Preferences.Data.SceneArtwork;
         cover.ShowPicture=artwork;
         if(scene>0){
-            if(!StudioColors.Customized("RecordMe"))myInk=PaletteItem.Solid(ConcertScene.Tone(scene,2));
+            // A saved singer color remains authoritative when promoted to a preset.
+            myInk=StudioColors.Snapshot("RecordMe");
             if(!StudioColors.Customized("RecordSecond"))secondInk=PaletteItem.Solid(Blend(ConcertScene.Tone(scene,1),Colors.White,.38));
-            muted=Color.FromRgb(181,194,219);
         }
-        if(!themed&&StudioColors.Customized("LeadIn"))muted=StudioColors.Get("LeadIn").Color;
+        // Fade the line's opacity without changing its hue unless a separate lead-in was chosen.
+        if(StudioColors.Customized("LeadIn"))muted=StudioColors.Get("LeadIn").Color;
+        else if(StudioColors.Customized("PendingInk")||Preferences.Data.ThemeScene>0)muted=unsungInk.Color;
         paperInk=paper;
         mineLit=LitInk(myInk,paper,out mineGlass);
         secondLit=LitInk(secondInk,paper,out secondGlass);
@@ -2332,6 +2543,7 @@ namespace VoiceRoom {
             playback==null?(int)(seconds*Audio.Rate)*2:playback.Samples,playback==null?1:playback.Volume);
         DrawBackdrop(seconds);
     }
+    internal void DeckOff(){tape.Deck(false,null);}
     internal void SyncCounter(double seconds){
         if(tape.Visibility==Visibility.Visible)tape.SetCounter(seconds);
     }
@@ -2341,6 +2553,8 @@ namespace VoiceRoom {
         // Sampling again after layout can bake a whole audio buffer into the offset.
         double deviceAtTick=directClock?seconds-clockOrigin:playback==null?0:playback.Seconds;
         lastTime=seconds;
+        bool active=cover.Exporting||(playback!=null&&!playback.Ended);
+        tape.Deck(active,active&&recording?cover.Spectrum:null);
         SyncCounter(seconds);
         bool scene=recording&&RecordViewer&&playback!=null&&!playback.Ended&&IsVisible;
         if(moving!=null&&(moving!=playback||playback.Ended||animateScene!=scene||Math.Abs(seconds-renderTime)>=.10))StopMotion();
