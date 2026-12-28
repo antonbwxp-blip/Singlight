@@ -1,12 +1,12 @@
-Singlight Studio 3.1.435 TEST
+Singlight Studio 3.1.452 TEST
 
-Listening Room now opens in daylight with a warmer palette, a switchable lamp and a vintage TV backdrop. Try Listening Room Night for a darker room. In Create karaoke, add an LRC file or paste your own lyrics. Singlight checks for quiet first words and Hebrew lines misplaced during instrumental breaks. Record has smoother playback progress and clearer key suggestions when singing below the guide.
+In Live lyrics, choose Keep second singer to make a new project with their vocals in the instrumental and only your words on screen. Your original project and takes stay untouched. Paste a color palette in Customize to try a new look. Listening Room now has softer TV lettering and a clock that follows playback. New installations start in Mono White.
 
 The Live lyrics editor includes six offline typefaces. Font credits and licenses are in Source\LyricFontLicenses.txt.
 
 In Vocal studio, open Microphone & EQ to adjust Bass, Mid and Treble. Right-click a slider to restore its value from the selected preset. Use the three dots beside a take to rename it. Leave the name blank to restore its original label.
 
-New installations use Listening Room. For a darker studio with warm lamplight, select Listening Room Night in Settings. Choose a different color scheme in Settings. Existing saved themes stay selected.
+New installations use Mono White. In Settings, choose a color scheme from the three Mono themes, Listening Room, Listening Room Night and more. Existing saved themes stay selected.
 
 Open Projects (Ctrl+4) to browse saved projects. Drag Card size to change the grid. Click artwork to open the project. Right-click to create a video, export your recorded mix or delete a project. Audio export requires a recording. Drag across cards to select several projects for deletion. Hold Ctrl to add to the selection. Click empty space or press Esc to clear. Review the confirmation carefully. Dedicated folders include recordings and added files.
 

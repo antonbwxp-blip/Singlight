@@ -123,6 +123,7 @@ CrashReports.cs
 PartBridge.cs
 TrackPreview.cs
 PartDialogs.cs
+BackingProject.cs
 LyricStage.cs
 CoverEditor.cs
 RecordVisualizer.cs

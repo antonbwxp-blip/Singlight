@@ -45,6 +45,9 @@ namespace Singlight {
   public int Height=1080,Transpose;
   public int DetectedKey=-1,OriginalKey=-1;
   public bool HarmonyBed,SkipHarmonies;
+  // Absolute start/end pairs for vocals already mixed into a lead-only copy.
+  public double[] BackingCues;
+  [ScriptIgnore] public bool LeadLyricsOnly{get{return BackingCues!=null&&BackingCues.Length>=2;}}
   internal const string CleanBed="Clean instrumental.singlight.mp3";
   internal bool CanSwitchHarmonies{get{return !HarmonyBed||File.Exists(PathFor(CleanBed));}}
   internal void SetHarmonies(bool keep){

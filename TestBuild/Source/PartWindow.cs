@@ -180,12 +180,13 @@ namespace VoiceRoom {
             menu.Visibility=Visibility.Visible;
             menu.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
         });
-        foreach(string id in new[]{"Recognize","CheckCredits","CalibrateTiming"})
+        foreach(string id in new[]{"Recognize","CheckCredits","CalibrateTiming","KeepSecond"})
             B(id).Click+=delegate{menu.Visibility=Visibility.Collapsed;gear.Focus();};
         Win.PreviewMouseDown+=OnWindowMouseDown;
         Win.Deactivated+=delegate{menu.Visibility=Visibility.Collapsed;};
         gear.IsVisibleChanged+=delegate{if(!gear.IsVisible)menu.Visibility=Visibility.Collapsed;};
         ActionOn("Recognize",Recognize);
+        ActionOn("KeepSecond",KeepSecondSinger);
         ActionOn("CalibrateTiming",CalibrateTiming);
         InitDrag();
         var editorScroll=UI<ScrollViewer>("Scroll");
@@ -354,6 +355,7 @@ namespace VoiceRoom {
         foreach(string name in new[]{"PartsBar","Mode","FinalMode","Corrections"})UI<FrameworkElement>(name).IsEnabled=ready&&!inTake;
         if(!ready||inTake)UI<Border>("CorrectionMenu").Visibility=Visibility.Collapsed;
         B("CalibrateTiming").IsEnabled=ready&&audio!=null&&!inTake&&lookup==null&&recognizing==null&&calibrating==null;
+        B("KeepSecond").IsEnabled=B("CalibrateTiming").IsEnabled;
         B("CheckCredits").IsEnabled=ready&&!inTake&&recognizing==null&&calibrating==null;
         B("CheckCredits").Content=lookup==null?"Correct lyrics online":"Cancel lookup";
         UI<StackPanel>("Rows").IsHitTestVisible=!inTake;
@@ -361,8 +363,8 @@ namespace VoiceRoom {
         B("Recognize").IsEnabled=calibrating==null&&ready&&audio!=null&&!inTake;
         B("Recognize").Content=recognizing==null?"Auto recognize singers":"Cancel recognition";
         B("Recognize").ToolTip=recognizing!=null?"Stop analyzing this song.":ready&&A.Words.All(w=>w.Manual)?
-            "Analyze the song by sound and review changes before replacing your manual choices.":
-            "Use the sound of the voices to assign parts on this PC. Keeps your manual choices.";
+            "Review suggestions from the voices and lyric patterns before replacing your manual choices.":
+            "Use the voices and lyric patterns to assign parts on this PC. Keeps your manual choices.";
         B("Undo").IsEnabled=undo.Count>0&&!inTake;B("Redo").IsEnabled=redo.Count>0&&!inTake;
         B("PreviewTake").Visibility=inTake?Visibility.Collapsed:Visibility.Visible;
         B("PreviewTake").IsEnabled=ready&&!inTake&&HasTakeForSong();
@@ -1064,7 +1066,7 @@ namespace VoiceRoom {
         if(shown)CrashReports.Mark(Activity.LoadingSong);
         try{
             var baseline=local.Active;
-            var sample=!local.LoadedFromDisk&&SingerCredits.Names(p.Artist).Length==2&&baseline.Rows().Take(12).Count()==12?baseline.Copy():null;
+            var sample=!p.LeadLyricsOnly&&!local.LoadedFromDisk&&SingerCredits.Names(p.Artist).Length==2&&baseline.Rows().Take(12).Count()==12?baseline.Copy():null;
             SoundParts detected=null;
             var ready=await Task.Run(()=>{
                 var input=PartAudio.Load(p,local,0,job.Token);
@@ -1175,6 +1177,7 @@ namespace VoiceRoom {
                 var restored=Restored(A,recovery);
                 restored.AddParagraphs(paragraphs);
                 if(map!=null)restored.Credits(map);
+                if(!p.LeadLyricsOnly)ReplyWords.Suggest(restored);
                 Remember();book.Active=restored;book.LookedUp=map!=null;
                 anchor=tip=current=-1;RefreshParts();Change(true);
                 if(!dirty)Status(recovery.Report+" Undo to revert.");

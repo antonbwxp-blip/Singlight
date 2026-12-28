@@ -354,13 +354,16 @@ namespace VoiceRoom {
             var w=a.Words[i];
             if(evidence[i]!=0&&(w.Voice==null||SingerCredits.Shared(w.Voice)))result.Roles[i]=evidence[i];
         }
+        if(audio.Shared)ReplyWords.Suggest(a,result.Roles);
         return result;
     }
     internal bool ApplyVerses(Arrangement a){
         if(VerseRoles==null||VerseRoles.Length!=a.Words.Length)return false;
+        var responses=ReplyWords.Find(a,true);
         bool changed=false;
         for(int i=0;i<VerseRoles.Length;i++){
             int id=VerseRoles[i];var w=a.Words[i];
+            if(responses[i]&&w.Voice==null)id=2;
             if(id==0||w.Manual||w.Cast!=null||w.Voice!=null&&!SingerCredits.Shared(w.Voice))continue;
             if(w.Voice!=null){
                 var names=SingerCredits.Names(w.Voice);
@@ -419,7 +422,7 @@ namespace VoiceRoom {
                 }
                 if(count==0){Status("No clear changes detected. Your choices are unchanged.");return;}
                 if(!Dialog("Apply detected parts?","Apply to "+count+" words",panel=>{
-                    Caption(panel,"You already assigned every word. The audio suggests changes to "+count+" words. Keep your current choices with Cancel, or apply the changes and use Undo to restore them.");
+                    Caption(panel,"You already assigned every word. The voices and lyric patterns suggest changes to "+count+" words. Keep your current choices with Cancel, or apply the changes and use Undo to restore them.");
                 },()=>null)){Status("Kept your manual choices.");return;}
                 if(job!=recognizing||book==null||target!=A||input!=audio||inTake||ended)return;
                 found.Apply(copy);
@@ -427,7 +430,7 @@ namespace VoiceRoom {
             if(found.Matched==0){Status("I couldn't distinguish two singers reliably. Your choices are unchanged.");return;}
             if(found.Changed==0&&copy.Words.Select(w=>w.Group).SequenceEqual(target.Words.Select(w=>w.Group))){Status("The detected parts already match your arrangement. Manual choices are unchanged.");return;}
             Remember();book.Active=copy;RefreshParts();State();
-            Status("Updated "+found.Changed+" words by sound. "+(replacing?"":"Manual choices are unchanged. ")+"Ctrl+Z to undo.");
+            Status("Updated "+found.Changed+" singer assignments. "+(replacing?"":"Manual choices are unchanged. ")+"Ctrl+Z to undo.");
             Change(true);
         }catch(OperationCanceledException){}
         catch(Exception ex){if(job==recognizing){CrashReports.Log("Recognizing parts",ex);Status("Could not recognize the singers. You can still assign words by hand.");}}

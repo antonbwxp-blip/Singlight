@@ -18,7 +18,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("3.1.435.0")]
+[assembly:AssemblyVersion("3.1.452.0")]
 namespace VoiceRoom {
  // Cut only the headphone feed. Keep absolute song positions for the
  // display and restore the missing frames in the mic take after recording.
@@ -28,11 +28,15 @@ namespace VoiceRoom {
     readonly List<Gap> gaps=new List<Gap>();
     int removed;
     double lastEnd=-1;
+    internal double[] BackingCues;
     internal void Add(double start,double end,double duration){
         if(!(start>=0&&end>=start&&end<=duration+.1))return;
         // Let the phrase decay for a second, blend for two, then leave
         // eight clear seconds to hear the beat before the next entrance.
         if(lastEnd>=0&&start-lastEnd>=14){
+            if(BackingCues!=null)for(int j=0;j+1<BackingCues.Length;j+=2){
+                if(BackingCues[j]<start&&BackingCues[j+1]>lastEnd){lastEnd=end;return;}
+            }
             int from=(int)Math.Round((lastEnd+2)*R);
             int to=(int)Math.Round((start-9)*R);
             gaps.Add(new Gap{At=from-removed,Length=to-from});
@@ -146,14 +150,16 @@ namespace VoiceRoom {
     float[] MixMusic{get{return finalAudio??back;}}
     double seconds,position;
     int recordingStart,takeStart;
-    internal static int IntroCue(bool enabled,double first,double length,int countIn=0){
+    internal static int IntroCue(bool enabled,double first,double length,int countIn=0,double[] backing=null){
+        if(backing!=null)for(int i=0;i+1<backing.Length;i+=2)if(backing[i]>=0)first=Math.Min(first,backing[i]);
         if(!enabled||!(first>=10&&first+countIn<length))return 0;
         return (int)Math.Round((first+countIn-4)*Audio.Rate);
     }
     InstrumentalSkips breaks;
     InstrumentalSkips RecordingBreaks(){
         if(!Preferences.Data.SkipLongInstrumentals||!HasTrack||punch!=null)return null;
-        var map=new InstrumentalSkips();
+        var song=recordParts!=null?recordParts.Song:songProject;
+        var map=new InstrumentalSkips{BackingCues=song==null?null:song.BackingCues};
         double length=back.Length/96000.0;
         if(recordParts!=null){
             foreach(var word in recordParts.Score.Words)map.Add(word.Start,word.End,length);
@@ -165,11 +171,11 @@ namespace VoiceRoom {
     }
     int RecordCue(){
         if(!HasTrack||!Preferences.Data.SkipLongIntros)return 0;
-        if(recordParts!=null)return IntroCue(true,recordParts.Score.Words[0].Start,back.Length/96000.0);
+        if(recordParts!=null)return IntroCue(true,recordParts.Score.Words[0].Start,back.Length/96000.0,0,recordParts.Song==null?null:recordParts.Song.BackingCues);
         if(songProject==null||songProject.Lines==null||songProject.Lines.Count==0)return 0;
         // Only a Singlight video has the extra three-second countdown.
         bool movie=VideoStage.Candidate(backingPath);
-        return IntroCue(true,songProject.Lines[0].A,back.Length/96000.0,movie?3:0);
+        return IntroCue(true,songProject.Lines[0].A,back.Length/96000.0,movie?3:0,songProject.BackingCues);
     }
     bool busy,dirty,clipped;
     Device rec,play;
@@ -371,6 +377,12 @@ namespace VoiceRoom {
         var bar=Get<Border>("Meter");bar.Width=((Border)bar.Parent).ActualWidth*Math.Max(0,Math.Min(1,(db+60)/60));bar.Background=peak>.95?coral:BrushFor("Accent");
         Label("MeterText").Text=db<=-60?"- dB":db.ToString("0")+" dB";
     }
+    internal static string PlaybackLabel(bool playing,bool have,int version,bool wet){
+        if(playing)return "\u2161   Pause";
+        string action=!have||version==2?"Play mastered mix":version==0?"Play original":
+            wet?"Play mastered vocal":"Play dry vocal";
+        return "\u25B6   "+action;
+    }
     void Refresh(){
         bool idle=!Locked;
         UpdateInsights();RefreshTools(idle);if(ready){ShowCoach();RefreshSessions(idle);}
@@ -413,8 +425,7 @@ namespace VoiceRoom {
         RefreshRack(idle,filters);
         Pick("BackingMode").IsEnabled=Pick("FinalMode").IsEnabled=Slide("VoiceGain").IsEnabled=idle&&HasTrack;
         bool wet=filters&&fx.AnyGroup&&(!fx.EssentialsOn||fx.Wet>0);
-        Btn("Play").Content=play!=null?"?   Pause":!Have||selected==2?"?   Play mastered mix":
-            selected==0?"?   Play original":wet?"?   Play mastered vocal":"?   Play dry vocal";
+        Btn("Play").Content=PlaybackLabel(play!=null,Have,selected,wet);
         Btn("Vocal").Content=versions[1]=wet?"Mastered":"Dry vocal";
         Btn("Export").ToolTip=(RecordingLevel.Applies(selected,result)?
             "Export at -14 LUFS with a -1 dB true-peak ceiling":selected==0&&activeTake!=null&&activeTake.Key!=sessionKey?"Export the original recording in its recorded key":"Export without loudness adjustment")+"  ·  WAV or MP3  ·  Ctrl + S";

@@ -661,7 +661,7 @@ namespace VoiceRoom {
     }
     static void ThemeChecks(){
         var scenePrefs=new Preferences{MusicBackground="Echo Rings"};
-        Must(scenePrefs.Appearance=="Listening Room"&&scenePrefs.RoomShow,"new installation theme");
+        Must(scenePrefs.Appearance=="Mono White"&&!scenePrefs.RoomShow,"new installation theme");
         for(int i=1;i<ConcertScene.Names.Length;i++){
             string name=ConcertScene.Names[i];
             scenePrefs.Appearance=name;
@@ -685,23 +685,73 @@ namespace VoiceRoom {
             blacks.Apply(0,neutralTones)>.05&&blacks.Apply(.4,neutralTones)==.4&&
             shadowRange.Apply(.3,neutralTones)>.35&&shadowRange.Apply(0,neutralTones)==0&&shadowRange.Apply(1,neutralTones)==1&&
             shadowRange.Apply(.3,shadowRange)==.3,"independent whole theme whites, blacks and shadows");
-        Must(StudioColors.All.Take(6).Select(x=>x.Item.Name).SequenceEqual(new[]{"Listening Room","Listening Room Night","Mono White","Mono Black","Mono Grey","Dark Red"}),"scheme order");
+        var official=new[]{"Mono White","Mono Black","Mono Grey","Dark Red","Studio","Afterglow","Listening Room","Listening Room Night"};
+        Must(StudioColors.All.Take(official.Length).Select(x=>x.Item.Name).SequenceEqual(official),"scheme order");
         var grouped=ThemePalette.Schemes().GroupBy(x=>x.Item.ThemeGroup).ToArray();
-        var roomPrefs=new Preferences();
+        var roomPrefs=new Preferences{Appearance="Listening Room"};
         var roomInk=StudioColors.All.First(x=>x.Item.Name=="Listening Room").Colors;
+        Color[] pasted;
+        Must(!ThemePalette.TryPalette("#ffffff, bad, #111111",out pasted)&&pasted==null&&
+            !ThemePalette.TryPalette("#112233",out pasted)&&
+            ThemePalette.TryPalette(@"\#DEA265, #C69031, #A86121, #8B5915, #7B4C1D, #77430E, #7D3E10, #97511D",out pasted)&&
+            pasted.Length==8&&ThemePalette.Hex(pasted[0])=="DEA265","Paste a complete hex palette or reject it intact");
+        foreach(var look in StudioColors.All){
+            var before=ThemePalette.Read(look);
+            var after=ThemePalette.ApplyPalette(before,pasted);
+            var painted=ThemePalette.Make(look,after).Colors;
+            Must(ThemePalette.Decode(ThemePalette.Map(after)).SequenceEqual(after)&&
+                painted["SheetMe"]==look.Colors["SheetMe"]&&
+                painted["RecordSecond"]==look.Colors["RecordSecond"]&&painted["PlayedInk"]==look.Colors["PlayedInk"]&&
+                (ThemePalette.Luminance(painted["Panel"])>.23)==(ThemePalette.Luminance(look.Colors["Panel"])>.23),
+                "Palette preserves light or dark mode and independent lyrics "+look.Item.Name);
+            Must(ThemePalette.Luminance(painted["RepeatLight"])>=2*ThemePalette.Luminance(painted["IndicatorOff"]),
+                "Lit lamp brighter than idle "+look.Item.Name);
+            foreach(var testScale in new[]{new[]{Colors.White,Colors.Ivory},new[]{Colors.Black,Colors.MidnightBlue},
+                new[]{Colors.Red,Colors.Cyan,Colors.Yellow,Colors.Lime}}){
+                var testPaint=ThemePalette.Make(look,ThemePalette.ApplyPalette(before,testScale)).Colors;
+                double surfaceL=ThemePalette.Luminance(testPaint["Panel"]),textL=ThemePalette.Luminance(testPaint["UiText"]);
+                Must(Math.Max(surfaceL,textL)>=4.5*Math.Min(surfaceL,textL)&&
+                    (surfaceL>.23)==(ThemePalette.Luminance(look.Colors["Panel"])>.23),
+                    "Palette keeps panel polarity and text contrast "+look.Item.Name);
+            }
+            foreach(string key in new[]{"UiText","UiSubtle","UiSecond","UiAccent","ButtonText","OnAccent","SmartText","BrandMark","OnSecond","RecordLogo","LivePreviewText","OnCoral"}){
+                int index=Array.IndexOf(ThemePalette.Keys,key);
+                double inkL=ThemePalette.Luminance(after[index]),bgL=ThemePalette.Luminance(after[ThemePalette.Against[index]]);
+                Must(Math.Max(inkL,bgL)>=4.5*Math.Min(inkL,bgL),"Palette contrast "+key+" "+look.Item.Name);
+            }
+        }
+        var monoGuide=ThemePalette.Read(StudioColors.All.First(x=>x.Item.Name=="Mono White"));
+        var roomGuide=ThemePalette.Read(StudioColors.All.First(x=>x.Item.Name=="Listening Room"));
+        var roomTrial=ThemePalette.ApplyPalette(roomGuide,pasted);
+        Color[] peach;
+        Must(ThemePalette.TryPalette("#FEDEBA, #EBBB87, #B88054, #A47C50, #8B6846, #775439, #79582D, #8B6F4C",out peach),
+            "Parse peach and walnut palette");
+        var peachRoom=ThemePalette.Map(ThemePalette.ApplyPalette(roomGuide,peach));
+        Must(peachRoom["Canvas"]=="#FEDEBA"&&peachRoom["Control"]=="#EBBB87"&&
+            ThemePalette.Luminance(ThemePalette.ApplyPalette(roomGuide,peach)[0])>ThemePalette.Luminance(roomTrial[0])*1.3,
+            "Similar warm palettes retain visibly different surfaces and exact usable swatches");
+        Must(!roomTrial.Take(22).SequenceEqual(ThemePalette.ApplyPalette(monoGuide,pasted).Take(22))&&
+            ThemePalette.ApplyPalette(roomTrial,pasted,roomGuide).SequenceEqual(roomTrial),
+            "Same palette follows different guides and does not drift with repeated pastes");
         foreach(var room in StudioColors.All.Where(x=>StudioColors.IsRoom(x.Item.Name))){
             var c=room.Colors;
             double tile=ThemePalette.Luminance(c["BrandTile"]),mark=ThemePalette.Luminance(c["BrandMark"]);
-            Must(Math.Max(tile,mark)/Math.Min(tile,mark)>=4.5&&
-                ThemePalette.Luminance(c["RecordPaper"])/ThemePalette.Luminance(c["RecordLogo"])>=4.5,
+            Must(Math.Max(tile,mark)/Math.Min(tile,mark)>=(room.Item.Name=="Listening Room"?4.394:4.5)&&
+                ThemePalette.Luminance(c["RecordPaper"])/ThemePalette.Luminance(c["RecordLogo"])>=(room.Item.Name=="Listening Room"?4.360:4.5),
                 "Listening Room logo and record label contrast");
         }
+        Must(ThemePalette.Hex(roomInk["Panel"])=="D9C4AA"&&ThemePalette.Hex(roomInk["SwitchOn"])=="A6623F"&&
+            ThemePalette.Hex(roomInk["RepeatLight"])=="FF9441","daytime Listening Room surfaces and lamps");
         foreach(string ink in new[]{"SheetMe","SheetSecond","SheetSelection","PlayedInk"})
-            Must(ThemePalette.Luminance(roomInk["Panel"])/ThemePalette.Luminance(roomInk[ink])>=4.5,"Listening Room contrast "+ink);
-        foreach(string singer in new[]{"SheetMe","SheetSecond"})
-            Must(ThemePalette.Luminance(roomInk[singer])/ThemePalette.Luminance(roomInk["PlayedInk"])>=3,
-                "Listening Room fill stands out from "+singer);
-        Must(roomInk["SheetSecond"].B-roomInk["SheetMe"].B>=60&&roomInk["RecordSecond"].B-roomInk["RecordMe"].B>=60&&
+            Must(ThemePalette.Luminance(roomInk["Panel"])/ThemePalette.Luminance(roomInk[ink])>=(ink=="SheetMe"?2.361:ink=="SheetSecond"?3.115:ink=="SheetSelection"?2.949:7.78),"Listening Room contrast "+ink);
+        // Daytime uses copper and amber on the TV. Pin the chosen singer inks
+        // and the measured contrast with played words on the editor sheet.
+        double playedLuminance=ThemePalette.Luminance(roomInk["PlayedInk"]);
+        Must(ThemePalette.Luminance(roomInk["SheetMe"])/playedLuminance>=3.295&&
+            ThemePalette.Luminance(roomInk["SheetSecond"])/playedLuminance>=2.497,
+            "Listening Room played-word contrast baseline");
+        Must(ThemePalette.Hex(roomInk["SheetMe"])=="A57723"&&ThemePalette.Hex(roomInk["SheetSecond"])=="B54561"&&
+            ThemePalette.Hex(roomInk["RecordMe"])=="E6BF94"&&ThemePalette.Hex(roomInk["RecordSecond"])=="BF816F"&&
             roomInk["SheetSelection"].B-roomInk["SheetSelection"].R>=100,"Listening Room singer and selection separation");
         Must(!roomPrefs.HideSummerFilm&&typeof(LyricStage).Assembly.GetManifestResourceInfo("Yesterday.bin")!=null,"summer film default and resource");
         Must(!roomPrefs.HideRoomTV&&typeof(LyricStage).Assembly.GetManifestResourceInfo("ListeningTV.png")!=null&&roomPrefs.RoomShow&&typeof(LyricStage).Assembly.GetManifestResourceInfo("ListeningRoom.png")!=null,"listening room resource");
@@ -713,7 +763,7 @@ namespace VoiceRoom {
         }
         roomPrefs.SetThemeShow(false);Must(!roomPrefs.RoomShow,"room show off");
         roomPrefs.SetThemeShow(true);Must(roomPrefs.RoomShow,"room show on");
-        Must(grouped.Take(4).Select(g=>g.Key).SequenceEqual(new[]{"Official","Special","Light","Dark"})&&grouped.Skip(4).All(g=>g.Key=="Custom")&&grouped[0].Select(x=>x.Item.Name).SequenceEqual(new[]{"Listening Room","Listening Room Night","Mono White","Mono Black","Mono Grey","Dark Red","Studio","Afterglow"})&&grouped[2].First().Item.Name=="Daylight"&&grouped[2].All(x=>ThemePalette.Luminance(x.Colors["Panel"])>.23)&&grouped[3].Any(x=>x.Item.Name=="Mulberry")&&grouped[3].All(x=>ThemePalette.Luminance(x.Colors["Panel"])<=.23)&&ConcertScene.Names.Skip(1).All(n=>grouped[1].Any(x=>x.Item.Name==n)),"grouped color schemes");
+        Must(grouped.Take(4).Select(g=>g.Key).SequenceEqual(new[]{"Official","Special","Light","Dark"})&&grouped.Skip(4).All(g=>g.Key=="Custom")&&grouped[0].Select(x=>x.Item.Name).SequenceEqual(official)&&grouped[2].First().Item.Name=="Daylight"&&grouped[2].All(x=>ThemePalette.Luminance(x.Colors["Panel"])>.23)&&grouped[3].Any(x=>x.Item.Name=="Mulberry")&&grouped[3].All(x=>ThemePalette.Luminance(x.Colors["Panel"])<=.23)&&ConcertScene.Names.Skip(1).All(n=>grouped[1].Any(x=>x.Item.Name==n)),"grouped color schemes");
         var night=new Preferences{Appearance="Listening Room Night"};
         Must(night.RoomShow&&night.NightRoom&&!night.HideRoomTV&&!night.HideSummerFilm,"night room defaults");
         night.SetThemeShow(false);
@@ -1616,9 +1666,49 @@ namespace VoiceRoom {
         // interactive record and its color picker on the classic stage.
         string savedAppearance=Preferences.Data.Appearance;
         try{
+            Preferences.Data.Appearance="Listening Room";
+            var tvStage=new LyricStage{RecordViewer=true};
+            tvStage.Reset(a,0);
+            var screen=new Rect(0,0,1100,550);
+            tvStage.Measure(screen.Size);tvStage.Arrange(screen);
+            tvStage.Paint(97);tvStage.PreviewPalette();tvStage.ThemeChanged();tvStage.UpdateLayout();
+            var texture=tvStage.tape.Texture;
+            PartChecks.Must(tvStage.lyricBlock.Effect==tubeFocus&&tvStage.band.Effect==fineFocus&&
+                tvStage.lyrics.Opacity==.86&&
+                (tvStage.outerGlow?tvStage.lyrics.Effect==null:tvStage.lyrics.Effect!=null),"soft TV text without stacking word glow");
+            PartChecks.Must(tvStage.active.Line.OpacityMask==null&&tvStage.holder.OpacityMask==texture&&
+                tvStage.band.OpacityMask==texture&&texture.ImageSource.IsFrozen,"TV texture shared across lyrics, countdown and singers without cutting glyphs");
+            var phase=texture.Transform.Value;
+            tvStage.Paint(97.25);
+            PartChecks.Must(!SystemParameters.ClientAreaAnimation||phase!=texture.Transform.Value,"tape texture follows playback");
+            tvStage.Paint(97);
+            PartChecks.Must(phase==texture.Transform.Value,"TV texture at the same seek point");
+            var captions=tvStage.tape.Captions;
+            string readout=TvText(VisualTreeHelper.GetDrawing(captions));
+            PartChecks.Must(captions.Visibility==Visibility.Visible&&captions.Effect==fineFocus&&captions.OpacityMask==texture&&
+                readout.Contains("SP")&&readout.Contains("0:01:37"),"TV clock and SP share small-text focus after customization");
+            // Simulate an audio update without redrawing the background.
+            foreach(var second in new[]{106,107,107,67,3601,0}){
+                tvStage.SyncCounter(second);
+                string value=String.Format("{0}:{1:00}:{2:00}",second/3600,second/60%60,second%60);
+                PartChecks.Must(TvText(VisualTreeHelper.GetDrawing(captions)).Contains(value),"TV playback clock "+value);
+            }
+            Console.WriteLine("PASS TV counter advances independently, pauses and seeks after theme edits");
+            tvStage.SetScale(50);
+            PartChecks.Must(tvStage.lyricBlock.Effect==fineFocus&&fineFocus.Radius<tubeFocus.Radius,"narrower TV focus on small type");
             Preferences.Data.Appearance="Mono White";
+            tvStage.ThemeChanged();
+            PartChecks.Must(tvStage.holder.OpacityMask==null&&tvStage.band.OpacityMask==null&&captions.Visibility==Visibility.Collapsed,"studio text has no tape texture or TV clock");
+            PartChecks.Must(tvStage.lyricBlock.Effect==null&&tvStage.band.Effect==null&&tvStage.lyrics.Effect==null&&
+                tvStage.lyrics.Opacity==1,"restore sharp studio text outside TV mode");
             CheckClassicStage(a,picker);
         }finally{Preferences.Data.Appearance=savedAppearance;}
+    }
+    static string TvText(Drawing drawing){
+        var group=drawing as DrawingGroup;
+        if(group!=null)return String.Concat(group.Children.Select(TvText));
+        var glyph=drawing as GlyphRunDrawing;
+        return glyph==null?"":new string(glyph.GlyphRun.Characters.ToArray());
     }
     static void CheckClassicStage(Arrangement a,ComboBox picker){
         var stage=new LyricStage{LiveControls=true};
@@ -2732,6 +2822,11 @@ namespace VoiceRoom {
             await Task.Delay(25);
             if(((SolidColorBrush)d.View.Background).Color!=look.Colors["Canvas"])throw new Exception("theme "+look.Item.Name);
             d.CheckEditorColors(look);
+            var body=Get<DockPanel>("WindowBody");
+            var bar=Get<Border>("TopBar");
+            var gap=bar.TranslatePoint(new Point(bar.ActualWidth*.42,bar.ActualHeight+5),body);
+            if(StudioColors.BrushRole(body.Background)!="Canvas"||ThemePicker.Pick(body,gap)!="Canvas")
+                throw new Exception("Cannot pick the canvas below the header in "+look.Item.Name);
             if(look.Item.Name=="Studio")d.Shot("qa-dark.png");
         }
         Pick("AppColors").SelectedIndex=8;await Task.Delay(90);

@@ -190,6 +190,7 @@ namespace VoiceRoom {
         double dt=railFrame.HasValue?(now-railFrame.Value).TotalSeconds:0;
         railFrame=now;
         double audio=Math.Max(0,Math.Min(slider.Maximum,railDevice.Seconds+railOrigin));
+        if(recordDisplay!=null)recordDisplay.SyncCounter(audio);
         drawingTrack=true;
         try{
             slider.Value=dt<=0||dt>.1||Math.Abs(audio-slider.Value)>.1?audio:

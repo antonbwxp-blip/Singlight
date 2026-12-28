@@ -204,7 +204,7 @@ namespace VoiceRoom {
         }else{
             // Older projects retain their original files. Add the replies
             // only to the instrumental layer, never to the pitch reference.
-            if(!song.SkipHarmonies&&!song.HarmonyBed&&result.Original!=null&&File.Exists(solo)){
+            if(!song.LeadLyricsOnly&&!song.SkipHarmonies&&!song.HarmonyBed&&result.Original!=null&&File.Exists(solo)){
                 foreach(var line in ChoirReplies.Find(song)){
                     token.ThrowIfCancellationRequested();
                     double stop;
@@ -434,7 +434,7 @@ namespace VoiceRoom {
     internal float[] Main,Harmony;
     internal int[] MyEntries,Overlaps;
     internal SingerAttack[] Guards;
-    internal PartPlan(Arrangement arrangement,int mode=0,bool sharedVocal=false,PartAudio audio=null){
+    internal PartPlan(Arrangement arrangement,int mode=0,bool sharedVocal=false,PartAudio audio=null,bool preserveReplies=false){
         VocalsOnly=mode==2;
         var words=arrangement.Words;
         // A centered duet cannot be split by stereo width. Use the assigned
@@ -473,7 +473,27 @@ namespace VoiceRoom {
                 // Fade the voice only, entirely on the Backing side of a
                 // touching pair. Adjacent words of one singer share a ramp,
                 // so short syllables cannot turn a long handoff into a cut.
-                if((assignedSecond||mode==0&&sharedVocal)&&cue-edge>=200*ms){
+                if(preserveReplies&&mode==0){
+                    // Cross the entrance at partial gain. A fade ending at the
+                    // cue can bring the outgoing lead back at full volume.
+                    // Size the ramp for the reply as a whole so it continues
+                    // across short syllables and leaves a full-level sustain.
+                    if(backing){
+                        int last=i;
+                        while(last+1<words.Length&&Arrangement.RoleFor(words[last+1].Role)==PartRole.Backing&&
+                              words[last+1].Start-words[last].End<.25)last++;
+                        int span=Math.Max(0,(int)(words[last].End*Audio.Rate)-cue);
+                        start=Math.Max(0,cue-180*ms);
+                        stop=cue+Math.Min(220*ms,span/2);
+                    }else{
+                        start=edge;
+                        int next=i+1;
+                        while(next<words.Length&&Arrangement.RoleFor(words[next].Role)==PartRole.Me)next++;
+                        int space=next==words.Length?int.MaxValue:(int)(words[next].Start*Audio.Rate)-edge;
+                        stop=edge+Math.Min(235*ms,Math.Max(0,space*3/5));
+                        entries.Add(cue);
+                    }
+                }else if((assignedSecond||mode==0&&sharedVocal)&&cue-edge>=200*ms){
                     // Put the fade inside the gap, preserving the attack and tail.
                     start=backing?cue-120*ms:edge+60*ms;
                     stop=start+60*ms;

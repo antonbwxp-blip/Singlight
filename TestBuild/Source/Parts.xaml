@@ -78,7 +78,9 @@
       </Grid>
       <Border Grid.Row="2" x:Name="CorrectionMenu" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Width="233" Padding="5" CornerRadius="11" Background="{DynamicResource SlPanel}" BorderBrush="{DynamicResource SlEdge}" BorderThickness="1">
        <Border.Effect><DropShadowEffect ShadowDepth="3" BlurRadius="13" Opacity=".28"/></Border.Effect>
+       <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
        <StackPanel KeyboardNavigation.DirectionalNavigation="Cycle" KeyboardNavigation.TabNavigation="Cycle">
+        <Button x:Name="KeepSecond" Style="{StaticResource CorrectionItem}" Tag="&#xE8D6;" Content="Keep second singer…" ToolTip="Preview a new instrumental with the second singer included. Their words are removed only in the new project."/>
         <Button x:Name="Recognize" Style="{StaticResource CorrectionItem}" Tag="&#xE720;" Content="Auto recognize singers" ToolTip="Listen for different singers in this song on your PC. Keeps manual choices. Undo reverses the result."/>
         <Button x:Name="CheckCredits" Style="{StaticResource CorrectionItem}" Tag="&#xE774;" Content="Correct lyrics online" ToolTip="Compare lyrics and singer credits online. Repair timing jumps by matching repeated vocals locally. Corrections need two agreeing sites. Split votes also need a clear majority in a repeated phrase. Edits are protected. Undo reverses the check."/>
         <Button x:Name="CalibrateTiming" Style="{StaticResource CorrectionItem}" Tag="&#xE823;" Content="Auto calibrate timing" ToolTip="Match words to the isolated vocals, using the same voice cues as the Record timeline. Skips manually retimed lines. Undo reverses the changes."/>
@@ -86,6 +88,7 @@
         <TextBlock x:Name="WordTip" TextWrapping="Wrap" Margin="10,2,10,7" FontSize="13" LineHeight="18" Foreground="{DynamicResource SlUiSubtle}"><Run FontWeight="SemiBold" Foreground="{DynamicResource SlUiText}">Click</Run> a word to jump to it.<LineBreak/><Run FontWeight="SemiBold" Foreground="{DynamicResource SlUiText}">Drag</Run> to select words.<LineBreak/><Run FontWeight="SemiBold" Foreground="{DynamicResource SlUiText}">Double-click</Run> a word to edit it.<LineBreak/><Run FontWeight="SemiBold" Foreground="{DynamicResource SlUiText}">Right-click</Run> to delete a word, selection or line. Press Ctrl+Z to undo.</TextBlock>
         <TextBlock x:Name="ParagraphTip" TextWrapping="Wrap" Margin="10,2,10,7" FontSize="13" LineHeight="18" Foreground="{DynamicResource SlUiSubtle}">Select a word and press <Run FontWeight="SemiBold" Foreground="{DynamicResource SlUiText}">Enter</Run> to start a paragraph there. To join two paragraphs, select the first word of the second and press <Run FontWeight="SemiBold" Foreground="{DynamicResource SlUiText}">Backspace</Run>.</TextBlock>
        </StackPanel>
+       </ScrollViewer>
       </Border>
 
      </Grid>

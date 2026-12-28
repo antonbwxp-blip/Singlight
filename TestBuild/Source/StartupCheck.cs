@@ -108,12 +108,17 @@ namespace VoiceRoom {
             Check(Singlight.Video.Palettes.Count(c=>c.Paper)>=6&&Singlight.Video.Palette(null).Name=="Aurora","video palettes");
             Check(panel.FindName("VideoVersions")==null&&panel.FindName("CreateLive")==null,"live-only maker");
         }
+        using(var editor=asm.GetManifestResourceStream("ThemeEditor.xaml")){
+            var customize=(Window)XamlReader.Load(editor);
+            Check(customize.FindName("FindPalettes")!=null&&customize.FindName("PastePalette")!=null,"palette actions");
+            customize.Close();
+        }
         using(var parts=asm.GetManifestResourceStream("Parts.xaml")){
             var livePanel=(FrameworkElement)XamlReader.Load(parts);
             Check(livePanel.FindName("Sheet")!=null&&livePanel.FindName("PreviewPane")==null&&livePanel.FindName("Player")!=null,"Live lyrics sheet");
             Check(livePanel.FindName("Expand")==null&&livePanel.FindName("Songs")!=null&&livePanel.FindName("StageGraphics")==null&&
                 livePanel.FindName("StageArt")==null&&livePanel.FindName("RecordMix")==null,"Live lyrics header");
-            Check(livePanel.FindName("Mode")!=null&&livePanel.FindName("FinalMode")!=null&&livePanel.FindName("CreateVideo")==null&&livePanel.FindName("CalibrateTiming")!=null,"Live lyrics calibration");
+            Check(livePanel.FindName("Mode")!=null&&livePanel.FindName("FinalMode")!=null&&livePanel.FindName("CreateVideo")==null&&livePanel.FindName("CalibrateTiming")!=null&&livePanel.FindName("KeepSecond")!=null,"Live lyrics calibration and second singer");
         }
         using(var stream=asm.GetManifestResourceStream("Studio.xaml")){
             var window=(Window)XamlReader.Load(stream);
@@ -131,6 +136,14 @@ namespace VoiceRoom {
             foreach(string action in new[]{"UpdateMenu","Feedback"})Check(general.IsAncestorOf((System.Windows.Controls.Button)window.FindName(action)),"Settings "+action);
             foreach(string name in new[]{"Feedback","Mic","KeyGroup","SessionWidthGrip","TrackFirst","MonitorLabel","Monitor","PreviewVolume","RecordFull","RecordFullView","FullActions","BackingMode","FinalMode","RecentItems","RecentGroup","RecoverProjects","BackingOriginal","BackingKey","SuggestKey","ProfileOn","DirectorStatus","LearnVoice","ForgetVoice","PhraseList","RackRows","EssentialsOn","SmartAI","UndoSmart","UseAdvice","AutoMic","CaptionVersion","BrandLogo","CreateVideo","TakeExports"})
                 Check(window.FindName(name)!=null,name);
+            var play=(System.Windows.Controls.Button)window.FindName("Play");
+            var full=(System.Windows.Controls.Button)window.FindName("FullPlay");
+            var source=full.GetBindingExpression(System.Windows.Controls.ContentControl.ContentProperty).ParentBinding;
+            Check(source.ElementName==play.Name&&source.Path.Path=="Content","full screen follows playback label");
+            foreach(bool playing in new[]{false,true})foreach(bool processed in new[]{false,true})for(int v=0;v<3;v++){
+                string label=Studio.PlaybackLabel(playing,true,v,processed);
+                Check(label[0]==(playing?'\u2161':'\u25B6'),"playback symbol");
+            }
             window.Close();
         }
         const int rate=48000;

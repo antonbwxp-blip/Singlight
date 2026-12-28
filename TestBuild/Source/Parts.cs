@@ -271,8 +271,12 @@ namespace VoiceRoom {
             var text=book.Active.Words.Select(w=>w.Text).ToArray();
             if(song.ParagraphTimes==null)
                 book.Active.AddParagraphs(SingerCredits.Paragraphs(text,sheets,System.Threading.CancellationToken.None));
-            var map=SingerCredits.Best(text,sheets);
-            if(map!=null)book.Active.Credits(map);
+            if(song.LeadLyricsOnly)book.LookedUp=true;
+            else{
+                var map=SingerCredits.Best(text,sheets);
+                if(map!=null)book.Active.Credits(map);
+                ReplyWords.Suggest(book.Active);
+            }
         }
         var edits=LocalWordEdits.Read(path);
         foreach(var version in book.Versions){

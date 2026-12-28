@@ -722,7 +722,98 @@ namespace VoiceRoom {
         Check(Master.Render(x,null,cfg,n=>{}).Vocal.SequenceEqual(raw)&&x.SequenceEqual(raw),"preserve raw voice");
         Console.WriteLine("PASS learned vocal master, neutral default, confidence, bounds, streaming and dry take");
     }
+    static void BackingChecks(){
+        var song=new Singlight.Project{Title="Test",Duration=28};
+        song.Lines.Add(new Singlight.Line(0,2,"Hello (echo)"){Marks=new[]{0,.5}});
+        song.Lines.Add(new Singlight.Line(2,4,"Again (x2)"));
+        var once=Arrangement.Create(song);
+        Check(!ReplyWords.Find(once,true).Any(x=>x)&&ReplyWords.Find(once,false).Count(x=>x)==1,"single aside needs confirmation, ignore markers");
+        var echo=new Singlight.Project{Duration=12};
+        echo.Lines.Add(new Singlight.Line(0,2,"Sing again"));
+        echo.Lines.Add(new Singlight.Line(2,3,"(again)"));
+        echo.Lines.Add(new Singlight.Line(3,5,"Count to ten"));
+        echo.Lines.Add(new Singlight.Line(5,6,"(to ten!)"));
+        echo.Lines.Add(new Singlight.Line(6,7,"(instrumental)"));
+        Check(ReplyWords.Find(Arrangement.Create(echo),true).Count(x=>x)==3,"recognize separate echo lines");
+        song.Lines.Add(new Singlight.Line(20,23,"Call (answer here!)"){Marks=new[]{0,.4,.7}});
+        song.Lines.Add(new Singlight.Line(25,27,"Back now"));
+        var score=Arrangement.Create(song);
+        var protectedParts=score.Copy();
+        protectedParts.Words[1].Manual=true;protectedParts.Words[5].Voice="Named";protectedParts.Words[6].Cast="Guest";
+        ReplyWords.Suggest(protectedParts);
+        Check(!protectedParts.Words.Any(BackingProject.Back),"keep named and manual choices");
+        ReplyWords.Suggest(score);
+        Check(score.Words.Where(BackingProject.Back).SequenceEqual(new[]{score.Words[1],score.Words[5],score.Words[6]}),"only sung responses");
+        const int r=Audio.Rate;
+        var source=new PartAudio{Music=new float[8*r],Original=Enumerable.Repeat(.25f,8*r).ToArray(),Shared=true};
+        float[] mix=source.Render(new PartPlan(score,0,true));
+        Check(mix[r]==0&&mix[3*r]==.25f&&mix[5*r]==0,"lead removed, reply heard, handoff to lead");
+        var bed=BackingProject.MixReplies(source,score,0,source.Frames);
+        Check(bed[2*r]>.09f&&bed[2*r]<.13f&&bed[4*r-2]==.25f&&bed[4*r+r/8]>0&&bed[4*r+r/2]!=0&&bed[6*r]==0,
+            "partial gain on the backing cue and natural release");
+        for(int k=2*r-r/2;k<2*r+r/2;k+=2)
+            Check(bed[k+2]>=bed[k]&&bed[k+2]-bed[k]<.00003f,"smooth backing entrance");
+        var split=score.Copy();
+        split.Words[1].End=1.05;
+        var tail=split.Words[1].Copy();tail.Start=1.05;tail.End=2;
+        split.Words=split.Words.Take(2).Concat(new[]{tail}).Concat(split.Words.Skip(2)).ToArray();
+        var slice=BackingProject.MixReplies(source,split,r,r/2);
+        Check(slice.SequenceEqual(bed.Skip(2*r).Take(r))&&slice.Last()==.25f,"preview and rebuilt entry agree across short syllables");
+        // The incoming lead follows a quiet 100 ms gap just before its cue.
+        // Its first sound must be absent from both the direct mix and decay.
+        var voice=Enumerable.Repeat(.2f,8*r).ToArray();
+        Array.Clear(voice,4*r-r/5,r/5);
+        source.Lead=voice;
+        var withoutLead=BackingProject.MixReplies(source,split,0,source.Frames);
+        for(int j=4*r;j<5*r;j++)source.Original[j]=.85f;
+        var withLead=BackingProject.MixReplies(source,split,0,source.Frames);
+        Check(withoutLead.SequenceEqual(withLead)&&withLead[4*r-r/2]>.2f&&Math.Abs(withLead[4*r])<.1f,
+            "end backing in the vocal gap before a fresh lead");
+        Check(BackingProject.MixReplies(source,split,2*r-r/4,r).SequenceEqual(withLead.Skip(4*r-r/2).Take(2*r)),
+            "preview crossing a detected gap matches export");
+        source.Lead=Enumerable.Repeat(.2f,8*r).ToArray();
+        Check(BackingProject.MixReplies(source,split,0,source.Frames)[4*r-2]==.25f,"preserve sustained voice without a gap");
+        // A wide early singer continues under a centered reply whose printed
+        // end falls in the middle of the sound. Keep the latter until it tails off.
+        var overlap=new Arrangement{Words=new[]{
+            new PartWord{Start=0,End=.5},new PartWord{Start=.5,End=1,Role=PartRole.Backing},
+            new PartWord{Start=1,End=1.5,Role=PartRole.Backing},new PartWord{Start=1.5,End=2,Role=PartRole.Backing},
+            new PartWord{Start=2,End=4}}};
+        var pair=new PartAudio{Music=new float[8*r],Original=new float[8*r],Shared=true};
+        for(int j=0;j<4*r;j++){
+            float wide=.14f*(float)Math.Sin(j*2*Math.PI*440/r);
+            float reply=j>r*1.4&&j<r*3.2?.22f*(float)Math.Sin(j*2*Math.PI*2400/r):0;
+            pair.Original[2*j]=wide+reply;pair.Original[2*j+1]=reply;
+        }
+        var held=BackingProject.MixReplies(pair,overlap,0,4*r);
+        Check(held.Take(2*r).All(v=>v==0)&&held.Skip(5*r).Take(r/2).Max()>.18&&held.Skip(7*r).All(v=>v==0),
+            "shared reply detected after lead and sustained across the cue");
+        Check(BackingProject.MixReplies(pair,overlap,5*r/2,r).SequenceEqual(held.Skip(5*r).Take(2*r)),
+            "seek into overlap matches the complete render");
+        score.Words[2].BreakBefore=true;
+        score.Words[2].Role=score.Words[3].Role=PartRole.Backing;
+        score.Words[4].Guessed=true;
+        var lead=BackingProject.LeadSheet(song,score);
+        var after=Arrangement.Create(lead);
+        Check(lead.LeadLyricsOnly&&lead.BackingCues.Length==10&&after.Words.Length==4&&
+            after.Words[0].End==1&&after.Words[1].Start==20&&after.Words[1].End==21.2&&
+            after.Words[1].Guessed&&after.Words[1].BreakBefore&&after.Words.All(w=>!BackingProject.Back(w)),
+            "preserve exact timings, uncertainty and paragraph across deleted row");
+        Check(song.Title=="Test"&&song.Lines.Count==4&&!song.LeadLyricsOnly&&score.Words.Length==9,"keep source project and arrangement");
+        var gaps=new InstrumentalSkips{BackingCues=lead.BackingCues};
+        gaps.Add(0,1,28);gaps.Add(20,21.2,28);
+        Check(gaps.SongFrame(20*r)==20*r,"do not skip backing replies when recording");
+        Check(Studio.IntroCue(true,20,28,0,lead.BackingCues)==0,"do not skip a backing intro");
+        foreach(var role in new[]{PartRole.Me,PartRole.Backing}){
+            foreach(var word in score.Words)word.Role=role;
+            bool rejected=false;
+            try{BackingProject.LeadSheet(song,score);}catch(InvalidOperationException){rejected=true;}
+            Check(rejected,"require both singers for a copy");
+        }
+        Console.WriteLine("PASS second singer detection, backing mix and non-destructive lead-only project");
+    }
     internal static void Run(){
+        BackingChecks();
         var keys=new Preferences();
         string aKey=System.IO.Path.GetFullPath("Song A.singlight"),bKey=aKey+"2";
         keys.RememberKey(aKey,-5);keys.RememberKey(bKey,3);

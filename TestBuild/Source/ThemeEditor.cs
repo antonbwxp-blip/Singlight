@@ -30,6 +30,146 @@ namespace VoiceRoom {
         if(s.Length!=6||!int.TryParse(s,NumberStyles.AllowHexSpecifier,CultureInfo.InvariantCulture,out n))return false;
         c=Color.FromRgb((byte)(n>>16),(byte)(n>>8),(byte)n);return true;
     }
+    internal static bool TryPalette(string text,out Color[] palette){
+        palette=null;
+        if(String.IsNullOrWhiteSpace(text)||text.Length>2048)return false;
+        var parts=System.Text.RegularExpressions.Regex.Split(text.Trim().Replace(@"\#","#"),@"\s*[,;]\s*|\s+");
+        if(parts.Length<2||parts.Length>32)return false;
+        var parsed=new Color[parts.Length];
+        for(int i=0;i<parts.Length;i++)if(!Parse(parts[i],out parsed[i]))return false;
+        palette=parsed;return true;
+    }
+    // Keep the original swatch when it reads clearly. Otherwise tint it toward
+    // the higher-contrast endpoint just enough to work on the chosen surface.
+    static Color Readable(Color ink,Color paper,double ratio=4.5){
+        double bg=Luminance(paper);
+        var target=bg>.23?Colors.Black:Colors.White;
+        for(int step=0;step<=20;step++){
+            var c=StudioColors.Blend(ink,target,step/20.0);
+            double fg=Luminance(c);
+            if(Math.Max(fg,bg)>=ratio*Math.Min(fg,bg))return c;
+        }
+        return target;
+    }
+    // Perceptual lightness (CIE L*) lets a red and a yellow occupy the same
+    // visual step even when their RGB averages or HSL lightness differ.
+    static double ToneOf(Color c){
+        double y=Luminance(c)-.05;
+        return y<=.008856?903.3*y:116*Math.Pow(y,1.0/3)-16;
+    }
+    static Color AtTone(Color paint,double tone,double strength){
+        byte grey=(byte)Math.Round(255*(tone/100));
+        Color tint=StudioColors.Blend(Color.FromRgb(grey,grey,grey),paint,strength);
+        if(Math.Abs(ToneOf(tint)-tone)<.001)return tint;
+        bool lighter=ToneOf(tint)<tone;
+        Color end=lighter?Colors.White:Colors.Black;
+        double lo=0,hi=1;
+        for(int i=0;i<10;i++){
+            double mid=(lo+hi)/2;
+            if((ToneOf(StudioColors.Blend(tint,end,mid))<tone)==lighter)lo=mid;
+            else hi=mid;
+        }
+        return StudioColors.Blend(tint,end,(lo+hi)/2);
+    }
+    static double HueDistance(Color a,Color b){
+        double d=Math.Abs(Hsl(a)[0]-Hsl(b)[0]);
+        return Math.Min(d,360-d)/180;
+    }
+    internal static Color[] ApplyPalette(Color[] source,Color[] palette,Color[] guide=null){
+        guide=guide??source;
+        var result=(Color[])source.Clone();
+        var scale=palette.Distinct().OrderBy(ToneOf).ToArray();
+        Func<string,int> index=k=>Array.IndexOf(Keys,k);
+        bool light=Luminance(guide[index("Panel")])>.23;
+        // Match the existing scheme's primary and secondary families to the new
+        // swatches. Favor a different hue for roles that had one in the guide.
+        Color accent=guide[index("Accent")],second=guide[index("Second")];
+        Color primary=scale.OrderBy(c=>Math.Abs(ToneOf(c)-ToneOf(accent))-.12*Hsl(c)[1]).First();
+        double separation=HueDistance(accent,second)*Math.Min(1,Math.Min(Hsl(accent)[1],Hsl(second)[1])/35);
+        Color secondary=scale.OrderBy(c=>Math.Abs(ToneOf(c)-ToneOf(second))-55*separation*HueDistance(primary,c)).First();
+        // Start with actual swatches. A weighted average collapsed distinct
+        // earth-tone palettes into almost identical gray surfaces.
+        var tones=scale.ToDictionary(c=>c,ToneOf);
+        var end=light?scale.Reverse().ToArray():scale;
+        Color baseTint=end[0],face=end[Math.Min(1,end.Length-1)];
+        if(Hsl(baseTint)[1]<5)baseTint=StudioColors.Blend(baseTint,face,.38);
+        Func<double,double,double,double> clamp=(v,min,max)=>Math.Max(min,Math.Min(max,v));
+        Func<string,double> depth=key=>ToneOf(guide[index(key)]);
+        double canvas=light?clamp(ToneOf(baseTint),71,91):clamp(ToneOf(baseTint)*.43,6,24);
+        double guideCanvas=depth("Canvas");
+        // Transfer the guide's relative relief onto the new base, with room
+        // for labels on very dark, very pale or low-contrast input palettes.
+        Action<string,double,double> surface=(key,min,max)=>{
+            double relief=depth(key)-guideCanvas;
+            double tone=clamp(canvas+relief,min,max);
+            result[index(key)]=AtTone(baseTint,tone,1);
+        };
+        surface("Canvas",0,100);
+        surface("Panel",light?Math.Max(88,canvas+5):9,light?97:30);
+        surface("Tray",light?76:11,light?94:32);
+        surface("Inset",light?70:7,light?92:30);
+        double faceTone=clamp(tones[face],light?70:16,light?90:39);
+        double guided=clamp(canvas+depth("Control")-guideCanvas,light?70:16,light?90:39);
+        if(Math.Abs(guided-faceTone)>12)faceTone+=(guided-faceTone)*.25;
+        result[index("Control")]=AtTone(face,faceTone,1);
+        Action<string,Color,double,double> tint=(roles,swatch,strength,pull)=>{
+            foreach(string key in roles.Split(' ')){
+                int i=index(key);
+                double tone=ToneOf(guide[i]);
+                double delta=Math.Max(-16,Math.Min(16,ToneOf(swatch)-tone));
+                double target=tone+delta*pull;
+                double colorfulness=strength*(.80+.20*Math.Min(1,Hsl(guide[i])[1]/45));
+                result[i]=AtTone(swatch,target,colorfulness);
+            }
+        };
+        tint("Line SwitchOff",baseTint,.75,.32);
+        tint("SliderShadow ToggleShadow TabShadow TabRim TabHighlight",baseTint,.40,.12);
+        tint("IndicatorOff RecordingOff",baseTint,.32,.08);
+        tint("AccentWash",primary,.68,.26);
+        tint("SecondWash",secondary,.68,.26);
+        tint("Accent SmartButton LivePreview",primary,1,.90);
+        tint("Second",secondary,1,.86);
+        // Spread similarly bright swatches across details instead of picking
+        // the same nearest color for every control. Limit changes of depth.
+        var uses=scale.ToDictionary(c=>c,c=>0);
+        foreach(string key in new[]{"BrandTile","RecordPaper","Slider","SwitchOn","Handle","Coral","RepeatLight","TabTrack","Track","Edge"}){
+            int i=index(key);
+            double tone=ToneOf(guide[i]);
+            Color nearest=scale.OrderBy(c=>Math.Abs(tones[c]-tone)+uses[c]*12).First();
+            uses[nearest]++;
+            bool muted=key=="TabTrack"||key=="Track"||key=="Edge";
+            result[i]=muted?AtTone(nearest,tone+.35*clamp(tones[nearest]-tone,-20,20),.85):
+                Math.Abs(tones[nearest]-tone)<=10?nearest:AtTone(nearest,tone,.94);
+        }
+        // Independent singer inks, recording light and warning colors survive.
+        Color ink=light?scale.First():scale.Last();
+        tint("Text UiText ButtonText Subtle UiSubtle FolderIcon GearIcon",ink,.90,.46);
+        tint("UiAccent UiAccentText AccentText",primary,.94,.20);
+        tint("UiSecond",secondary,.94,.20);
+        tint("SmartText LivePreviewText OnAccent OnSecond OnCoral RecordLogo BrandMark",ink,.52,.08);
+        Action<string,string,double> ensure=(keys,background,ratio)=>{
+            foreach(string key in keys.Split(' ')){
+                int i=index(key);
+                result[i]=Readable(result[i],result[index(background)],ratio);
+            }
+        };
+        ensure("UiText UiSubtle UiAccent UiAccentText UiSecond Text Subtle AccentText","Panel",4.5);
+        ensure("UiText UiSubtle UiAccent UiAccentText UiSecond Text Subtle","Canvas",4.5);
+        ensure("ButtonText GearIcon FolderIcon","Control",4.5);
+        ensure("Slider","Track",3);
+        ensure("Handle","Panel",3);
+        ensure("SwitchOn","SwitchOff",2);
+        int lamp=index("RepeatLight"),off=index("IndicatorOff");
+        for(int j=0;j<20&&Luminance(result[lamp])<2*Luminance(result[off]);j++){
+            if(ToneOf(result[lamp])<85)result[lamp]=StudioColors.Blend(result[lamp],Colors.White,.10);
+            else result[off]=StudioColors.Blend(result[off],Colors.Black,.10);
+        }
+        foreach(string key in new[]{"OnAccent","OnSecond","OnCoral","LivePreviewText","SmartText","RecordLogo","BrandMark"}){
+            int i=index(key);
+            result[i]=Readable(result[i],result[Against[i]]);
+        }
+        return result;
+    }
     internal static Color[] Read(StudioColors.Look look){
         return Keys.Select(k=>look.Colors[k]).ToArray();
     }
@@ -465,6 +605,7 @@ namespace VoiceRoom {
         internal Ranges Levels;
     }
     readonly Stack<Edit> undo=new Stack<Edit>();
+    readonly Color[] paletteGuide;
     int shadow;
     readonly Slider handleShadow;
     readonly Slider brightness,contrast,whites,highlights,blacks,shadows,themeSat;
@@ -561,10 +702,26 @@ namespace VoiceRoom {
             ApplyTones();
         };
         bool custom=ThemePalette.CustomBase(preset.Item.Name)!=null;
+        // Freeze the guide across previews. Saved user themes supply their own
+        // shading, while built-in schemes keep their original reference values.
+        paletteGuide=ThemePalette.Read(custom?selected:preset);
         string saveLabel=custom?"Save changes":"Confirm";
         Btn("Save").Content=saveLabel;
         Btn("Save").ToolTip=custom?"Update "+preset.Item.Name+" in the color scheme list.":"Save edits to this color scheme.";
         var nameBox=Find<TextBox>("ThemeName");
+        Btn("PastePalette").Click+=delegate{PastePalette(false);};
+        Btn("FindPalettes").Click+=delegate{
+            const string link="https://hueframe-palettes.antonbwxp.chatgpt.site/#studio";
+            try{
+                using(System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(link){UseShellExecute=true})){}
+            }catch(System.ComponentModel.Win32Exception){
+                Notice("Could not open your browser. Visit "+link);
+            }
+        };
+        win.PreviewKeyDown+=(s,e)=>{
+            if(e.Key==Key.V&&Keyboard.Modifiers==ModifierKeys.Control&&!nameBox.IsKeyboardFocusWithin)
+                e.Handled=PastePalette(hex.IsKeyboardFocusWithin);
+        };
         var namePanel=Find<FrameworkElement>("NamePanel");
         Btn("SaveAs").Click+=delegate{
             bool open=namePanel.Visibility!=Visibility.Visible;
@@ -759,6 +916,24 @@ namespace VoiceRoom {
             done(confirmed);
         };
         win.Show();
+    }
+    bool PastePalette(bool editingHex){
+        string text;
+        try{text=Clipboard.GetText();}
+        catch(ExternalException){Notice("The clipboard is busy. Try pasting again.");return true;}
+        Color single;
+        if(editingHex&&ThemePalette.Parse(text,out single))return false;
+        Color[] palette;
+        if(!ThemePalette.TryPalette(text,out palette)){
+            Notice("Copy 2–32 colors like #DEA265, #C69031, then paste again.");
+            return true;
+        }
+        var next=ThemePalette.ApplyPalette(colors,palette,paletteGuide);
+        Remember();
+        tones=next.Select(c=>new Tone(c,0,0)).ToArray();
+        lightOffset=contrastOffset=0;levels=new Ranges();
+        ApplyTones();
+        return true;
     }
     void Notice(string s){
         Text("Message").Text=s;Text("Message").Visibility=s.Length==0?Visibility.Collapsed:Visibility.Visible;

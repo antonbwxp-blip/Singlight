@@ -206,6 +206,25 @@ namespace VoiceRoom {
     readonly Grid band=new Grid{VerticalAlignment=VerticalAlignment.Top,IsHitTestVisible=false};
     readonly Cue mine=new Cue(),second=new Cue(),solo=new Cue();
     readonly StackPanel lyricBlock=new StackPanel{Width=WidthUnits};
+    // The Viewbox scales this small spot with the TV image. Keep the tape
+    // texture and scanlines above the softly focused lettering.
+    static readonly BlurEffect tubeFocus=TubeFocus(2.15),fineFocus=TubeFocus(2.0);
+    static BlurEffect TubeFocus(double radius){
+        var blur=new BlurEffect{Radius=radius,KernelType=KernelType.Gaussian};
+        blur.Freeze();return blur;
+    }
+    void TelevisionInk(bool visible){
+        // Give small captions a narrower beam to keep their counters open.
+        band.Effect=visible?fineFocus:null;
+        lyricBlock.Effect=visible?(textSize<30?fineFocus:tubeFocus):null;
+        lyrics.Opacity=visible?.86:1;
+        // The optional per-word glow already supplies its own light.
+        if(!visible||outerGlow){lyrics.Effect=null;return;}
+        var wash=lyrics.Effect as DropShadowEffect;
+        if(wash!=null&&wash.Color==unsungInk.Color)return;
+        wash=new DropShadowEffect{Color=unsungInk.Color,Direction=0,ShadowDepth=1.6,BlurRadius=9,Opacity=.36};
+        wash.Freeze();lyrics.Effect=wash;
+    }
     readonly Grid countSlot=new Grid{Height=62,IsHitTestVisible=false};
     bool duet;
     // Use audio time, including on seeks. Bridge short breaths without
@@ -967,7 +986,8 @@ namespace VoiceRoom {
         static readonly Brush surround=PaletteItem.Solid(Color.FromRgb(28,26,24));
         static readonly Brush smokedGlass=PaletteItem.Solid(Color.FromArgb(70,60,24,18));
         static readonly Brush pilot=PaletteItem.Solid(Color.FromRgb(251,184,126));
-        static readonly Brush ink=PaletteItem.Solid(Color.FromArgb(165,255,211,178));
+        // The corner readout sits beneath the darkest part of the glass.
+        static readonly Brush ink=PaletteItem.Solid(Color.FromArgb(224,255,211,178));
         static readonly Pen noise=new Pen(PaletteItem.Solid(Color.FromArgb(53,255,231,200)),1);
         static Television(){noise.Freeze();}
         static readonly Brush scan=Scan();
@@ -975,7 +995,7 @@ namespace VoiceRoom {
             var lines=new DrawingGroup();
             using(var dc=lines.Open()){
                 dc.DrawRectangle(Brushes.Transparent,null,new Rect(0,0,6,6));
-                dc.DrawRectangle(PaletteItem.Solid(Color.FromArgb(38,10,6,4)),null,new Rect(0,0,6,1.8));
+                dc.DrawRectangle(PaletteItem.Solid(Color.FromArgb(17,10,6,4)),null,new Rect(0,0,6,1.5));
             }
             var b=new DrawingBrush(lines){Viewport=new Rect(0,0,6,6),ViewportUnits=BrushMappingMode.Absolute,TileMode=TileMode.Tile};
             b.Freeze();return b;
@@ -988,24 +1008,84 @@ namespace VoiceRoom {
             b.GradientStops.Add(new GradientStop(Color.FromArgb(0,255,202,161),1));
             b.Freeze();return b;
         }
+        // One low-contrast luminance pattern for all TV lettering. Only its
+        // phase moves, so the letter contours and word timing stay intact.
+        const int grainWidth=256,grainHeight=160;
+        static readonly Lazy<BitmapSource> grain=new Lazy<BitmapSource>(MakeGrain);
+        static BitmapSource MakeGrain(){
+            var noise=new Random(448);
+            var pixels=new uint[grainWidth*grainHeight];
+            for(int y=0;y<grainHeight;y++){
+                double d=(y-grainHeight*.5)/6;
+                double band=10*Math.Exp(-d*d)+noise.Next(5);
+                double streak=0;
+                for(int x=0;x<grainWidth;x++){
+                    streak=noise.Next(42)==0?noise.Next(7,15):streak*.88;
+                    int dim=(int)Math.Min(24,band+streak+noise.Next(7));
+                    pixels[y*grainWidth+x]=(uint)(255-dim)<<24;
+                }
+            }
+            var bitmap=BitmapSource.Create(grainWidth,grainHeight,96,96,PixelFormats.Pbgra32,null,pixels,grainWidth*4);
+            bitmap.Freeze();return bitmap;
+        }
+        ImageBrush texture;
+        internal ImageBrush Texture{
+            get{
+                if(texture==null){
+                    texture=new ImageBrush(grain.Value){TileMode=TileMode.Tile,ViewportUnits=BrushMappingMode.Absolute,
+                        Viewport=new Rect(0,0,grainWidth,grainHeight),Transform=new TranslateTransform()};
+                }
+                return texture;
+            }
+        }
         static readonly Typeface mono=new Typeface("Consolas");
-        FormattedText Stamp(string s){
+        static FormattedText Stamp(string s){
             return new FormattedText(s,System.Globalization.CultureInfo.InvariantCulture,System.Windows.FlowDirection.LeftToRight,mono,31,ink);
         }
-        readonly FormattedText speed;
-        FormattedText counter;
+        // Keep the two corner captions in focus with the singer labels,
+        // without softening the glass, scanlines or turntable above them.
+        internal sealed class Readout:FrameworkElement {
+            internal readonly DrawingGroup Text=new DrawingGroup();
+            protected override void OnRender(DrawingContext dc){
+                var r=Frame(ActualWidth,ActualHeight);
+                if(r.Width<=0||r.Height<=0)return;
+                dc.PushTransform(new MatrixTransform(r.Width/1774,0,0,r.Height/887,r.Left,r.Top));
+                dc.DrawDrawing(Text);
+                dc.Pop();
+            }
+        }
+        internal readonly Readout Captions;
         int stamp=-1;
         double clock;
         readonly bool front;
         internal bool Night,LampOff;
         internal Television(bool overlay){
             front=overlay;IsHitTestVisible=false;Visibility=Visibility.Collapsed;
-            if(front)speed=Stamp("SP");
+            if(front)Captions=new Readout{Effect=fineFocus,IsHitTestVisible=false,Visibility=Visibility.Collapsed};
+        }
+        // Advance the readout independently of layout and the repeating film.
+        internal void SetCounter(double time){
+            int second=(int)Math.Max(0,time);
+            if(!front||second==stamp)return;
+            var counter=Stamp(String.Format("{0}:{1:00}:{2:00}",second/3600,second/60%60,second%60));
+            var speed=Stamp("SP");
+            using(var dc=Captions.Text.Open()){
+                dc.PushOpacity(.10);
+                dc.DrawText(speed,new Point(450,118));
+                dc.DrawText(counter,new Point(1202,118));
+                dc.Pop();
+                dc.DrawText(speed,new Point(448,118));
+                dc.DrawText(counter,new Point(1200,118));
+            }
+            stamp=second;
         }
         internal void Tick(double time){
             clock=Math.Max(0,time);
-            if(front&&stamp!=(int)clock){
-                stamp=(int)clock;counter=Stamp(String.Format("{0}:{1:00}:{2:00}",stamp/3600,stamp/60%60,stamp%60));
+            if(texture!=null){
+                var shift=(TranslateTransform)texture.Transform;
+                double phase=SystemParameters.ClientAreaAnimation?clock:0;
+                shift.X=phase*56%grainWidth;
+                shift.Y=phase*18%grainHeight;
             }
             InvalidateVisual();
         }
@@ -1025,7 +1105,6 @@ namespace VoiceRoom {
                     dc.DrawGeometry(exposure,null,glass);
                     dc.Pop();
                 }
-                dc.DrawGeometry(vignette,null,glass);
                 dc.DrawEllipse(pilot,null,new Point(1355,781.5),3.6,3.6);
                 dc.Pop();
                 return;
@@ -1033,8 +1112,8 @@ namespace VoiceRoom {
             dc.PushTransform(new MatrixTransform(r.Width/1774,0,0,r.Height/887,r.Left,r.Top));
             Pressing.Draw(dc,clock,true);
             dc.PushClip(glass);
-            dc.DrawText(speed,new Point(448,118));
-            if(counter!=null)dc.DrawText(counter,new Point(1200,118));
+            // Light from the film, lettering and clock passes through the same glass.
+            dc.DrawGeometry(vignette,null,glass);
             dc.DrawRectangle(scan,null,new Rect(368,62,1040,688));
             dc.DrawRectangle(roll,null,new Rect(368,clock*92%928-170,1040,216));
             // Short tracking streaks near the bottom of the tape, not on the words.
@@ -1426,6 +1505,7 @@ namespace VoiceRoom {
         Grid.SetRowSpan(room,2);body.Children.Add(room);
         Grid.SetRowSpan(backdrop,2);body.Children.Add(backdrop);
         body.Children.Add(band);Grid.SetRow(holder,1);body.Children.Add(holder);
+        Grid.SetRowSpan(tape.Captions,2);body.Children.Add(tape.Captions);
         Grid.SetRowSpan(tape,2);body.Children.Add(tape);
         Child=body;
         holder.Margin=new Thickness(14,0,14,0);
@@ -1864,11 +1944,14 @@ namespace VoiceRoom {
             tv.LampOff=room.LampOff=Preferences.Data.RoomLampOff;
             tv.InvalidateVisual();room.InvalidateVisual();
         }
-        tv.Visibility=tape.Visibility=television?Visibility.Visible:Visibility.Collapsed;
+        tv.Visibility=tape.Visibility=tape.Captions.Visibility=television?Visibility.Visible:Visibility.Collapsed;
+        // holder includes the countdown and lyrics. The duet labels live in band.
+        holder.OpacityMask=band.OpacityMask=tape.Captions.OpacityMask=television?tape.Texture:null;
+        TelevisionInk(television);
         room.Visibility=listening&&!television?Visibility.Visible:Visibility.Collapsed;
         Grid.SetRow(holder,television?0:1);Grid.SetRowSpan(holder,television?2:1);
         tv.Project(lastTime,television&&!Preferences.Data.HideSummerFilm,cover.Exporting);
-        if(television)tape.Tick(lastTime);
+        if(television){tape.SetCounter(lastTime);tape.Tick(lastTime);}
         cover.Visibility=listening?Visibility.Hidden:Visibility.Visible;
         backdrop.Opacity=listening?(tv.Night?.065:.16):1;
         bool artwork=scene==0?!Preferences.Data.HideStudioArtwork:Preferences.Data.SceneArtwork;
@@ -2249,12 +2332,16 @@ namespace VoiceRoom {
             playback==null?(int)(seconds*Audio.Rate)*2:playback.Samples,playback==null?1:playback.Volume);
         DrawBackdrop(seconds);
     }
+    internal void SyncCounter(double seconds){
+        if(tape.Visibility==Visibility.Visible)tape.SetCounter(seconds);
+    }
     internal void Paint(double seconds,Device playback=null,OutputWindow exportAudio=null,bool directClock=false,bool recording=false,double clockOrigin=0){
         if(score==null)return;
         // Record and backing preview already pass an absolute device position.
         // Sampling again after layout can bake a whole audio buffer into the offset.
         double deviceAtTick=directClock?seconds-clockOrigin:playback==null?0:playback.Seconds;
         lastTime=seconds;
+        SyncCounter(seconds);
         bool scene=recording&&RecordViewer&&playback!=null&&!playback.Ended&&IsVisible;
         if(moving!=null&&(moving!=playback||playback.Ended||animateScene!=scene||Math.Abs(seconds-renderTime)>=.10))StopMotion();
         if(!scene||moving==null)DrawScene(seconds,playback,exportAudio);
