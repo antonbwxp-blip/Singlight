@@ -58,26 +58,40 @@ namespace VoiceRoom {
             Colors["SmartText"]=Colors["OnAccent"];
 
             Colors["RecordSecond"]=Colors["SheetSecond"]=Colors["Second"];
-            if(name=="Listening Room"){
-                Colors["RecordMe"]=Color.FromRgb(238,177,125);
-                Colors["RecordSecond"]=Color.FromRgb(239,139,128);
-                Colors["RepeatLight"]=Color.FromRgb(197,125,82);
-            }
             Colors["SheetMe"]=Colors["AccentText"];
             Colors["SheetSelection"]=SelectionColor(Colors["Accent"],Colors["Panel"]);
             Colors["LivePreview"]=Colors["Accent"];
             Colors["LivePreviewText"]=Colors["OnAccent"];
             Colors["FolderIcon"]=Colors["Second"];
             Colors["GearIcon"]=Colors["Text"];
-            bool darkLogo=name=="Listening Room"||name=="Dark Red"||name=="Mono Black";
+            bool darkLogo=name=="Dark Red"||name=="Mono Black";
             Colors["BrandTile"]=darkLogo?Colors["Text"]:Color.FromRgb(255,137,111);
-            Colors["BrandMark"]=name=="Listening Room"?Colors["Accent"]:darkLogo?Colors["Canvas"]:Color.FromRgb(37,27,35);
+            Colors["BrandMark"]=darkLogo?Colors["Canvas"]:Color.FromRgb(37,27,35);
+            if(name=="Listening Room"){
+                Colors["BrandTile"]=Colors["Handle"];
+                Colors["BrandMark"]=Colors["OnSecond"];
+                Colors["RepeatLight"]=Color.FromRgb(191,127,82);
+                // Brass and rose on the cream sheet, independent of the TV and controls.
+                Colors["SheetMe"]=Color.FromRgb(133,96,28);
+                Colors["SheetSecond"]=Color.FromRgb(164,62,88);
+                Colors["PlayedInk"]=Color.FromRgb(25,15,13);
+                Colors["SheetSelection"]=Color.FromRgb(0,90,151);
+                Colors["RecordMe"]=Color.FromRgb(233,200,162);
+                Colors["RecordSecond"]=Color.FromRgb(231,170,226);
+            }
+            else if(name==NightRoom){
+                Colors["BrandTile"]=Colors["Accent"];
+                Colors["BrandMark"]=Colors["Canvas"];
+                Colors["RepeatLight"]=Color.FromRgb(230,208,181);
+                // The automatic warm selection looks too close to the lead singer.
+                Colors["SheetSelection"]=Color.FromRgb(241,166,190);
+            }
             Colors["TabTrack"]=Colors["Track"];
             Colors["TabShadow"]=System.Windows.Media.Colors.Black;
             Colors["TabRim"]=System.Windows.Media.Colors.White;
-            Colors["TabHighlight"]=System.Windows.Media.Colors.White;
+            Colors["TabHighlight"]=name==NightRoom?Colors["Accent"]:System.Windows.Media.Colors.White;
             Colors["SwitchOff"]=Colors["Tray"];
-            Colors["SwitchOn"]=DefaultSwitchOn(Colors["Accent"],Colors["Tray"],Colors["Text"]);
+            Colors["SwitchOn"]=name=="Listening Room"?Colors["Slider"]:DefaultSwitchOn(Colors["Accent"],Colors["Tray"],Colors["Text"]);
             Colors["SliderShadow"]=Colors["ToggleShadow"]=System.Windows.Media.Colors.Black;
             Colors["LeadIn"]=leadIn==null?(Colors["Panel"].R>145?Color.FromRgb(64,64,64):Color.FromRgb(208,208,208)):
                 (Color)ColorConverter.ConvertFromString("#"+leadIn);
@@ -231,39 +245,39 @@ namespace VoiceRoom {
         return look;
     }
     static Look MonoGrey(){
-        var look=new Look("Mono Grey","C8C8C8 CFCFCF BDBDBD B5B5B6 B5B5B6 C9CBCE B9BDC0 CCCCCC EAEAED 646464 667080 FFFFFF 828C96 B1B1B2 C0C4CA 768397 C8C8C8 A3A3A3 EDEEF0 718297 FFFFFF B7B7B7",
-            pending:"F2F3F3",accentText:"818181",leadIn:"F8F8F8",recordPaper:"EAEAEB",recordLogo:"6D6B75",playedInk:"82878A",vinyl:"CCCDD0");
-        look.Colors["RecordingLight"]=(Color)ColorConverter.ConvertFromString("#E6AEAF");
-        look.Colors["RecordingOff"]=(Color)ColorConverter.ConvertFromString("#90989B");
-        look.Colors["LivePreview"]=(Color)ColorConverter.ConvertFromString("#FFFFFF");
-        look.Colors["LivePreviewText"]=(Color)ColorConverter.ConvertFromString("#828C96");
-        look.Colors["SliderShadow"]=(Color)ColorConverter.ConvertFromString("#2F2F2F");
-        look.Colors["ToggleShadow"]=(Color)ColorConverter.ConvertFromString("#777777");
-        look.Colors["RepeatLight"]=(Color)ColorConverter.ConvertFromString("#FEFEFE");
-        look.Colors["RecordMe"]=(Color)ColorConverter.ConvertFromString("#FFFFFF");
-        look.Colors["RecordSecond"]=(Color)ColorConverter.ConvertFromString("#F5F6F6");
-        look.Colors["SheetMe"]=(Color)ColorConverter.ConvertFromString("#AEAEAE");
-        look.Colors["SheetSecond"]=(Color)ColorConverter.ConvertFromString("#EDEDED");
-        look.Colors["SheetSelection"]=(Color)ColorConverter.ConvertFromString("#F6F6F6");
-        look.Colors["SmartButton"]=(Color)ColorConverter.ConvertFromString("#B4B4B4");
-        look.Colors["SmartText"]=(Color)ColorConverter.ConvertFromString("#717171");
-        look.Colors["SwitchOn"]=(Color)ColorConverter.ConvertFromString("#DCDCDC");
-        look.Colors["SwitchOff"]=(Color)ColorConverter.ConvertFromString("#ABADB2");
-        look.Colors["TabTrack"]=(Color)ColorConverter.ConvertFromString("#B1B1B1");
-        look.Colors["TabShadow"]=(Color)ColorConverter.ConvertFromString("#777777");
-        look.Colors["TabRim"]=(Color)ColorConverter.ConvertFromString("#FFFFFF");
-        look.Colors["UiText"]=(Color)ColorConverter.ConvertFromString("#808080");
-        look.Colors["UiSubtle"]=(Color)ColorConverter.ConvertFromString("#848484");
-        look.Colors["UiAccent"]=(Color)ColorConverter.ConvertFromString("#FFFFFF");
-        look.Colors["UiSecond"]=(Color)ColorConverter.ConvertFromString("#66717D");
-        look.Colors["UiAccentText"]=(Color)ColorConverter.ConvertFromString("#939393");
-        look.Colors["FolderIcon"]=(Color)ColorConverter.ConvertFromString("#515862");
-        look.Colors["ButtonText"]=(Color)ColorConverter.ConvertFromString("#5B5B5B");
-        look.Colors["TabHighlight"]=(Color)ColorConverter.ConvertFromString("#FFFFFF");
-        look.Colors["GearIcon"]=(Color)ColorConverter.ConvertFromString("#646464");
-        look.Colors["BrandTile"]=(Color)ColorConverter.ConvertFromString("#B5B5B5");
-        look.Colors["BrandMark"]=(Color)ColorConverter.ConvertFromString("#D9D9D9");
-        look.Colors["IndicatorOff"]=(Color)ColorConverter.ConvertFromString("#656565");
+        var look=new Look("Mono Grey","AEAEAE B4B4B4 A5A5A5 9E9E9F 9E9E9F AEB1B5 A0A5A9 B2B2B2 C9C9D1 575757 596270 DEDEDE 6F7A85 9A9A9B A5AAB3 657285 AEAEAE 8E8E8E CCCED4 617185 DEDEDE 9F9F9F",
+            pending:"D2D5D5",accentText:"707070",leadIn:"D8D8D8",recordPaper:"CBCBCE",recordLogo:"5F5D66",playedInk:"717679",vinyl:"B0B2B7");
+        look.Colors["RecordingLight"]=(Color)ColorConverter.ConvertFromString("#DA8688");
+        look.Colors["RecordingOff"]=(Color)ColorConverter.ConvertFromString("#7C8589");
+        look.Colors["LivePreview"]=(Color)ColorConverter.ConvertFromString("#DEDEDE");
+        look.Colors["LivePreviewText"]=(Color)ColorConverter.ConvertFromString("#6F7A85");
+        look.Colors["SliderShadow"]=(Color)ColorConverter.ConvertFromString("#292929");
+        look.Colors["ToggleShadow"]=(Color)ColorConverter.ConvertFromString("#686868");
+        look.Colors["RepeatLight"]=(Color)ColorConverter.ConvertFromString("#DDDDDD");
+        look.Colors["RecordMe"]=(Color)ColorConverter.ConvertFromString("#DEDEDE");
+        look.Colors["RecordSecond"]=(Color)ColorConverter.ConvertFromString("#D4D8D8");
+        look.Colors["SheetMe"]=(Color)ColorConverter.ConvertFromString("#989898");
+        look.Colors["SheetSecond"]=(Color)ColorConverter.ConvertFromString("#CFCFCF");
+        look.Colors["SheetSelection"]=(Color)ColorConverter.ConvertFromString("#D6D6D6");
+        look.Colors["SmartButton"]=(Color)ColorConverter.ConvertFromString("#9D9D9D");
+        look.Colors["SmartText"]=(Color)ColorConverter.ConvertFromString("#626262");
+        look.Colors["SwitchOn"]=(Color)ColorConverter.ConvertFromString("#C0C0C0");
+        look.Colors["SwitchOff"]=(Color)ColorConverter.ConvertFromString("#94969D");
+        look.Colors["TabTrack"]=(Color)ColorConverter.ConvertFromString("#9A9A9A");
+        look.Colors["TabShadow"]=(Color)ColorConverter.ConvertFromString("#686868");
+        look.Colors["TabRim"]=(Color)ColorConverter.ConvertFromString("#DEDEDE");
+        look.Colors["UiText"]=(Color)ColorConverter.ConvertFromString("#707070");
+        look.Colors["UiSubtle"]=(Color)ColorConverter.ConvertFromString("#737373");
+        look.Colors["UiAccent"]=(Color)ColorConverter.ConvertFromString("#DEDEDE");
+        look.Colors["UiSecond"]=(Color)ColorConverter.ConvertFromString("#59626D");
+        look.Colors["UiAccentText"]=(Color)ColorConverter.ConvertFromString("#808080");
+        look.Colors["FolderIcon"]=(Color)ColorConverter.ConvertFromString("#474D55");
+        look.Colors["ButtonText"]=(Color)ColorConverter.ConvertFromString("#4F4F4F");
+        look.Colors["TabHighlight"]=(Color)ColorConverter.ConvertFromString("#DEDEDE");
+        look.Colors["GearIcon"]=(Color)ColorConverter.ConvertFromString("#575757");
+        look.Colors["BrandTile"]=(Color)ColorConverter.ConvertFromString("#9E9E9E");
+        look.Colors["BrandMark"]=(Color)ColorConverter.ConvertFromString("#BDBDBD");
+        look.Colors["IndicatorOff"]=(Color)ColorConverter.ConvertFromString("#585858");
         return look;
     }
     static Look Mulberry(){
@@ -303,6 +317,8 @@ namespace VoiceRoom {
         return look;
     }
     internal static readonly Look[] All={
+        new Look("Listening Room","C9C1B9 EFE6DA D3CAC0 DED5C9 E9CDB6 A59A8E CEC2B6 B9ABA0 64483F 392D29 625149 D6BDA5 382924 E8D6C3 784344 FFF3DF EBD1C7 A3633C D58F79 311E1B 983C2E E7C3B9",pending:"FFF6E6",accentText:"714630",leadIn:"EAD7BE",recordPaper:"E7BE98",recordLogo:"513932",vinyl:"29201D"),
+        new Look(NightRoom,"15151D 23212A 181820 302C34 453A3C 715D59 413942 594D4D A58D7B F4E8DC C4B3AB D6BDA5 2B211F 493C37 B2BFEA 191C30 36374F BBA08A D59B89 311E1B F9988D 542E32",pending:"F7EEE4",leadIn:"E6D0B5",recordPaper:"BEA08B",recordLogo:"2B1C20",vinyl:"241E2B"),
         MonoWhite(),
         MonoBlack(),
         MonoGrey(),
@@ -318,7 +334,6 @@ namespace VoiceRoom {
         new Look("Wisteria","DAD3EC EDE7FA E4DDF3 D5CDE9 D1C9E7 B6A9D8 CCC3E4 C7BCE1 6E6094  2B2048 534772  6232A0 FFFFFF E3D6F8  135A7E FFFFFF DBE2F4 1F6F93  B12A57 FFFFFF 952144 EFDCED",vinyl:"573987"),
         new Look("Sorbet",  "EDD4B5 F8E8D2 F3DEC4 EACFAD E7CBA8 D5AE7E E4C5A0 E0BF97 866038  452814 684529  973712 FFFFFF F8DAC0  126062 FFFFFF DFE6D7 187577  B82A44 FFFFFF A31736 F8DCCF",vinyl:"AD4B2B"),
         new Look("Afterglow","403441 4B3A47 3E303C 573D4D 644352 885C6E 714D5D 845767 B37B92 FFF4ED E2C9C8 FFB46B 311D13 674838 F398BE 331528 653A4E E38BB5 FF856C 341814 FFAB9D 62383D",recordLogo:"CFA789",vinyl:"844C52"),
-        new Look("Listening Room","C9C1B9 EAE3D9 D3CAC0 DED5C9 E9CDB6 A59A8E CEC2B6 B9ABA0 755243 392D29 625149 E6AF85 402A21 E6CEBD 874427 FFFAF0 EBCFBC A3633C E77B55 371812 983C2E E7C3B9",pending:"FFF6E6",accentText:"814422",leadIn:"F2CDAA",recordPaper:"EBB994",recordLogo:"593A26",vinyl:"29201D"),
         new Look("Moonstone","35384A 3D4059 33364C 434765 474D6A 636B93 555A7B 5E648A 8C92C5 F5F5FF CCD0F0 C5B0FF 221744 534874 83E1F4 092E3E 37526A 74CBE5 FF91AA 390E23 FFABAE 603749",vinyl:"514888"),
         new Look("Espresso","3E3936 4B423D 3D3634 534942 5D5149 78665A 6D5A4E 826B5D A8917B FFF6E6 DFCCB7 EDC482 302310 60513B 9CDCCD 102C28 3B5751 83CABB FF936E 381D12 FFAC98 623F3A",vinyl:"361D14"),
         new Look("Glacier","C7DFEC DBEDF6 D1E6F1 C0DAE8 BBD6E5 97B8CF B4D0E1 ADCADC 436E87  0F2D48 3B5973  005D91 FFFFFF CDE5F5  58448D FFFFFF DBE0F3 63549D  B62D52 FFFFFF A12543 EAE0EB",vinyl:"265D85"),
@@ -341,7 +356,9 @@ namespace VoiceRoom {
         new Look("Aurora Tide","2A343E 2B3F47 26353D 2D4951 32535C 4B727C 3A5C65 476C77 669BA7  ECFFF8 BEDFDC  75FFB0 082C21 265847  CF9DFF 230C3A 4B3A63 20DDB2  BB7DFF 210B39 FFA4B4 593949",vinyl:"087459")
     };
     static readonly Dictionary<string,SolidColorBrush> Live=new Dictionary<string,SolidColorBrush>();
-    internal const string DefaultName="Mono White";
+    internal const string DefaultName="Listening Room";
+    internal const string NightRoom="Listening Room Night";
+    internal static bool IsRoom(string name){return name=="Listening Room"||name==NightRoom;}
     static Look current=All.First(x=>x.Item.Name==DefaultName);
     internal static bool DimVinylBars{get{return current.Item.Name=="Mono Black";}}
     internal static bool SatinVinyl{get{return current.Item.Name=="Dark Red";}}
@@ -565,9 +582,14 @@ namespace VoiceRoom {
         bevel.Freeze();next["SlSelectorBevel"]=bevel;
         string basis;
         var bases=Preferences.Data.ThemeBases;
-        bool room=(bases!=null&&bases.TryGetValue(look.Item.Name,out basis)?basis:look.Item.Name)=="Listening Room";
+        string theme=bases!=null&&bases.TryGetValue(look.Item.Name,out basis)?basis:look.Item.Name;
+        bool room=IsRoom(theme);
+        next["SlMakerPaper"]=room?next["SlRecordPaper"]:PaletteItem.Solid(Color.FromRgb(255,146,118));
+        next["SlMakerMark"]=room?next["SlRecordLogo"]:PaletteItem.Solid(Color.FromRgb(53,30,45));
+        next["SlAssignMe"]=next[theme=="Listening Room"?"SlSheetMe":"SlUiAccentText"];
+        next["SlAssignSecond"]=next[theme=="Listening Room"?"SlSheetSecond":"SlUiSecond"];
         next["SlBrushedMetal"]=room?leather.Value:brushedMetal;
-        next["SlSelectorFace"]=room?next["SlText"]:next["SlControl"];
+        next["SlSelectorFace"]=theme=="Listening Room"?next["SlText"]:next["SlControl"];
         next["SlWindowSurface"]=next["SlCanvas"];
         if(room){
             var surface=new DrawingGroup();

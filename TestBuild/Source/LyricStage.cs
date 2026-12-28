@@ -749,17 +749,212 @@ namespace VoiceRoom {
             dc.PushClip(television?deckMask:cabinetMask);
             dc.PushTransform(television?new MatrixTransform(1,0,0,.143,1575.5,731.3):
                 new MatrixTransform(1.65,0,0,.37,879,256));
-            const double secondsPerTurn=5.0;
+            const double secondsPerTurn=10.0;
             dc.PushTransform(new RotateTransform((seconds%secondsPerTurn)*360/secondsPerTurn));
             dc.DrawImage(disc,new Rect(-112,-112,224,224));
             dc.Pop();dc.Pop();dc.Pop();
         }
     }
 
+    // Both layouts use the coordinates of the original room. Cache the static
+    // lighting once, leaving the live film, lyrics, needles and disc above it.
+    static class RoomLights {
+        static RadialGradientBrush Pool(double x,double y,double rx,double ry,Color center,Color edge){
+            return new RadialGradientBrush(center,edge){
+                MappingMode=BrushMappingMode.Absolute,Center=new Point(x,y),
+                GradientOrigin=new Point(x,y),RadiusX=rx,RadiusY=ry
+            };
+        }
+        static void DistantLight(DrawingContext dc,int x,int y,double r,Color tint){
+            var glow=Pool(x,y,r,r,tint,Color.FromArgb(0,tint.R,tint.G,tint.B));
+            tint.A=(byte)(tint.A*.65);
+            glow.GradientStops.Add(new GradientStop(tint,.52));
+            dc.DrawEllipse(glow,null,new Point(x,y),r,r);
+        }
+        static Geometry LampShape(bool tv){
+            var lamp=Geometry.Parse(tv?
+                "M52,632 V430 A73.5,73.5 0 0 1 199,430 V599 L186,603 V646 L158,649 V672 H150 V689 Q37,693 37,677 V637 Z":
+                "M51,391 V141 A89,86 0 0 1 229,141 V246 H226 V390 C216,409 66,410 51,391 Z");
+            lamp.Freeze();return lamp;
+        }
+        static readonly Geometry tvLamp=LampShape(true),deckLamp=LampShape(false);
+        internal static bool HitsLamp(Point point,Rect frame,bool tv){
+            if(frame.Width<=0||frame.Height<=0||!frame.Contains(point))return false;
+            var p=new Point((point.X-frame.X)*1774/frame.Width,(point.Y-frame.Y)*887/frame.Height);
+            return (tv?tvLamp:deckLamp).FillContains(p);
+        }
+        // Light the wires, glass and surrounding surfaces separately. The
+        // photographs stay registered when the filament switches on and off.
+        internal static BitmapSource Illuminate(BitmapSource image,bool tv,bool night){
+            var layer=new DrawingVisual();
+            var bounds=new Rect(0,0,image.PixelWidth,image.PixelHeight);
+            double x=tv?125:136,y=tv?462:187;
+            using(var dc=layer.RenderOpen()){
+                dc.DrawImage(image,bounds);
+                var spill=Pool(x,y,night?375:204,night?355:225,
+                    Color.FromArgb((byte)(night?86:48),255,164,65),Color.FromArgb(0,255,143,46));
+                spill.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(night?34:17),255,158,63),.45));
+                dc.DrawRectangle(spill,null,bounds);
+                dc.DrawRectangle(Pool(x,tv?639:358,95,22,Color.FromArgb(88,255,183,85),
+                    Color.FromArgb(0,255,167,77)),null,bounds);
+                dc.DrawRectangle(Pool(x,tv?699:411,156,36,Color.FromArgb((byte)(night?58:31),255,169,62),
+                    Color.FromArgb(0,255,142,51)),null,bounds);
+                dc.DrawRectangle(Pool(x,y,92,126,Color.FromArgb(160,255,179,65),
+                    Color.FromArgb(0,255,133,23)),null,bounds);
+                dc.DrawRectangle(Pool(x,y,42,84,Color.FromArgb(252,255,246,184),
+                    Color.FromArgb(0,255,184,60)),null,bounds);
+                var wires=Geometry.Parse(tv?
+                    "M110,426 L113,497 L119,426 L123,497 L128,426 L132,497 L139,426":
+                    "M120,151 L123,225 L130,151 L135,225 L140,151 L145,225 L151,151");
+                dc.DrawGeometry(null,new Pen(PaletteItem.Solid(Color.FromArgb(69,255,190,76)),7){LineJoin=PenLineJoin.Round},wires);
+                dc.DrawGeometry(null,new Pen(PaletteItem.Solid(Color.FromArgb(185,255,218,128)),3.5){LineJoin=PenLineJoin.Round},wires);
+                dc.DrawGeometry(null,new Pen(PaletteItem.Solid(Color.FromRgb(255,255,229)),1.7){LineJoin=PenLineJoin.Round},wires);
+            }
+            return Render(image,layer);
+        }
+        internal static BitmapSource Night(BitmapImage image,bool tv,BitmapImage unlit){
+            var bounds=new Rect(0,0,image.PixelWidth,image.PixelHeight);
+            var layer=new DrawingVisual();
+            using(var dc=layer.RenderOpen()){
+                dc.DrawImage(image,bounds);
+                double x=tv?128:150,y=tv?500:215;
+                // Blend the dome and its reflection into the night plate.
+                var mask=tv?Pool(132,521,239,236,Colors.Black,Colors.Transparent):
+                    Pool(110,199,320,326,Colors.Black,Colors.Transparent);
+                mask.GradientStops.Add(new GradientStop(Colors.Black,.84));
+                dc.PushOpacityMask(mask);
+                dc.DrawImage(unlit,bounds);
+                dc.Pop();
+                // Keep the receiver meters backlit.
+                if(!tv)dc.PushClip(Geometry.Parse("F0 M0,0 H1774 V887 H0 Z M286,270 H414 V305 H286 Z"));
+
+                var shadow=Pool(x,y,tv?1490:1330,tv?700:660,
+                    Color.FromArgb(118,30,10,3),Color.FromArgb(202,4,4,10));
+                shadow.GradientStops.Add(new GradientStop(Color.FromArgb(144,17,6,5),.32));
+                shadow.GradientStops.Add(new GradientStop(Color.FromArgb(182,7,4,9),.65));
+                if(tv)shadow.GradientStops.Add(new GradientStop(Color.FromArgb(185,6,4,8),.80));
+                // Let a little reflected light pick out the tonearm and platter.
+                if(tv)dc.PushOpacityMask(Pool(1560,737,356,246,Color.FromArgb(154,0,0,0),Colors.Black));
+                dc.DrawRectangle(shadow,null,bounds);
+                if(tv)dc.Pop();
+                // Moonlight at the window falls away toward the warm interior.
+                var moon=Pool(tv?25:1774,60,tv?430:580,tv?600:470,
+                    Color.FromArgb(225,10,19,42),Color.FromArgb(0,12,17,38));
+                moon.GradientStops.Add(new GradientStop(Color.FromArgb(163,9,15,33),.49));
+                dc.DrawRectangle(moon,null,bounds);
+                // Outside lights stay behind the window muntins and the lamp.
+                var amber=Color.FromArgb(145,255,179,100);
+                var blue=Color.FromArgb(104,152,196,255);
+                if(tv){
+                    var pane=new LinearGradientBrush(Color.FromArgb(0,9,17,37),Color.FromArgb(212,9,17,37),90);
+                    pane.GradientStops.Add(new GradientStop(Color.FromArgb(205,9,17,37),.49));
+                    dc.PushClip(new CombinedGeometry(GeometryCombineMode.Exclude,
+                        new RectangleGeometry(bounds),tvLamp));
+                    dc.DrawGeometry(pane,null,Geometry.Parse("M0,142 H183 L178,599 H162 L139,644 L66,671 L0,699 Z"));
+                    dc.Pop();
+                    DistantLight(dc,22,272,7,blue);
+                    DistantLight(dc,95,255,12,amber);
+                    DistantLight(dc,114,260,7,amber);
+                    DistantLight(dc,159,221,9,blue);
+                    DistantLight(dc,137,333,5,amber);
+                }else{
+                    DistantLight(dc,1657,214,8,blue);
+                    DistantLight(dc,1703,182,11,amber);
+                    DistantLight(dc,1723,187,6,amber);
+                    DistantLight(dc,1766,140,9,blue);
+                }
+                if(!tv)dc.Pop();
+                dc.DrawRectangle(Pool(x,y,440,400,Color.FromArgb(92,10,12,24),
+                    Color.FromArgb(0,10,12,24)),null,bounds);
+                if(!tv)dc.DrawRectangle(Pool(349,286,146,60,Color.FromArgb(54,255,177,56),
+                    Color.FromArgb(0,255,155,37)),null,bounds);
+            }
+            return Render(image,layer);
+        }
+        static BitmapSource Render(BitmapSource image,DrawingVisual layer){
+            var result=new RenderTargetBitmap(image.PixelWidth,image.PixelHeight,96,96,PixelFormats.Pbgra32);
+            result.Render(layer);result.Freeze();return result;
+        }
+    }
     // Coordinates are measured on the 1774 x 887 plate. The same transform
     // positions the photo, the live WPF controls and the tape overlay.
     sealed class Television:FrameworkElement {
-        static readonly Lazy<BitmapImage> photo=new Lazy<BitmapImage>(()=>RoomStage.Load("ListeningTV.png"));
+        // Each independently encoded JPEG is addressable by song time. Keep only
+        // a short window of decoded frames shared by preview and export workers.
+        internal sealed class SummerFilm {
+            readonly int fps;
+            readonly int[] offsets,lengths;
+            readonly BitmapImage[] cache=new BitmapImage[12];
+            readonly int[] keys=new int[12];
+            readonly object[] gates=new object[12];
+            static Stream Open(){return typeof(SummerFilm).Assembly.GetManifestResourceStream("Yesterday.bin");}
+            internal SummerFilm(){
+                using(var reader=new BinaryReader(Open())){
+                    fps=reader.ReadInt32();
+                    int count=reader.ReadInt32();
+                    offsets=new int[count];lengths=new int[count];
+                    for(int i=0;i<count;i++){
+                        int bytes=lengths[i]=reader.ReadInt32();
+                        offsets[i]=(int)reader.BaseStream.Position;
+                        reader.BaseStream.Seek(bytes,SeekOrigin.Current);
+                    }
+
+                }
+                for(int i=0;i<gates.Length;i++)gates[i]=new object();
+            }
+            internal int At(double time){return (int)(Math.Max(0,time)*fps%offsets.Length);}
+            internal BitmapImage Frame(int index){
+                int slot=index%cache.Length;
+                lock(gates[slot]){
+                    if(cache[slot]!=null&&keys[slot]==index)return cache[slot];
+                    byte[] bytes;
+                    using(var reader=new BinaryReader(Open())){
+                        reader.BaseStream.Position=offsets[index];
+                        bytes=reader.ReadBytes(lengths[index]);
+                    }
+                    var frame=new BitmapImage();
+                    using(var data=new MemoryStream(bytes,false)){
+                        frame.BeginInit();frame.CacheOption=BitmapCacheOption.OnLoad;
+                        frame.StreamSource=data;frame.EndInit();frame.Freeze();
+                    }
+                    cache[slot]=frame;keys[slot]=index;
+                    return frame;
+                }
+            }
+            internal void Prime(object current){
+                Frame(((int)current+1)%offsets.Length);
+            }
+        }
+        static readonly Lazy<SummerFilm> summer=new Lazy<SummerFilm>(()=>new SummerFilm());
+        static readonly Brush vignette=Vignette();
+        static Brush Vignette(){
+            var shade=new RadialGradientBrush{Center=new Point(.5,.5),GradientOrigin=new Point(.5,.5),RadiusX=.67,RadiusY=.67};
+            shade.GradientStops.Add(new GradientStop(Color.FromArgb(0,9,6,5),.40));
+            shade.GradientStops.Add(new GradientStop(Color.FromArgb(27,9,6,5),.60));
+            shade.GradientStops.Add(new GradientStop(Color.FromArgb(86,9,6,5),.78));
+            shade.GradientStops.Add(new GradientStop(Color.FromArgb(174,9,6,5),1));
+            shade.Freeze();return shade;
+        }
+        static readonly Brush exposure=Exposure();
+        static Brush Exposure(){
+            var shade=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(0,1)};
+            shade.GradientStops.Add(new GradientStop(Color.FromArgb(54,25,15,12),0));
+            shade.GradientStops.Add(new GradientStop(Color.FromArgb(133,22,14,15),.42));
+            shade.GradientStops.Add(new GradientStop(Color.FromArgb(159,22,14,15),.72));
+            shade.GradientStops.Add(new GradientStop(Color.FromArgb(54,25,15,12),1));
+            shade.Freeze();return shade;
+        }
+        BitmapImage filmFrame;
+        int filmIndex=-1;
+        internal void Project(double time,bool enabled,bool exporting){
+            int index=enabled?summer.Value.At(time):-1;
+            if(index==filmIndex)return;
+            filmFrame=enabled?summer.Value.Frame(index):null;
+            filmIndex=index;
+            if(enabled&&!exporting)System.Threading.ThreadPool.QueueUserWorkItem(summer.Value.Prime,index);
+            InvalidateVisual();
+        }
+        static readonly RoomPhotos photos=new RoomPhotos(true);
         static readonly Geometry glass=Glass();
         static Geometry Glass(){
             var g=Geometry.Parse("M 425,84 Q 890,52 1350,84 Q 1390,88 1393,152 Q 1410,403 1392,657 Q 1389,717 1345,721 Q 880,751 437,722 Q 392,719 389,660 Q 372,398 388,151 Q 391,90 425,84 Z");
@@ -802,6 +997,7 @@ namespace VoiceRoom {
         int stamp=-1;
         double clock;
         readonly bool front;
+        internal bool Night,LampOff;
         internal Television(bool overlay){
             front=overlay;IsHitTestVisible=false;Visibility=Visibility.Collapsed;
             if(front)speed=Stamp("SP");
@@ -818,9 +1014,18 @@ namespace VoiceRoom {
             var r=Frame(ActualWidth,ActualHeight);
             if(!front){
                 dc.DrawRectangle(surround,null,new Rect(RenderSize));
-                dc.DrawImage(photo.Value,r);
+                dc.DrawImage(photos.Get(Night,LampOff),r);
                 dc.PushTransform(new MatrixTransform(r.Width/1774,0,0,r.Height/887,r.Left,r.Top));
                 dc.DrawGeometry(smokedGlass,null,glass);
+                if(filmFrame!=null){
+                    dc.PushClip(glass);
+                    dc.PushOpacity(.83);
+                    dc.DrawImage(filmFrame,new Rect(365,55,1040,694));
+                    dc.Pop();
+                    dc.DrawGeometry(exposure,null,glass);
+                    dc.Pop();
+                }
+                dc.DrawGeometry(vignette,null,glass);
                 dc.DrawEllipse(pilot,null,new Point(1355,781.5),3.6,3.6);
                 dc.Pop();
                 return;
@@ -843,8 +1048,28 @@ namespace VoiceRoom {
     }
     readonly Television tv=new Television(false),tape=new Television(true);
 
+    sealed class RoomPhotos {
+        readonly Lazy<BitmapImage> unlit;
+        readonly Lazy<BitmapSource> day,night,nightOff;
+        internal RoomPhotos(bool tv){
+            string dark=tv?"ListeningTV.png":"ListeningRoom.png";
+            unlit=new Lazy<BitmapImage>(()=>RoomStage.Load(tv?"ListeningDayTV.jpg":"ListeningDay.jpg"));
+            day=new Lazy<BitmapSource>(()=>RoomLights.Illuminate(unlit.Value,tv,false));
+            nightOff=new Lazy<BitmapSource>(()=>RoomLights.Night(RoomStage.Load(dark),tv,unlit.Value));
+            night=new Lazy<BitmapSource>(()=>RoomLights.Illuminate(nightOff.Value,tv,true));
+        }
+        internal BitmapSource Get(bool dark,bool off){
+            if(dark)return (off?nightOff:night).Value;
+            return off?unlit.Value:day.Value;
+        }
+    }
     sealed class RoomStage:FrameworkElement {
-        static readonly Lazy<BitmapImage> photo=new Lazy<BitmapImage>(()=>Load("ListeningRoom.png"));
+        static readonly RoomPhotos photos=new RoomPhotos(false);
+        internal bool Night,LampOff;
+        internal static Rect Frame(double w,double h){
+            double k=Math.Max(w/1774,h/887);
+            return new Rect((w-1774*k)*.5,(h-887*k)*.5,1774*k,887*k);
+        }
         internal static BitmapImage Load(string name){
             using(var stream=typeof(RoomStage).Assembly.GetManifestResourceStream(name)){
                 var image=new BitmapImage();
@@ -866,12 +1091,12 @@ namespace VoiceRoom {
         protected override void OnRender(DrawingContext dc){
             double w=ActualWidth,h=ActualHeight;
             if(w<=0||h<=0)return;
-            var image=photo.Value;
-            double k=Math.Max(w/image.PixelWidth,h/image.PixelHeight);
-            double x=(w-image.PixelWidth*k)*.5,y=(h-image.PixelHeight*k)*.5;
-            dc.PushTransform(new MatrixTransform(k,0,0,k,x,y));
+            var image=photos.Get(Night,LampOff);
+            var frame=Frame(w,h);
+            double k=frame.Width/1774;
+            dc.PushTransform(new MatrixTransform(k,0,0,k,frame.X,frame.Y));
             dc.DrawImage(image,new Rect(0,0,image.PixelWidth,image.PixelHeight));
-            // The cabinet face starts at the physical lip in ListeningRoom.png.
+            // Both photos share the same cabinet lip, dial positions and spindle.
             dc.DrawRectangle(walnut,null,new Rect(0,463,image.PixelWidth,image.PixelHeight-463));
             // The two backlit gauges on the receiver track level and bass.
             dc.DrawLine(needle,new Point(309,304),new Point(298+22*left,284));
@@ -1629,17 +1854,23 @@ namespace VoiceRoom {
         if(!listening&&Preferences.Data.RoomTheme&&paper){
             // On the ordinary ivory stage use the deeper studio counterparts.
             if(!StudioColors.Customized("RecordMe"))myInk=StudioColors.Snapshot("AccentText");
-            if(!StudioColors.Customized("RecordSecond"))secondInk=StudioColors.Snapshot("Second");
+            if(!StudioColors.Customized("RecordSecond"))secondInk=StudioColors.Snapshot("SheetSecond");
             if(!StudioColors.Customized("PendingInk"))unsungInk=StudioColors.Snapshot("Subtle");
             if(!StudioColors.Customized("LeadIn"))muted=StudioColors.Get("Text").Color;
         }
         bool television=listening&&!Preferences.Data.HideRoomTV&&style!=VideoStyle.NoLyrics;
+        if(tv.Night!=Preferences.Data.NightRoom||tv.LampOff!=Preferences.Data.RoomLampOff){
+            tv.Night=room.Night=Preferences.Data.NightRoom;
+            tv.LampOff=room.LampOff=Preferences.Data.RoomLampOff;
+            tv.InvalidateVisual();room.InvalidateVisual();
+        }
         tv.Visibility=tape.Visibility=television?Visibility.Visible:Visibility.Collapsed;
         room.Visibility=listening&&!television?Visibility.Visible:Visibility.Collapsed;
         Grid.SetRow(holder,television?0:1);Grid.SetRowSpan(holder,television?2:1);
+        tv.Project(lastTime,television&&!Preferences.Data.HideSummerFilm,cover.Exporting);
         if(television)tape.Tick(lastTime);
         cover.Visibility=listening?Visibility.Hidden:Visibility.Visible;
-        backdrop.Opacity=listening?.16:1;
+        backdrop.Opacity=listening?(tv.Night?.065:.16):1;
         bool artwork=scene==0?!Preferences.Data.HideStudioArtwork:Preferences.Data.SceneArtwork;
         cover.ShowPicture=artwork;
         if(scene>0){
@@ -1657,7 +1888,7 @@ namespace VoiceRoom {
         lastStrength=-1;
         solo.SetCountColor(RoleInk(only),paper);
         foreach(var cue in new[]{mine,second}){
-            cue.Badge(listening&&!television);
+            cue.Badge(listening&&(!television||!Preferences.Data.HideSummerFilm));
             cue.Padding=listening?new Thickness(8,3,8,3):new Thickness(0);
         }
         mine.Tint(RoleInk(PartRole.Me),paper);second.Tint(RoleInk(PartRole.Backing),paper);
@@ -1899,7 +2130,7 @@ namespace VoiceRoom {
         PaintInk(renderTime);
         if(!animateScene&&!Animating&&!CueMoving(renderTime))StopMotion();
     }
-    static double NextFrame(double prior,double audio,double dt,bool record=false){
+    internal static double NextFrame(double prior,double audio,double dt,bool record=false){
         double predicted=prior+dt;
         double error=audio-predicted;
         double drift=error>0?error:Math.Min(0,error+.020);
@@ -2034,7 +2265,10 @@ namespace VoiceRoom {
         if(moving==null||previous<0||inkTime!=renderTime)PaintInk(moving==null?seconds:renderTime);
     }
     void DrawBackdrop(double seconds){
-        if(tv.Visibility==Visibility.Visible)tape.Tick(seconds);
+        if(tv.Visibility==Visibility.Visible){
+            tv.Project(seconds,!Preferences.Data.HideSummerFilm,cover.Exporting);
+            tape.Tick(seconds);
+        }
         if(room.Visibility==Visibility.Visible)room.Tick(seconds,cover.Spectrum);
         backdrop.Update(seconds,cover.Spectrum,bg);
         bg.StartPoint=new Point(.09+.09*Math.Cos(seconds*.3),.12+.12*Math.Sin(seconds*.22));

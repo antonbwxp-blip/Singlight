@@ -146,6 +146,69 @@ namespace Singlight {
    try{ProjectCopy=SafeFiles.SaveText(Folder,"Song.singlight",ProjectCopy,Studio.Json().Serialize(this));}finally{Original=src;}
   }
  }
+ // Snapshot the attachment when the user accepts it. A later file edit or
+ // online lookup must never replace the words while separation runs.
+ internal sealed class LyricInput {
+  internal readonly string Text,FileName,Description;
+  readonly string source;
+  internal readonly bool Timed;
+  readonly string[] rows;
+  internal LyricInput(string text,string fileName,string origin=null){
+   Text=(text??"").Replace("\r\n","\n").Replace('\r','\n').Trim();
+   FileName=fileName;
+   if(Text.Length==0)throw new InvalidDataException("Paste the words of your song first.");
+   if(Text.Length>100000||Text.Contains('\0'))throw new InvalidDataException("Use a UTF-8 lyric sheet with up to 100,000 characters.");
+   Timed=fileName!=null||Regex.IsMatch(Text,@"\[\d+:\d");
+   if(Timed){
+    var lines=Studio.ImportText(Text,7200);
+    Studio.Check(new Project{Duration=7200,Lines=lines});
+    rows=lines.Select(l=>l.Text).ToArray();
+   }else{
+    rows=Text.Split('\n').Select(s=>Regex.Replace(s.Trim(),@"\s+"," "))
+        .Where(s=>s.Length>0&&!Regex.IsMatch(s,@"^\[[^]]+\]$")).ToArray();
+    if(rows.Length==0||rows.Any(s=>!s.Any(Char.IsLetterOrDigit)))throw new InvalidDataException("Use one sung phrase per line. Leave blank lines between sections.");
+    if(rows.Any(s=>s.Length>180))throw new InvalidDataException("Split long phrases into lines of 180 characters or fewer.");
+   }
+   if(rows.Length>1000)throw new InvalidDataException("Use up to 1,000 lyric lines for one song.");
+   source=origin??(Timed?"Pasted LRC":"Pasted lyrics");
+   Description=(fileName??source)+" · "+rows.Length+(rows.Length==1?" line":" lines");
+  }
+  internal void Apply(Project song,string scores,CancellationToken cancel){
+   if(Timed){
+    song.Lines=Studio.ImportText(Text,song.Duration);
+    Studio.Check(song);
+    song.LyricSource="Imported LRC";
+    return;
+   }
+   var heard=song.Lines;
+   var draft=new Project{Duration=song.Duration,Lines=heard};
+   string words=String.Join("\n",rows);
+   double support;
+   var aligned=VocalAlignment.FollowText(song,words,scores,cancel,out support);
+   if(aligned!=null&&support>=.38&&aligned.Select(l=>l.Text).SequenceEqual(rows))draft.Lines=aligned;
+   else{
+    // Use transcript words only as timing anchors. If matching fails,
+    // estimate the line positions over the detected vocal span for review.
+    try{Lyrics.Compare(draft,words,source,false,true);}
+    catch(Exception e){if(e is OperationCanceledException||e is OutOfMemoryException)throw;draft.Lines=null;}
+    if(draft.Lines==heard||draft.Lines==null||!draft.Lines.Select(l=>l.Text).SequenceEqual(rows)){
+     double a=heard.Count>0?heard.First().A:0,b=heard.Count>0?heard.Last().B:song.Duration;
+     if(b-a<rows.Length*.15){a=0;b=song.Duration;}
+     if(b-a<rows.Length*.06)throw new InvalidDataException("Too many lyric lines for this recording.");
+     double span=b-a-rows.Length*.06,total=rows.Sum(s=>s.Length);
+     draft.Lines=new List<Line>();
+     foreach(string row in rows){
+      double end=a+.06+span*row.Length/total;
+      draft.Lines.Add(new Line(a,end,row){Check="Review"});a=end;
+     }
+    }
+   }
+   Studio.Check(draft);
+   song.Lines=draft.Lines;song.LyricSource=source;
+   song.VocalReview=song.Lines.Any(l=>l.Check=="Review");
+   song.Report=song.VocalReview?source+" timed. Review estimated lines in Live lyrics. ":"Matched "+(source=="Pasted lyrics"?"pasted lyrics":source)+" to the vocals. ";
+  }
+ }
  public class Studio {
   public static readonly CultureInfo CI=CultureInfo.InvariantCulture;
   public static JavaScriptSerializer Json(){return new JavaScriptSerializer{MaxJsonLength=32000000};}
@@ -246,6 +309,7 @@ namespace Singlight {
   }
   public int DetectedKey=-1,OriginalKey=-1;
   public string VideoSheet;
+  internal LyricInput Attachment;
   public CancellationToken Cancel;
   public string Work;
   public Project Song;
@@ -391,7 +455,11 @@ namespace Singlight {
     Directory.CreateDirectory(folder);
     Song=new Project{SkipHarmonies=SkipHarmonies,DetectedLanguages=LanguagePreview,OutputsSelected=true,NoVideo=SkipVideo,LiveAudio=CreateLive,VideoOnly=!CreateLive,DetectedKey=DetectedKey,OriginalKey=OriginalKey,NamedVideo=true,ACappella=ACappella,VocalsOnly=VocalsOnly,Dual=!KeepVocals&&!InstrumentalOnly,KeepVocals=KeepVocals,ExplicitVocalName=KeepVocals,UltraRemoval=ultra,EnhancedRemoval=hq,VocalMode=KeepVocals?2:hq?1:0,Original=file,Hash=sig,Title=title,Artist=artist,AudioStem=SongName.Stem(artist,title),Duration=duration,Folder=folder,Theme=theme,Height=height};
     try{FF(input+" -map 0:v:0 -an -frames:v 1 -vf scale=640:640:force_original_aspect_ratio=increase,crop=640:640 cover.png");if(File.Exists(W("cover.png")))File.Copy(W("cover.png"),Song.PathFor("Cover.png"));}catch(Exception){Cancel.ThrowIfCancellationRequested();}
-    if(lrc!=null){
+    bool supplied=Attachment!=null,automatic=lrc==null&&!supplied;
+    if(supplied){
+     if(Attachment.Timed)Attachment.Apply(Song,null,Cancel);
+     VoiceRoom.SingerCredits.Capture(artist,title,Attachment.Text);
+    }else if(lrc!=null){
      if(Path.GetDirectoryName(lrc)==Path.Combine(Home,"timings") && Path.GetFileNameWithoutExtension(lrc)!=sig)throw new Exception("This recording changed. Choose the recording again before using its saved lyrics.");
      Song.Lines=Import(lrc,duration);
      if(new FileInfo(lrc).Length<200000)VoiceRoom.SingerCredits.Capture(artist,title,File.ReadAllText(lrc));
@@ -401,7 +469,7 @@ namespace Singlight {
     bool catalogClock=false;
     VocalAlignment.Peak[] measured=null;
     // Give text providers the separation interval to respond. No audio is sent.
-    using(var early=WebCheck&&lrc==null?Lyrics.EarlyLookup.Start(Song,Cancel):null){
+    using(var early=WebCheck&&automatic?Lyrics.EarlyLookup.Start(Song,Cancel):null){
     if(analyze){
     Report(3,KeepVocals&&!ACappella?"Finding vocals for timing only":"Separating vocals and instruments");
     string options=Q(Work)+(ultra?" ultra ":hq?" hq ":" standard ")+AnalysisThreads;
@@ -438,24 +506,29 @@ namespace Singlight {
      byte[] notes=SafeFiles.Retry("Analysing vocal pitch",W("speech.raw"),()=>VoiceRoom.Pitch.Melody(W("speech.raw"),Cancel),Cancel);
      if(notes!=null)Song.PitchGuide=Convert.ToBase64String(notes);
      catalogClock=early!=null&&early.TryTimed(Song,Cancel,rows=>measured=VocalAlignment.Analyze(this,lang,rows),W("words.f32"));
-     if(lrc==null&&!catalogClock){
+     if(lrc==null&&(!supplied||!Attachment.Timed)&&!catalogClock){
       Report(58,"Finding vocal timing anchors");
       Song.Lines=heard=Transcribe(lang,new List<double>());
+      if(supplied){
+       Report(78,"Matching your lyrics to the vocals");
+       measured=VocalAlignment.Analyze(this,lang,heard);
+       Attachment.Apply(Song,W("words.f32"),Cancel);
+      }
      }
     }
     if(KeepVocals)Song.Report="Original vocals kept. "+Song.Report;
     if(lrc!=null)Song.LyricSource="Imported LRC";
-    if(lrc==null&&WebCheck&&!catalogClock){
+    if(automatic&&WebCheck&&!catalogClock){
      Report(78,"Comparing lyric sources with your recording");
      Lyrics.Resolve(Song,Cancel,VideoSheet,message=>Report(78,message),early);
      Report(78,Song.Pending?"Saving audio and vocal timing.":"Lyrics checked. "+Song.Lines.Count+" lines ready.");
     }
     }
-    if(lrc==null&&!WebCheck){
+    if(automatic&&!WebCheck){
      Lyrics.Hold(Song,"Online lookup is off. Edit the words or import an LRC.");
      Song.VocalReview=true;Song.VerificationIssue=Song.Report;
     }
-    if(lrc==null&&!Song.Pending&&Lyrics.NeedsReview(Song)){
+    if(automatic&&!Song.Pending&&Lyrics.NeedsReview(Song)){
      foreach(var l in Song.Lines)if(Lyrics.Sparse(l))l.Check="Review";
      Song.Report="Some lines are uncertain. "+Song.Report;
     }
@@ -477,12 +550,12 @@ namespace Singlight {
      }
      if(Lyrics.KeepDraft(Song))Lyrics.CombineSheets(Song,Song.OnlineSheets);
     }
-    if(lrc==null||!Song.Lines.Any(line=>line.Marks!=null))AutoSync.Align(Song);
-    if((lrc!=null||catalogClock||Song.LyricSource!=null&&Song.LyricSource.StartsWith("LRCLIB #"))&&analyze){
+    if(!supplied&&(lrc==null||!Song.Lines.Any(line=>line.Marks!=null)))AutoSync.Align(Song);
+    if((supplied||lrc!=null||catalogClock||Song.LyricSource!=null&&Song.LyricSource.StartsWith("LRCLIB #"))&&analyze){
      Report(78,"Matching words to the isolated vocals");
      VocalClock.Import(Song,W("speech.raw"),Cancel);
     }
-    if(CreateLive&&analyze&&Song.Lines.Count>0){
+    if(CreateLive&&analyze&&Song.Lines.Count>0&&(!supplied||!Attachment.Timed)){
      Report(78,"Matching lyrics to the recorded voice");
      VocalAlignment.Create(this,lang,heard,null,measured);
     }

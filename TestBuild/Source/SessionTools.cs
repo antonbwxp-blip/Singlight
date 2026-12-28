@@ -52,6 +52,7 @@ namespace VoiceRoom {
     // for the singer, relative to the transposed guide.
     internal sealed class Suggestion {
         internal int Backing,Octaves;
+        internal int? LowerBacking;
         internal string Hint(int original,int current,SingerProfile p){
             string music=Backing==0?(current==0?"Keep the original key.":"Try the original key (0)."):
                 (current==Backing?"Music set to ":"Try the music in ")+MusicalKey.Target(original,Backing)+".";
@@ -59,6 +60,10 @@ namespace VoiceRoom {
                 "Sing "+(Math.Abs(Octaves)==1?"one octave":"two octaves")+(Octaves<0?" below":" above")+" the guide.";
             string range=p.LowNote>0&&p.HighNote>=p.LowNote?
                 "\nYour usual notes are "+MusicalKey.Note(p.LowNote)+" to "+MusicalKey.Note(p.HighNote)+".":"";
+            if(Backing>0&&Octaves<0)
+                voice+="\nYour melody is "+(-12*Octaves-Backing)+" semitones below the original vocal.";
+            if(LowerBacking.HasValue)
+                voice+="\nOr try "+MusicalKey.Target(original,LowerBacking.Value)+" and sing one octave below that guide.";
             return music+"\n"+voice+range;
         }
     }
@@ -109,6 +114,8 @@ namespace VoiceRoom {
         bool hasRange=p.LowNote>0&&p.LowNote<=p.Center&&p.Center<=p.HighNote;
         double low=hasRange?p.LowNote:p.Center-5,high=hasRange?p.HighNote:p.Center+5;
         Suggestion best=null,original=null;
+        double lowerScore=Double.NegativeInfinity;
+        int lowerKey=0;
         double bestScore=Double.NegativeInfinity,originalScore=Double.NegativeInfinity;
         for(int j=-2;j<=2;j++)for(int k=-6;k<=6;k++){
             int diff=12*j+k;
@@ -125,10 +132,15 @@ namespace VoiceRoom {
             double score=covered/total-.015*Math.Abs(mid+diff-p.Center)-keyCost*Math.Abs(k)
                 -.025*reach-.01*Math.Abs(j)-.035*Math.Max(0,Math.Abs(j)-1);
             if(score>bestScore){best=new Suggestion{Backing=k,Octaves=j};bestScore=score;}
+            if(j==-1&&k<0&&score>lowerScore){lowerKey=k;lowerScore=score;}
             if(k==0&&score>originalScore){original=new Suggestion{Backing=0,Octaves=j};originalScore=score;}
         }
         // Leave the backing alone if transposing makes only a marginal difference.
-        return bestScore-originalScore<=.02?original:best;
+        if(bestScore-originalScore<=.02)return original;
+        // A positive shift with two octaves down can be unintuitive. Offer
+        // a comparable lower key without changing the selected backing.
+        if(best.Octaves==-2&&best.Backing>0&&bestScore-lowerScore<=.10)best.LowerBacking=lowerKey;
+        return best;
     }
     internal static bool SameFile(string a,string b){
         return !String.IsNullOrWhiteSpace(a)&&!String.IsNullOrWhiteSpace(b)&&
@@ -477,7 +489,7 @@ namespace VoiceRoom {
         panel.Child=body;frame.Children.Add(panel);dialog.Content=frame;
         return body;
     }
-    static DockPanel DialogHeader(Window dialog,StackPanel body){
+    internal static DockPanel DialogHeader(Window dialog,StackPanel body){
         var heading=new DockPanel{Margin=new Thickness(0,0,0,14),Background=Brushes.Transparent};
         heading.MouseLeftButtonDown+=delegate{dialog.DragMove();};
         var close=new Button{Content="\uE711",FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=13,

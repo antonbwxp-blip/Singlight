@@ -359,6 +359,7 @@ namespace VoiceRoom {
         };
         Options("Resolution","Full HD 1080p|HD 720p");InitVideoColors();
         Bind("Choose",()=>Open(Choose("Audio files (MP3, WAV)|*.mp3;*.wav|MP3 audio|*.mp3|WAV audio|*.wav")));
+        Bind("LyricsMenu",ShowLyricsMenu);
         Bind("Preview",()=>Play(path));
 
         Bind("Watch",()=>{
@@ -392,6 +393,7 @@ namespace VoiceRoom {
         });
         Bind("Fetch",()=>{if(active!=null)Finish(null);else SubmitSearch();});
         Bind("EnableDirect",Direct);
+        Get<CheckBox>("OwnSong").Click+=delegate{UpdateLink();};
         Bind("HelpImport",()=>ImportDetails(true));
         Bind("HideImport",()=>ImportDetails(false));
         Bind("Home",()=>converter.Home());
@@ -433,10 +435,16 @@ namespace VoiceRoom {
     void LinkNote(string text){Label("LinkNote").ToolTip=Label("LinkNote").Text=text;}
     void UpdateLink(){
         Show("Placeholder",address.Text.Length==0);
-        bool ok=TrackLink.Parse(address.Text)!=null;
-        Btn("Fetch").IsEnabled=!Busy&&(active!=null||ok||Searching);
-        Btn("Fetch").Content=active!=null?"Cancel":Searching?"Search":"Get MP3";
-        if(active==null&&!Searching)LinkNote(address.Text.Length!=0&&!ok?"Use a single Spotify track or YouTube video. Playlists and other links are ignored.":note);
+        var link=TrackLink.Parse(address.Text);
+        bool creator=link!=null&&link.CreatorExport;
+        bool confirm=active==null&&creator&&link.Site=="Mureka";
+        var own=Get<CheckBox>("OwnSong");
+        string target=confirm?link.Source:null;
+        if((string)own.Tag!=target){own.IsChecked=false;own.Tag=target;}
+        Show("OwnSong",confirm);
+        Btn("Fetch").IsEnabled=!Busy&&(active!=null||link!=null||Searching)&&(!confirm||own.IsChecked==true);
+        Btn("Fetch").Content=active!=null?"Cancel":Searching?"Search":creator?"Import my MP3":"Get MP3";
+        if(active==null&&!Searching)LinkNote(confirm?"Export via murekadownloader.com.":creator?"For songs you created and may download. Import sends this link to murekadownloader.com.":address.Text.Length!=0&&link==null?"Use a single Spotify, YouTube, Suno or Mureka song link.":note);
     }
     public void Activate(){
         if(disposed||!rendered||!View.IsVisible||!owner.IsActive)return;
@@ -467,13 +475,19 @@ namespace VoiceRoom {
 #endif
     }
     void Paste(TrackLink link){
-        if(link==null){LinkNote("Copy a Spotify track or YouTube video link first.");return;}
+        if(link==null){LinkNote("Copy a Spotify, YouTube, Suno or Mureka song link first.");return;}
         address.Text=link.Source;
-        if(link.Site=="YouTube"||auto.IsChecked==true)Begin(link,true);
+        if(link.Site=="Suno"||link.Site=="YouTube"||(!link.CreatorExport&&auto.IsChecked==true))Begin(link,true);
     }
     // Only an explicit import may set up the verified helpers for the first time.
     internal static bool ImportNow(bool manual,bool configured){return manual||configured;}
     readonly Stopwatch waiting=new Stopwatch();
+    CancellationTokenSource lyricRequest;
+    Task<Singlight.LyricInput> sunoWords;
+    void StopSunoLyrics(){
+        var request=lyricRequest;lyricRequest=null;sunoWords=null;
+        if(request!=null){request.Cancel();request.Dispose();}
+    }
     bool detailsShown;
     void ImportDetails(bool show){
         detailsShown=show;
@@ -488,10 +502,23 @@ namespace VoiceRoom {
     }
     void Begin(TrackLink t,bool manual){
         if(Busy||active!=null||disposed||!history.Accept(t,manual))return;
+        if(t.CreatorExport&&!manual){
+            if(!address.IsKeyboardFocused&&address.Text.Length==0)address.Text=t.Source;
+            return;
+        }
+        if(t.Site=="Mureka"&&(!Yes("OwnSong")||(string)Get<CheckBox>("OwnSong").Tag!=t.Source))return;
         CancelRecovery();Stop();active=t;address.Text=t.Source;
         State();
         waiting.Restart();Show("HelpImport",false);Show("EnableDirect",false);
         ImportDetails(false);Loading(false);
+        if(t.CreatorExport){
+            if(t.Site=="Suno"&&onlineLyrics&&(attached==null||path!=null)){
+                lyricRequest=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+                sunoWords=Singlight.SunoLyrics.Read(t,new System.Windows.Interop.WindowInteropHelper(owner).Handle,lyricRequest.Token);
+            }
+            OpenSite(t);
+            return;
+        }
         if(t.Site=="YouTube"){
             foreach(string name in new[]{"Home","Outside","BrowserMessage","BrowserSlot"})Show(name,false);
             Label("Domain").Text="YouTube";
@@ -576,10 +603,11 @@ namespace VoiceRoom {
     }
     async void OpenSite(TrackLink t){
         foreach(string name in new[]{"Home","Outside","BrowserMessage","BrowserSlot"})Show(name,true);
+        Show("Outside",!t.CreatorExport);
         Label("Domain").Text=new Uri(t.Launch).Host;
         Label("BrowserMessage").Text="Opening "+t.Site+"...";
         Label("DirectTitle").Text="Preparing your MP3";
-        Label("DirectInfo").Text="Getting audio…";
+        Label("DirectInfo").Text=t.CreatorExport?"Connecting to Mureka Downloader…":"Getting audio…";
         Loading(true);LinkNote("Cancel to keep your previous song.");
 #if PREVIEW
         if(simulated)return;
@@ -588,6 +616,12 @@ namespace VoiceRoom {
             Action<string> update=message=>{
                 if(disposed||active!=t)return;
                 Label("BrowserMessage").Text=message;
+                if(t.CreatorExport){
+                    Label("DirectInfo").Text=message;
+                    if(message.StartsWith("Complete the export")){
+                        Loading(false);waiting.Reset();Show("HelpImport",true);
+                    }
+                }
                 if(detailsShown)LinkNote(message);
                 if(System.Text.RegularExpressions.Regex.IsMatch(message??"",@"(?i)manual|click|captcha|try again|failed|blocked|could not|requires|timed out"))
                     Show("HelpImport",true);
@@ -602,6 +636,7 @@ namespace VoiceRoom {
     }
     void Launch(string file){Process.Start(new ProcessStartInfo(file){UseShellExecute=true});}
     void External(){
+        if(active!=null&&active.CreatorExport)return;
         if(outside!=null&&externalFile!=null){ImportExternal();return;}
         if(converter==null||active==null)return;
         converter.Manual();
@@ -618,6 +653,16 @@ namespace VoiceRoom {
         else if(offered.Count>1)LinkNote("Several MP3s found. Cancel and use Choose audio to pick the correct song.");
     }
     async void FinishConverted(TrackLink t,string file){
+        if(t.Site=="Suno"&&sunoWords!=null){
+            var lookup=sunoWords;
+            if(!lookup.IsCompleted){
+                Label("DirectInfo").Text="Reading public lyrics from Suno…";
+                await Task.WhenAny(lookup,Task.Delay(3500));
+            }
+            if(disposed||active!=t||lookup!=sunoWords)return;
+            Finish(file,true,lookup.Status==TaskStatus.RanToCompletion?lookup.Result:null);
+            return;
+        }
         if(t.Site!="SpotiSaver"||!Singlight.YouTube.Configured){Finish(file,true);return;}
         if(direct!=null)return;
         var cts=direct=new CancellationTokenSource();
@@ -635,7 +680,10 @@ namespace VoiceRoom {
         if(request!=converter||disposed)return;
         if(valid)Finish(file);else LinkNote("That file failed the MP3 check. Choose another MP3.");
     }
-    void Finish(string file,bool createdHere=false){
+    void Finish(string file,bool createdHere=false,Singlight.LyricInput lyrics=null){
+        bool checkedSuno=sunoWords!=null;
+        bool fromSuno=active!=null&&active.Site=="Suno";
+        StopSunoLyrics();
         waiting.Reset();Loading(false);ImportDetails(false);
         StopDirect();active=null;
         if(converter!=null)converter.Dispose();
@@ -651,7 +699,11 @@ namespace VoiceRoom {
                     if(download!=null)ImportedDownload.Remember(null,download);
                 }
                 ShowCleanup();
-        Say("Audio ready. Create live lyrics to start singing.");
+                if(fromSuno)address.Clear();
+                if(lyrics!=null&&attached==null)Attach(lyrics);
+                Say(lyrics!=null&&attached==lyrics?"Audio and Suno lyrics ready. Create live lyrics to sync them.":
+                    checkedSuno&&attached==null?"Audio ready. No usable public lyrics found. Singlight will use its usual lyric search.":
+                    "Audio ready. Create live lyrics to start singing.");
             }
         }
         else Say("Import cancelled. Your previous song and settings are unchanged.");
@@ -1099,6 +1151,7 @@ namespace VoiceRoom {
         ArrangeMaker((ContentControl)owner.FindName("VideoMaker"));
         Show("SetupHelp",!has);
         Show("Preview",path!=null);
+        Show("LyricsMenu",!has);
         ArrangeSongOptions();
         Show("LyricTitle",has);
         Show("Summary",has);ShowCleanup();
@@ -1135,6 +1188,72 @@ namespace VoiceRoom {
             }
         }catch{}
     }
+    Singlight.LyricInput attached;
+    void Attach(Singlight.LyricInput input){
+        attached=input;
+        Btn("LyricsMenu").Content=input==null?"Lyrics  ▾":"Lyrics ✓  ▾";
+        Btn("LyricsMenu").ToolTip=input==null?"Add an LRC file or paste lyrics":input.Description;
+    }
+    void ShowLyricsMenu(){
+        if(Busy||active!=null||Song!=null)return;
+        var button=Btn("LyricsMenu");
+        var menu=new ContextMenu{FontSize=14,FontFamily=owner.FontFamily,PlacementTarget=button,
+            Template=(ControlTemplate)owner.Resources["ProjectMenu"],
+            Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
+        Action<string,Action> add=(title,run)=>{
+            var item=new MenuItem{Header=title,Foreground=StudioColors.Get("UiText"),
+                Template=(ControlTemplate)owner.Resources["CardOption"]};
+            item.Click+=delegate{
+                if(Busy||active!=null||Song!=null)return;
+                dialog=true;
+                try{run();}catch(Exception ex){Warn(ex.Message);}
+                finally{dialog=false;}
+            };
+            menu.Items.Add(item);
+        };
+        if(attached!=null){
+            var label=new TextBlock{Text=attached.Description,FontSize=12,MaxWidth=220,
+                TextTrimming=TextTrimming.CharacterEllipsis,Foreground=StudioColors.Get("UiSubtle")};
+            menu.Items.Add(new MenuItem{IsHitTestVisible=false,Focusable=false,
+                Header=new Border{BorderThickness=new Thickness(0,0,0,1),BorderBrush=StudioColors.Get("Edge"),
+                    Padding=new Thickness(0,0,0,8),Child=label},Template=(ControlTemplate)owner.Resources["CardOption"]});
+        }
+        add("Add LRC…",()=>{
+            string file=Choose("Timed lyrics (*.lrc)|*.lrc");
+            if(file==null)return;
+            if(new FileInfo(file).Length>1024*1024)throw new IOException("Choose an LRC file smaller than 1 MB.");
+            Attach(new Singlight.LyricInput(File.ReadAllText(file),Path.GetFileName(file)));
+        });
+        add("Paste lyrics…",PasteLyrics);
+        if(attached!=null)add("Remove lyrics",()=>Attach(null));
+        menu.IsOpen=true;
+    }
+    void PasteLyrics(){
+        var form=new Window();
+        var body=Studio.StudioDialog(form,owner,"Paste lyrics",530);
+        Studio.DialogHeader(form,body).Children.Add(new TextBlock{Text=form.Title,FontSize=19,FontWeight=FontWeights.SemiBold});
+        var field=new TextBox{AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+            Height=Math.Max(100,Math.Min(260,SystemParameters.WorkArea.Height-280)),FontSize=16,Padding=new Thickness(10),
+            Background=StudioColors.Get("Inset"),Foreground=StudioColors.Get("UiText"),CaretBrush=StudioColors.Get("UiText"),
+            BorderThickness=new Thickness(0),FocusVisualStyle=null,VerticalContentAlignment=VerticalAlignment.Top};
+        System.Windows.Automation.AutomationProperties.SetName(field,"Song lyrics");
+        field.TextChanged+=delegate{field.FlowDirection=LyricStage.Flow(field.Text);};
+        if(attached!=null&&attached.FileName==null)field.Text=attached.Text;
+        field.Loaded+=delegate{field.Focus();field.SelectAll();};
+        body.Children.Add(new Border{CornerRadius=new CornerRadius(7),BorderThickness=new Thickness(1),
+            BorderBrush=StudioColors.Get("Edge"),Background=field.Background,Padding=new Thickness(3),Child=field});
+        var hint=new TextBlock{Text="One line per phrase. Include repeated verses and choruses. Singlight will match the words to your vocals.",
+            TextWrapping=TextWrapping.Wrap,Foreground=StudioColors.Get("UiSubtle"),Margin=new Thickness(0,10,0,16)};
+        body.Children.Add(hint);
+        var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
+        var use=new Button{Content="Use lyrics",MinWidth=106,Height=35,Margin=new Thickness(8,0,0,0),IsDefault=true};
+        use.Click+=delegate{
+            try{Attach(new Singlight.LyricInput(field.Text,null));form.DialogResult=true;}
+            catch(Exception ex){hint.Text=ex.Message;hint.Foreground=StudioColors.Get("Danger");field.Focus();}
+        };
+        actions.Children.Add(new Button{Content="Cancel",IsCancel=true,MinWidth=86,Height=35});
+        actions.Children.Add(use);body.Children.Add(actions);form.ShowDialog();
+    }
     string Choose(string filter){
         var d=new Microsoft.Win32.OpenFileDialog{Filter=filter,CheckFileExists=true};
         return d.ShowDialog(owner)==true?d.FileName:null;
@@ -1152,6 +1271,7 @@ namespace VoiceRoom {
             if(!info.Exists||(!project&&format==null))throw new IOException("Choose an MP3, WAV or Song.singlight file.");
             var song=project?Project.Open(full):null;
             Singlight.Lyrics.ReviewLegacy(song);
+            if(project||path!=null&&!SongKey.SameFile(path,full))Attach(null);
             CancelRecovery();Stop();videoSheet=null;download=null;Song=song;reviewPending=false;stale=false;
             sequence=GetClipboardSequenceNumber();
             if(project)download=ImportedDownload.Restore(song);
@@ -1304,7 +1424,7 @@ namespace VoiceRoom {
         string lang=codes[Choice("Language").SelectedIndex],theme=SelectedVideoColors;
         int height=Choice("Resolution").SelectedIndex==0?1080:720;
         task=new CancellationTokenSource();var token=task.Token;
-        estimate=new CreationEstimate(analyze,false,ultra?2:hq?1:0,lrc!=null,onlineLyrics,Preferences.Data.ConversionRates);
+        estimate=new CreationEstimate(analyze,false,ultra?2:hq?1:0,lrc!=null||attached!=null&&attached.Timed,onlineLyrics&&attached==null,Preferences.Data.ConversionRates);
         State();RenderLight(true);CreationProgress(0,"Starting local processing...",false);
         string phase="Reading the recording";
         var job=new Pipeline{LanguagePreview=languagePreview,Cancel=token,Song=Song};
@@ -1321,6 +1441,7 @@ namespace VoiceRoom {
         job.CreateLive=true;job.AcceptAutomaticLyrics=!review;
         job.SelectVersions(false,false,false);
         job.VideoSheet=videoSheet;job.WebCheck=onlineLyrics;job.Duets=detectDuets;
+        if(analyze)job.Attachment=attached;
         bool success=false;
         try{
             job.OriginalKey=Song==null?-1:MusicalKey.Valid(Song.OriginalKey);
@@ -1367,6 +1488,7 @@ namespace VoiceRoom {
                 if(analyze&&job.Song.LyricSource==null&&!job.Song.Pending)
                     Singlight.Lyrics.Hold(job.Song,"Lyric matching was interrupted. Choose Retry lyrics.");
                 if(Song!=job.Song&&repackage){download=null;path=job.Song.PathFor("Instrumental.mp3");}
+                Attach(null);
                 Song=job.Song;LanguageLabel(Song.DetectedLanguages);if((Song.Dual||Song.StoredOriginal)&&File.Exists(Song.Original))path=Song.Original;Singlight.Identify.Remember(Song);Cover(Singlight.YouTube.ProjectCover(Song));
                 if(!File.Exists(Song.PathFor("Song.singlight")))Say("Your work is still in memory. Close the file using the project folder and try again.");
             }
@@ -1388,6 +1510,7 @@ namespace VoiceRoom {
         }else if(LiveOpen!=null)LiveOpen(file);
     }
     public void Dispose(){
+        StopSunoLyrics();
         disposed=true;StopLanguageScan();DismissSearch();CancelRecovery();motion.Stop();lightTime.Stop();timer.Stop();StopDirect();Stop();
         if(converter!=null)converter.Dispose();
     }

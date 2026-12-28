@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -18,7 +18,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("3.1.411.0")]
+[assembly:AssemblyVersion("3.1.435.0")]
 namespace VoiceRoom {
  // Cut only the headphone feed. Keep absolute song positions for the
  // display and restore the missing frames in the mic take after recording.
@@ -369,7 +369,7 @@ namespace VoiceRoom {
     void Level(double peak){
         double db=20*Math.Log10(Math.Max(.0001,peak));
         var bar=Get<Border>("Meter");bar.Width=((Border)bar.Parent).ActualWidth*Math.Max(0,Math.Min(1,(db+60)/60));bar.Background=peak>.95?coral:BrushFor("Accent");
-        Label("MeterText").Text=db<=-60?"— dB":db.ToString("0")+" dB";
+        Label("MeterText").Text=db<=-60?"- dB":db.ToString("0")+" dB";
     }
     void Refresh(){
         bool idle=!Locked;
@@ -413,11 +413,11 @@ namespace VoiceRoom {
         RefreshRack(idle,filters);
         Pick("BackingMode").IsEnabled=Pick("FinalMode").IsEnabled=Slide("VoiceGain").IsEnabled=idle&&HasTrack;
         bool wet=filters&&fx.AnyGroup&&(!fx.EssentialsOn||fx.Wet>0);
-        Btn("Play").Content=play!=null?"Ⅱ   Pause":!Have||selected==2?"▶   Play mastered mix":
-            selected==0?"▶   Play original":wet?"▶   Play mastered vocal":"▶   Play dry vocal";
+        Btn("Play").Content=play!=null?"?   Pause":!Have||selected==2?"?   Play mastered mix":
+            selected==0?"?   Play original":wet?"?   Play mastered vocal":"?   Play dry vocal";
         Btn("Vocal").Content=versions[1]=wet?"Mastered":"Dry vocal";
         Btn("Export").ToolTip=(RecordingLevel.Applies(selected,result)?
-            "Export at -14 LUFS with a -1 dB true-peak ceiling":selected==0&&activeTake!=null&&activeTake.Key!=sessionKey?"Export the original recording in its recorded key":"Export without loudness adjustment")+"  ·  WAV or MP3  ·  Ctrl + S";
+            "Export at -14 LUFS with a -1 dB true-peak ceiling":selected==0&&activeTake!=null&&activeTake.Key!=sessionKey?"Export the original recording in its recorded key":"Export without loudness adjustment")+"  �  WAV or MP3  �  Ctrl + S";
         Get<CheckBox>("MasterMix").IsEnabled=idle&&HasTrack;
         Slide("Music").IsEnabled=idle&&HasTrack;
         for(int i=0;i<3;i++){
@@ -509,7 +509,7 @@ namespace VoiceRoom {
             else cursorMove.X=WaveX(position);
         }
         if(Have)WordCursor(VideoPosition(position));
-        if(Have&&!Recording&&viewSpan>0)Label("Length").Text=FineTime(viewStart)+" – "+FineTime(viewStart+SpanSeconds);
+        if(Have&&!Recording&&viewSpan>0)Label("Length").Text=FineTime(viewStart)+" - "+FineTime(viewStart+SpanSeconds);
     }
     // Keep completed waveform strips on the compositor. Only the last
     // strip changes as new capture blocks arrive.
@@ -1132,7 +1132,7 @@ namespace VoiceRoom {
     }
     async void Import(){
         string path=Browse("Open a recorded vocal");if(path==null)return;
-        Working("Opening take");Say("Preparing the recording…");
+        Working("Opening take");Say("Preparing the recording.");
         try{
             var data=await Task.Run(()=>Audio.Decode(path,false));
             if(!HasTrack)NameFields(await Task.Run(()=>Singlight.SongName.Read(path)),false);
@@ -1142,7 +1142,7 @@ namespace VoiceRoom {
     async void Toggle(){
         if(!takingInEditor){await RunRecorder(false);return;}
         if(!Recording||busy)return;
-        livePane.TakeState(true,false,"Saving your take…");
+        livePane.TakeState(true,false,"Saving your take.");
         try{await RunRecorder(false);}
         finally{FinishEditorTake(Have);}
     }
@@ -1160,7 +1160,7 @@ namespace VoiceRoom {
                 recordingStart=punch==null?RecordCue():punch.Cue;
                 breaks=RecordingBreaks();
                 if(HasTrack){
-                    Working("Preparing track");Say("Preparing headphone playback…");
+                    Working("Preparing track");Say("Preparing headphone playback.");
                     double from=recordingStart/(double)Audio.Rate;
                     if(stage!=null)await stage.Cue(from);
                     var headphones=breaks==null?back:await Task.Run(()=>breaks.Monitor(back));
@@ -1192,7 +1192,7 @@ namespace VoiceRoom {
                 points.Clear();firstBar=-1;cursor=null;FollowWave(rec);
                 wave.Children.Clear();Label("Length").Text="";clipped=false;position=0;
                 State("Recording",coral);
-                if(punch!=null)Say("Punch in at "+FineTime(punch.Start/(double)Hz)+(punch.Selection?" · Stops at "+FineTime(punch.End/(double)Hz):" · Press Stop after your correction.")+(skipped?" Calibration skipped.":""));
+                if(punch!=null)Say("Punch in at "+FineTime(punch.Start/(double)Hz)+(punch.Selection?" � Stops at "+FineTime(punch.End/(double)Hz):" � Press Stop after your correction.")+(skipped?" Calibration skipped.":""));
                 else Say(skipped?"Calibration skipped. The mic or output changed. Run the test in Settings after this take.":
                     (recordingDelay>0?Math.Round(recordingDelay/48.0)+" ms mic delay correction. ":"")+(TakeDirectory!=null?"Takes save automatically in this project. Press Stop or Ctrl + R to finish.":"Press Stop or Ctrl + R to finish. Export to keep this take."));
             }catch(Exception ex){punch=null;StopPlaying();if(rec!=null){rec.Dispose();rec=null;}Alert(ex);}finally{busy=false;Refresh();}
@@ -1241,7 +1241,7 @@ namespace VoiceRoom {
     }
     async void Apply(){try{await Render();}catch(Exception ex){Recover(ex);}finally{busy=false;Refresh();}}
     async Task Render(){
-        Working("Mastering");Say("Checking the edges and balancing your voice…");
+        Working("Mastering");Say("Checking the edges and balancing your voice.");
         await ProtectMicrophone();
         var settings=Config();var progress=Get<ProgressBar>("Progress");
         float[] music=MixMusic;
@@ -1275,7 +1275,7 @@ namespace VoiceRoom {
         StopPlaying();Refresh();
         int prior=Audio.Mp3Rate(Preferences.Data.Mp3Kbps);
         var dlg=new SaveFileDialog{Title="Export "+versions[selected].ToLowerInvariant()+" audio",
-            Filter="WAV audio (lossless)|*.wav|"+String.Join("|",Array.ConvertAll(Audio.Mp3Rates,rate=>"MP3 audio – "+rate+" kbps|*.mp3")),
+            Filter="WAV audio (lossless)|*.wav|"+String.Join("|",Array.ConvertAll(Audio.Mp3Rates,rate=>"MP3 audio - "+rate+" kbps|*.mp3")),
             AddExtension=true,OverwritePrompt=true,FilterIndex=Preferences.Data.AudioFormat==2?2+Array.IndexOf(Audio.Mp3Rates,prior):1,
             InitialDirectory=Directory.Exists(root)?root:Path.GetDirectoryName(root),
             FileName=ExportName};
@@ -1305,8 +1305,8 @@ namespace VoiceRoom {
             Preferences.Data.AudioFormat=String.Equals(Path.GetExtension(target),".mp3",StringComparison.OrdinalIgnoreCase)?2:1;
             if(Preferences.Data.AudioFormat==2)Preferences.Data.Mp3Kbps=kbps;
             bool remembered=Preferences.Save();
-            string measured=reading==null?"":"  ·  "+reading.Summary;
-            Say("Saved "+versions[choice].ToLowerInvariant()+measured+"  ·  "+target+(remembered?"":" (folder could not be remembered)"));
+            string measured=reading==null?"":"  �  "+reading.Summary;
+            Say("Saved "+versions[choice].ToLowerInvariant()+measured+"  �  "+target+(remembered?"":" (folder could not be remembered)"));
         }finally{busy=false;Refresh();}
     }
 #if PREVIEW
@@ -1760,7 +1760,7 @@ namespace VoiceRoom {
             return;
         }
         string note=result==14?"Windows ONNX Runtime is missing.":result==15?"Your Windows ONNX Runtime is too old.":result==17?"The local ONNX Runtime does not match the supported download.":"Windows could not load ONNX Runtime. Check the Microsoft Visual C++ x64 runtime as well.";
-        string message=note+"\n\nVocal separation needs ONNX Runtime 1.14 or newer. You can still record and play existing projects.\n\nDownload Microsoft’s ONNX Runtime 1.32.0 for Windows x64 (92 MB)?\n\nExtract the ZIP, copy lib\\onnxruntime.dll into SinglightStudio\\engine and restart Singlight. Leave Windows system files untouched.";
+        string message=note+"\n\nVocal separation needs ONNX Runtime 1.14 or newer. You can still record and play existing projects.\n\nDownload Microsoft's ONNX Runtime 1.32.0 for Windows x64 (92 MB)?\n\nExtract the ZIP, copy lib\\onnxruntime.dll into SinglightStudio\\engine and restart Singlight. Leave Windows system files untouched.";
         if(MessageBox.Show(win,message,"Vocal separation setup",MessageBoxButton.YesNo,MessageBoxImage.Information,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         try{Process.Start(new ProcessStartInfo(Link){UseShellExecute=true});}
         catch{MessageBox.Show(win,"Open this link in your browser. You can also find it in START-HERE.txt.\n\n"+Link,"ONNX Runtime download");}

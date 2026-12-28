@@ -163,7 +163,7 @@ namespace VoiceRoom {
     internal static readonly string[] ThemeGroups={"Official","Special","Light","Dark","Custom"};
     internal static string GroupFor(string name){
         switch(name){
-            case "Mono White":case "Mono Black":case "Mono Grey":case "Dark Red":case "Studio":case "Afterglow":case "Listening Room":return ThemeGroups[0];
+            case "Mono White":case "Mono Black":case "Mono Grey":case "Dark Red":case "Studio":case "Afterglow":case "Listening Room":case StudioColors.NightRoom:return ThemeGroups[0];
         }
         if(CustomBase(name)!=null)return ThemeGroups[4];
         if(ConcertScene.Index(name)>0)return ThemeGroups[1];

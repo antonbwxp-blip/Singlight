@@ -1,9 +1,67 @@
 // Runs in the top-level converter only. Never follow links to other sites,
 // act on an ambiguous list of results or interact with verification prompts.
-(url, stage) => {
+(url, stage, creatorApproved = false) => {
   const spotify=/^https:\/\/open\.spotify\.com\/track\/[A-Za-z0-9]{22}$/.test(url);
   const video=/^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/.test(url);
   const site=location.origin;
+  // Forward the user's per-song export action to the public form only.
+  // Never accept a new consent, solve a check, or retry a submitted export.
+  if (creatorApproved && site==='https://murekadownloader.com') {
+    const suno=/^https:\/\/suno\.com\/(s\/[\w-]{6,64}|song\/[0-9a-f-]{36})$/.test(url);
+    const mureka=/^https:\/\/www\.mureka\.ai\/song-detail\/[\w-]{6,64}$/.test(url);
+    if (!suno&&!mureka) return 'manual';
+    const path=location.pathname.replace(/\/$/,'');
+    // Export Now navigates to a second page. Match the entire original
+    // song link and export type before acting on any result there.
+    const sunoResult=suno&&path==='/download';
+    if(sunoResult){
+      const query=new URLSearchParams(location.search);
+      if(stage!=='result'||query.getAll('type').length!==1||query.get('type')!=='sunomusic'||
+         query.getAll('url').length!==1||query.get('url')!==url)return 'manual';
+    }else if(path!==(suno?'/media/suno-music-downloader':''))return 'manual';
+    const visible=el=>el.getClientRects().length&&getComputedStyle(el).visibility==='visible'&&
+      !el.closest('nav,footer,header,aside,[hidden],[inert],[aria-hidden="true"],[data-ad-slot]');
+    const pick=q=>Array.from(document.querySelectorAll(q)).filter(visible);
+    const text=el=>(el.innerText||el.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ');
+    if(pick('dialog[open],[role="dialog"],[role="alertdialog"],iframe[src*="captcha"],iframe[src*="challenges.cloudflare"]').length)return 'manual';
+    if(stage==='result'){
+      if(sunoResult&&pick('input[type="checkbox"]:not(:checked),[role="checkbox"][aria-checked="false"]').length)return 'manual';
+      const results=pick('button,a[download]').filter(b=>!b.disabled&&b.getAttribute('aria-disabled')!=='true'&&
+        (!b.href||b.href.startsWith('blob:'+site+'/')||b.origin===site)&&
+        /^(?:(?:download|save|export) (?:as )?mp3(?: \(\d+ kbps\))?|mp3 download)$/i.test(text(b)));
+      if(results.length>1)return 'manual';
+      if(!results.length)return pick('[role="alert"]').some(e=>text(e))?'manual':'result';
+      results[0].click();
+      return 'requested';
+    }
+    const fields=pick('input[type="url"]').filter(e=>!e.readOnly&&!e.disabled&&
+      (suno?/suno\.com/i:/mureka/i).test(e.placeholder));
+    if(fields.length!==1)return fields.length?'manual':stage;
+    const field=fields[0];
+    if(stage==='fill'){
+      if(field.value&&field.value!==url)return 'manual';
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,url);
+      field.dispatchEvent(new Event('input',{bubbles:true}));
+      field.dispatchEvent(new Event('change',{bubbles:true}));
+      return 'submit';
+    }
+    if(stage!=='submit'||field.value!==url)return 'manual';
+    const buttons=pick('button').filter(b=>text(b)===(suno?'Export Now':'Try Now'));
+    if(buttons.length!==1)return 'manual';
+    const submit=buttons[0];
+    if(mureka){
+      // Only mirror the exact ownership box the user selected for this URL in Singlight.
+      const boxes=pick('label').filter(l=>text(l)==='I confirm this is my own song, or I have permission from the rights holder to download it.');
+      const box=boxes.length===1&&boxes[0].querySelector('input[type="checkbox"]');
+      if(!box||box.disabled)return 'manual';
+      if(!box.checked){
+        if(box.dataset.singlightForwarded)return 'manual';
+        box.dataset.singlightForwarded='1';box.click();return 'submit';
+      }
+    }
+    if(submit.disabled||submit.getAttribute('aria-disabled')==='true')return 'submit';
+    submit.click();return 'result';
+  }
   const primary=site==='https://spotisaver.net';
   if (!(spotify && (primary || ['https://spotmate.online','https://spotidown.com'].includes(site))) &&
       !(video && ['https://cliptomp3.app','https://linktokeep.com'].includes(site))) return 'manual';

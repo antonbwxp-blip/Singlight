@@ -14,8 +14,9 @@ namespace Singlight {
     public string LyricsText;
     internal byte[] Artwork;
     public string Launch{get{return Home;}}
+    internal bool CreatorExport{get{return Site=="Suno"||Site=="Mureka";}}
     internal static TrackLink Backup(TrackLink current){
-        if(current==null)return null;
+        if(current==null||current.CreatorExport)return null;
         var clean=Parse(current.Source);
         if(clean==null||clean.Source!=current.Source)return null;
 #if CONVERTER_CHECK
@@ -44,6 +45,18 @@ namespace Singlight {
         Uri url;
         if(!Uri.TryCreate(s,UriKind.Absolute,out url)||url.UserInfo!=""||!url.IsDefaultPort||(url.Scheme!="https"&&url.Scheme!="http"))return null;
         string host=url.IdnHost.ToLowerInvariant(),path=url.AbsolutePath.TrimEnd('/');
+        if(host=="suno.com"||host=="www.suno.com"||host=="mureka.ai"||host=="www.mureka.ai"){
+            bool suno=host.EndsWith("suno.com",StringComparison.Ordinal);
+            if(suno){
+                Guid id;
+                if(path.StartsWith("/song/",StringComparison.Ordinal)&&Guid.TryParseExact(path.Substring(6),"D",out id)&&id!=Guid.Empty)
+                    path="/song/"+id.ToString("D");
+                else if(!Regex.IsMatch(path,@"^/s/[A-Za-z0-9_-]{6,64}$"))return null;
+            }else if(!Regex.IsMatch(path,@"^/song-detail/(?:[0-9]{6,24}|[A-Za-z0-9_-]{16,64})$"))return null;
+            string page="https://murekadownloader.com/"+(suno?"media/suno-music-downloader":"");
+            return new TrackLink{Site=suno?"Suno":"Mureka",Home=page,Destination=page,
+                Source=(suno?"https://suno.com":"https://www.mureka.ai")+path};
+        }
         if(host=="open.spotify.com"){
             string id=Regex.Match(path,@"^/(?:intl-[\w-]+/)?(?:embed/)?track/([0-9A-Za-z]{22})$").Groups[1].Value;
             if(id=="")return null;

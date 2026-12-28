@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using Project=Singlight.Project;
@@ -99,8 +100,10 @@ namespace VoiceRoom {
             Btn("TrackPreview").Width=width<520?74:90;
         };
         var slider=Slide("TrackSeek");
+        slider.Unloaded+=delegate{StopRail();};
         slider.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent,new MouseButtonEventHandler((o,e)=>{
             if(Locked||!HasTrack)return;
+            StopRail();
             StopSelectionLoop();
             resumePreview=trackPreview!=null||play!=null||LivePreviewPlaying;
             if(LivePreviewPlaying)livePane.PauseAudio();
@@ -167,13 +170,47 @@ namespace VoiceRoom {
         }finally{drawingTrack=false;}
         if(!scrubbingTrack&&play==null)DrawTrack(trackTime);
     }
+    // The audio clock moves in blocks. Interpolate only the visible rail,
+    // leaving the transport, lyric timing and user seeks on the source clock.
+    Device railDevice;
+    double railOrigin;
+    TimeSpan? railFrame;
+    void StopRail(){
+        if(railDevice!=null)CompositionTarget.Rendering-=RenderRail;
+        railDevice=null;railFrame=null;
+    }
+    void RenderRail(object sender,EventArgs args){
+        var slider=Slide("TrackSeek");
+        if(railDevice==null||scrubbingTrack||!slider.IsVisible||!OnRecord||stage!=null||
+            (railDevice!=play&&railDevice!=trackPreview&&(!LivePreviewPlaying||railDevice!=livePane.PreviewDevice))||railDevice.Ended){
+            StopRail();return;
+        }
+        var now=((RenderingEventArgs)args).RenderingTime;
+        if(railFrame==now)return;
+        double dt=railFrame.HasValue?(now-railFrame.Value).TotalSeconds:0;
+        railFrame=now;
+        double audio=Math.Max(0,Math.Min(slider.Maximum,railDevice.Seconds+railOrigin));
+        drawingTrack=true;
+        try{
+            slider.Value=dt<=0||dt>.1||Math.Abs(audio-slider.Value)>.1?audio:
+                Math.Min(slider.Maximum,LyricStage.NextFrame(slider.Value,audio,dt,true));
+        }finally{drawingTrack=false;}
+    }
     void DrawTrack(double seconds,Device editor=null,double origin=0){
         if(!HasTrack||stage!=null)return;
         double v=Math.Max(0,Math.Min(TrackSeconds,seconds));
         WordCursor(v);
         drawingTrack=true;
         try{
-            Slide("TrackSeek").Value=v;
+            var slider=Slide("TrackSeek");
+            var device=editor??trackPreview??play;
+            double offset=editor!=null?origin:trackPreview!=null||Recording?0:VideoPosition(0);
+            if(device==null||device.Ended||!slider.IsVisible||scrubbingTrack){
+                StopRail();slider.Value=v;
+            }else if(railDevice!=device||railOrigin!=offset||Math.Abs(slider.Value-v)>.1){
+                if(railDevice==null)CompositionTarget.Rendering+=RenderRail;
+                railDevice=device;railOrigin=offset;railFrame=null;slider.Value=v;
+            }
             Label("TrackNow").Text=StampTrack(v);
             if(recordDisplay!=null){
                 recordDisplay.SetMode(TakeTimeline&&selected==2?recordParts.FinalMode:recordParts.Mode);

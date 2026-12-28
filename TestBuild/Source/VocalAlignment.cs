@@ -1391,7 +1391,7 @@ namespace Singlight {
         catch(UnauthorizedAccessException){return null;}
         return scores;
     }
-    internal static int TimePhrases(Project song,string lang,string path,double[] levels,CancellationToken cancel,Dictionary<double,Line> detached=null){
+    internal static int TimePhrases(Project song,string lang,string path,double[] levels,CancellationToken cancel,Dictionary<double,Line> detached=null,Peak[] peaks=null){
         string code=Language(song.Lines,lang);
         if(song.Duration>1200||code==null||!File.Exists(path))return 0;
         bool he=code=="he";
@@ -1440,6 +1440,11 @@ namespace Singlight {
             changed+=corrected;
         }
         if(detached==null&&changed>0)song.Report+=" Matched word timing to the vocal in "+changed+" phrases.";
+        if(detached==null&&peaks!=null){
+            int repaired=RepairEarlyStarts(song,levels,peaks,scores);
+            if(repaired>0)song.Report+=" Corrected early starts in "+repaired+" phrases.";
+            changed+=repaired;
+        }
         return changed;
     }
     // Learn only from independent anchors before the network touches the
@@ -1490,13 +1495,106 @@ namespace Singlight {
         examples=OnsetNet.Extract(p,levels,anchors);
         return changed;
     }
+    // Keep all later cues and releases at their exact positions, including rests.
+    static void MoveOpening(CueEvidence row,double start,double second,double[] paragraphs){
+        var line=row.Line;
+        double oldStart=line.A,oldSpan=line.B-oldStart,span=line.B-start;
+        if(paragraphs!=null)for(int i=0;i<paragraphs.Length;i++){
+            if(Math.Abs(paragraphs[i]-oldStart)<.00001)paragraphs[i]=Math.Round(start,5);
+            else if(Math.Abs(paragraphs[i]-row.Old[1])<.00001)paragraphs[i]=Math.Round(second,5);
+        }
+        line.A=start;
+        line.Marks=row.Old.Select((t,i)=>i==0?0:((i==1?second:t)-start)/span).ToArray();
+        if(line.Releases!=null)line.Releases=line.Releases.Select((r,i)=>
+            i<2?line.Marks[i+1]:Math.Min(1,(oldStart+r*oldSpan-start)/span)).ToArray();
+    }
+    // A short first word can get stretched across a rest, leaving the second
+    // cue on the actual vocal attack. Require a later, independent word
+    // boundary and two matching letters before moving either cue.
+    internal static int RepairEarlyStarts(Project song,double[] levels,Peak[] peaks,float[] scores=null){
+        if(peaks==null||levels==null||(song.LyricSource!="Suno lyrics"&&song.LyricSource!="Pasted lyrics"))return 0;
+        var rows=song.Lines.Select(l=>Observe(song,l,false)).Where(c=>c!=null&&c.CanMove&&
+            c.Keys.Length>=4&&c.Keys[0].Length<=5&&c.Keys[1].Length>=2&&c.Old[1]-c.Old[0]>=3).ToList();
+        int changed=0;
+        foreach(var row in rows){
+            var t=row.Old;
+            if(t[1]-row.Line.A<3||t[2]-t[1]<.32||t[2]-t[1]>1.8)continue;
+            int at=(int)Math.Round(t[1]*50);
+            if(at<36||at+12>=levels.Length)continue;
+            double high=levels.Skip(at).Take(12).Max();
+            if(high<.012||levels.Skip(at-36).Take(28).Max()>high*.18)continue;
+            if(scores!=null&&QuietPickup(row,levels,peaks,scores,at,song.ParagraphTimes)){
+                changed++;
+                continue;
+            }
+            if(t[2]-t[1]<.65)continue;
+            int attack=at-8;
+            while(attack<=at+5&&levels[attack]<high*.24)attack++;
+            if(attack>at+5)continue;
+            double start=attack*.02;
+            var hits=peaks.Where(p=>p.Time>=start&&p.Time<t[2]&&p.Confidence>=.35).ToArray();
+            int k=Array.FindIndex(hits,p=>p.Letter=='|'&&p.Time>=start+.18&&p.Time<t[2]-.12);
+            if(k<1||k+2>=hits.Length||hits[k+1].Letter!=row.Keys[1][0]||hits[k+2].Letter!=row.Keys[1][1]||
+                hits[k+2].Time-hits[k].Time>.25)continue;
+            var vowel=hits.Take(k).LastOrDefault(p=>row.Keys[0].Contains(p.Letter)&&"AEIOUY".Contains(p.Letter));
+            if(vowel==null)continue;
+            double second=hits[k].Time;
+            MoveOpening(row,start,second,song.ParagraphTimes);
+            changed++;
+            // A repeat can have harmonies filling the rest. Only transfer the
+            // correction if its later words and the opening vowel agree.
+            foreach(var copy in rows){
+                if(copy==row||copy.Keys.Length<7||!copy.Keys.SequenceEqual(row.Keys)||copy.Line.A!=copy.Old[0])continue;
+                var offsets=copy.Old.Skip(2).Select((time,i)=>time-t[i+2]).OrderBy(x=>x).ToArray();
+                double delta=offsets[offsets.Length/2];
+                if(offsets.Count(x=>Math.Abs(x-delta)<.16)<offsets.Length*.8||
+                    start+delta<copy.Old[1]-.12||start+delta<copy.Line.A+2||
+                    second+delta>copy.Old[2]-.1||
+                    !peaks.Any(p=>p.Letter==vowel.Letter&&p.Confidence>=.35&&Math.Abs(p.Time-vowel.Time-delta)<.12))continue;
+                MoveOpening(copy,start+delta,second+delta,song.ParagraphTimes);
+                changed++;
+            }
+        }
+        return changed;
+    }
+    // A brief pickup can lose every frame to CTC blank. Accept secondary
+    // letter scores only between a fresh attack and a confirmed next word.
+    static bool QuietPickup(CueEvidence row,double[] levels,Peak[] peaks,float[] scores,int at,double[] paragraphs){
+        var first=row.Keys[0];var next=row.Keys[1];
+        if(first.Length<2)return false;
+        var hits=peaks.Where(p=>p.Time>=row.Old[1]-.08&&p.Time<Math.Min(row.Old[1]+.32,row.Old[2])&&
+            p.Confidence>=.35&&Char.IsLetter(p.Letter)).Take(2).ToArray();
+        if(hits.Length!=2||hits[0].Letter!=next[0]||hits[1].Letter!=next[1]||hits[1].Time-hits[0].Time>.22)return false;
+        int end=(int)Math.Floor(hits[0].Time*50),width=English.Length;
+        if(end>=scores.Length/width||end>=levels.Length||end<=at-4)return false;
+        double crest=levels.Skip(at-8).Take(end-at+8).Max();
+        if(crest<.012||levels.Skip(at-36).Take(28).Max()>crest*.16)return false;
+        int onset=at-8;
+        while(onset<end&&levels[onset]<crest*.12)onset++;
+        if(end-onset<5||end-onset>15)return false;
+        int boundary=end-1;
+        for(int i=Math.Max(onset+4,end-5);i<end;i++)
+            if(scores[i*width+English.IndexOf('|')]>scores[boundary*width+English.IndexOf('|')])boundary=i;
+        if(scores[boundary*width+English.IndexOf('|')]<-3.0)return false;
+        int frame=onset,matched=0;bool vowel=false;
+        foreach(char c in first){
+            int index=English.IndexOf(c),i=frame;
+            while(i<boundary&&scores[i*width+index]<-3.2)i++;
+            if(i==boundary){if(matched==0)return false;continue;}
+            matched++;frame=i+1;
+            vowel|="AEIOU".Contains(c);
+        }
+        if(!vowel||matched<Math.Max(2,first.Length-1))return false;
+        MoveOpening(row,onset*.02,boundary*.02+.0125,paragraphs);
+        return true;
+    }
     internal static void Create(Studio job,string lang,List<Line> heard,string continuous,Peak[] measured=null){
         if(job.Song.Lines.All(l=>Protected(job.Song,l)))return;
         var peaks=measured??Analyze(job,lang);
         var levels=VocalClock.RawLevels(job.W("speech.raw"),job.Cancel);
         Finish(job,levels,peaks,continuous,heard);
         if(peaks!=null){
-            TimePhrases(job.Song,lang,job.W("words.f32"),levels,job.Cancel);
+            TimePhrases(job.Song,lang,job.W("words.f32"),levels,job.Cancel,peaks:peaks);
             job.Cancel.ThrowIfCancellationRequested();
             OnsetNet.Track examples;
             int count=NeuralTiming(job.Song,levels,peaks,OnsetNet.Current(),out examples);

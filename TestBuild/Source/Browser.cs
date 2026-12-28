@@ -21,6 +21,7 @@ namespace Singlight {
     internal static bool Site(Uri u,TrackLink t){
         if(t==null||u==null||!u.IsAbsoluteUri||u.Scheme!="https"||!u.IsDefaultPort||u.UserInfo!="")return false;
         string home=new Uri(t.Home).IdnHost,host=u.IdnHost;
+        if(t.CreatorExport)return host==home;
         return host.Equals(home,StringComparison.OrdinalIgnoreCase)||host.EndsWith("."+home,StringComparison.OrdinalIgnoreCase);
     }
     internal static bool Site(string url,TrackLink t){
@@ -84,7 +85,8 @@ namespace Singlight {
     void Say(string text){if(!closed)message(text);}
     void Failed(string text){
         if(closed)return;
-        pulse.Stop();host.Visibility=System.Windows.Visibility.Collapsed;fail(text);
+        pulse.Stop();host.Visibility=System.Windows.Visibility.Collapsed;
+        fail(active.CreatorExport?text.Replace(" or use your default browser","").Replace(" or your default browser",""):text);
     }
     public void Manual(){
         pulse.Stop();phase="manual";document++;
@@ -92,7 +94,7 @@ namespace Singlight {
     public void Home(){
         if(closed||pending!=null||checking)return;
         Manual();
-        if(browser==null||browser.CoreWebView2==null){Say("Cancel and press Get MP3 to retry, or use your default browser.");return;}
+        if(browser==null||browser.CoreWebView2==null){Say("Cancel and retry the import.");return;}
         host.Visibility=System.Windows.Visibility.Visible;
         browser.CoreWebView2.Navigate(active.Home);Say("Use Copy link to fill in the form manually.");
     }
@@ -145,7 +147,7 @@ namespace Singlight {
         core.LaunchingExternalUriScheme+=(s,e)=>e.Cancel=true;
         core.NavigationStarting+=(s,e)=>{
             if(BrowserRules.Blob(e.Uri,core.Source,active))return;
-            if(!BrowserRules.Site(e.Uri,active)){e.Cancel=true;Say("Outside page blocked. Try Use default browser.");return;}
+            if(!BrowserRules.Site(e.Uri,active)){e.Cancel=true;Say(active.CreatorExport?"Outside page blocked.":"Outside page blocked. Try Use default browser.");return;}
             domain(new Uri(e.Uri).IdnHost);pulse.Stop();document++;
             // A click on Load can navigate directly to the track page.
             if(phase=="submit"&&running)phase="result";
@@ -169,10 +171,10 @@ namespace Singlight {
         if(closed||running||checking||pending!=null)return;
         int version=document;running=true;
         try{
-            if(++checks>70){Failed("The converter did not respond.");return;}
+            if(++checks>70){if(active.CreatorExport)FinishStep("manual");else Failed("The converter did not respond.");return;}
             if(!BrowserRules.Site(browser.CoreWebView2.Source,active)){FinishStep("manual");return;}
             var json=Studio.Json();
-            string js="("+script+"\n)("+json.Serialize(active.Source)+","+json.Serialize(phase)+")";
+            string js="("+script+"\n)("+json.Serialize(active.Source)+","+json.Serialize(phase)+","+(active.CreatorExport?"true":"false")+")";
             string next=await browser.CoreWebView2.ExecuteScriptAsync(js);
             if(!closed&&version==document&&pending==null&&!checking)FinishStep(json.Deserialize<string>(next));
         }catch{if(!closed&&version==document)FinishStep("manual");}
@@ -180,6 +182,13 @@ namespace Singlight {
     }
     void FinishStep(string next){
         phase=next;
+        if(active.CreatorExport){
+            if(next=="fill"||next=="submit")return;
+            if(next=="result"&&checks<40){Say("Preparing your "+active.Site+" export…");return;}
+            pulse.Stop();
+            Say(next=="requested"?"Waiting for your MP3…":"Complete the export using the button below.");
+            return;
+        }
         if(next=="fill"||next=="submit"||next=="result")return;
         pulse.Stop();
         Say(next=="requested"?"MP3 requested. Complete any check on the page if it appears.":"Choose the matching track on the page. Singlight will load the MP3 automatically.");

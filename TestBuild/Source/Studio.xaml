@@ -923,7 +923,7 @@
        <DockPanel x:Name="AudioPreviewBar" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Visibility="Collapsed">
         <TextBlock x:Name="TrackNow" FontSize="12" FontFamily="Consolas" Margin="10,0,7,0" Foreground="{DynamicResource SlUiSubtle}">0:00</TextBlock>
         <TextBlock x:Name="TrackEnd" FontSize="12" FontFamily="Consolas" DockPanel.Dock="Right" Margin="7,0,0,0" Foreground="{DynamicResource SlUiSubtle}">0:00</TextBlock>
-        <Slider x:Name="TrackSeek" Height="30" Minimum="0" Maximum="1" IsSnapToTickEnabled="False" SmallChange="1" LargeChange="5" IsMoveToPointEnabled="True" AutomationProperties.Name="Seek in preview" ToolTip="Seek in the playing or paused take, or move through the backing preview"/>
+        <Slider x:Name="TrackSeek" Height="30" Minimum="0" Maximum="1" UseLayoutRounding="False" SnapsToDevicePixels="False" IsSnapToTickEnabled="False" SmallChange="1" LargeChange="5" IsMoveToPointEnabled="True" AutomationProperties.Name="Seek in preview" ToolTip="Seek in the playing or paused take, or move through the backing preview"/>
        </DockPanel>
        <StackPanel x:Name="RecordVolumes" Grid.Row="1" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
         <StackPanel Orientation="Horizontal" Margin="16,0,0,0" ToolTip="Headphone volume while recording. Your microphone level and saved mix stay unchanged.">
@@ -1383,6 +1383,7 @@
        <CheckBox x:Name="ThemeShow" Content="Theme show" ToolTipService.ShowOnDisabled="True"/>
        <CheckBox x:Name="SceneArtwork" Content="Show song image" ToolTip="Show the song artwork on the spinning record. The record keeps spinning either way."/>
       </UniformGrid>
+      <CheckBox x:Name="SummerFilm" Visibility="Collapsed" Content="Yesterday’s Summer" Margin="4,8,0,0" ToolTip="Play a silent 45-second film loop behind the lyrics on the Listening Room TV. Turn off for a plain screen."/>
      </StackPanel>
      <StackPanel Margin="0,14,0,0">
       <DockPanel Margin="0,0,0,6">

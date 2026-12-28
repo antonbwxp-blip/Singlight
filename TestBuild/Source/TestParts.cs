@@ -637,7 +637,7 @@ namespace VoiceRoom {
     }
     static void ThemeChecks(){
         var scenePrefs=new Preferences{MusicBackground="Echo Rings"};
-        Must(scenePrefs.Appearance=="Mono White","new installation theme");
+        Must(scenePrefs.Appearance=="Listening Room"&&scenePrefs.RoomShow,"new installation theme");
         for(int i=1;i<ConcertScene.Names.Length;i++){
             string name=ConcertScene.Names[i];
             scenePrefs.Appearance=name;
@@ -661,13 +661,43 @@ namespace VoiceRoom {
             blacks.Apply(0,neutralTones)>.05&&blacks.Apply(.4,neutralTones)==.4&&
             shadowRange.Apply(.3,neutralTones)>.35&&shadowRange.Apply(0,neutralTones)==0&&shadowRange.Apply(1,neutralTones)==1&&
             shadowRange.Apply(.3,shadowRange)==.3,"independent whole theme whites, blacks and shadows");
-        Must(StudioColors.All.Take(4).Select(x=>x.Item.Name).SequenceEqual(new[]{"Mono White","Mono Black","Mono Grey","Dark Red"}),"scheme order");
+        Must(StudioColors.All.Take(6).Select(x=>x.Item.Name).SequenceEqual(new[]{"Listening Room","Listening Room Night","Mono White","Mono Black","Mono Grey","Dark Red"}),"scheme order");
         var grouped=ThemePalette.Schemes().GroupBy(x=>x.Item.ThemeGroup).ToArray();
-        var roomPrefs=new Preferences{Appearance="Listening Room"};
+        var roomPrefs=new Preferences();
+        var roomInk=StudioColors.All.First(x=>x.Item.Name=="Listening Room").Colors;
+        foreach(var room in StudioColors.All.Where(x=>StudioColors.IsRoom(x.Item.Name))){
+            var c=room.Colors;
+            double tile=ThemePalette.Luminance(c["BrandTile"]),mark=ThemePalette.Luminance(c["BrandMark"]);
+            Must(Math.Max(tile,mark)/Math.Min(tile,mark)>=4.5&&
+                ThemePalette.Luminance(c["RecordPaper"])/ThemePalette.Luminance(c["RecordLogo"])>=4.5,
+                "Listening Room logo and record label contrast");
+        }
+        foreach(string ink in new[]{"SheetMe","SheetSecond","SheetSelection","PlayedInk"})
+            Must(ThemePalette.Luminance(roomInk["Panel"])/ThemePalette.Luminance(roomInk[ink])>=4.5,"Listening Room contrast "+ink);
+        foreach(string singer in new[]{"SheetMe","SheetSecond"})
+            Must(ThemePalette.Luminance(roomInk[singer])/ThemePalette.Luminance(roomInk["PlayedInk"])>=3,
+                "Listening Room fill stands out from "+singer);
+        Must(roomInk["SheetSecond"].B-roomInk["SheetMe"].B>=60&&roomInk["RecordSecond"].B-roomInk["RecordMe"].B>=60&&
+            roomInk["SheetSelection"].B-roomInk["SheetSelection"].R>=100,"Listening Room singer and selection separation");
+        Must(!roomPrefs.HideSummerFilm&&typeof(LyricStage).Assembly.GetManifestResourceInfo("Yesterday.bin")!=null,"summer film default and resource");
         Must(!roomPrefs.HideRoomTV&&typeof(LyricStage).Assembly.GetManifestResourceInfo("ListeningTV.png")!=null&&roomPrefs.RoomShow&&typeof(LyricStage).Assembly.GetManifestResourceInfo("ListeningRoom.png")!=null,"listening room resource");
+        foreach(var asset in new[]{"ListeningDay.jpg","ListeningDayTV.jpg"}){
+            using(var stream=typeof(LyricStage).Assembly.GetManifestResourceStream(asset)){
+                var photo=System.Windows.Media.Imaging.BitmapFrame.Create(stream);
+                Must(photo.PixelWidth==1774&&photo.PixelHeight==887,"daylight photo "+asset);
+            }
+        }
         roomPrefs.SetThemeShow(false);Must(!roomPrefs.RoomShow,"room show off");
         roomPrefs.SetThemeShow(true);Must(roomPrefs.RoomShow,"room show on");
-        Must(grouped.Take(4).Select(g=>g.Key).SequenceEqual(new[]{"Official","Special","Light","Dark"})&&grouped.Skip(4).All(g=>g.Key=="Custom")&&grouped[0].Select(x=>x.Item.Name).SequenceEqual(new[]{"Mono White","Mono Black","Mono Grey","Dark Red","Studio","Afterglow","Listening Room"})&&grouped[2].First().Item.Name=="Daylight"&&grouped[2].All(x=>ThemePalette.Luminance(x.Colors["Panel"])>.23)&&grouped[3].Any(x=>x.Item.Name=="Mulberry")&&grouped[3].All(x=>ThemePalette.Luminance(x.Colors["Panel"])<=.23)&&ConcertScene.Names.Skip(1).All(n=>grouped[1].Any(x=>x.Item.Name==n)),"grouped color schemes");
+        Must(grouped.Take(4).Select(g=>g.Key).SequenceEqual(new[]{"Official","Special","Light","Dark"})&&grouped.Skip(4).All(g=>g.Key=="Custom")&&grouped[0].Select(x=>x.Item.Name).SequenceEqual(new[]{"Listening Room","Listening Room Night","Mono White","Mono Black","Mono Grey","Dark Red","Studio","Afterglow"})&&grouped[2].First().Item.Name=="Daylight"&&grouped[2].All(x=>ThemePalette.Luminance(x.Colors["Panel"])>.23)&&grouped[3].Any(x=>x.Item.Name=="Mulberry")&&grouped[3].All(x=>ThemePalette.Luminance(x.Colors["Panel"])<=.23)&&ConcertScene.Names.Skip(1).All(n=>grouped[1].Any(x=>x.Item.Name==n)),"grouped color schemes");
+        var night=new Preferences{Appearance="Listening Room Night"};
+        Must(night.RoomShow&&night.NightRoom&&!night.HideRoomTV&&!night.HideSummerFilm,"night room defaults");
+        night.SetThemeShow(false);
+        night.Appearance="Listening Room";
+        Must(night.RoomShow&&!night.NightRoom,"day and night shows are independent");
+        night.ThemeBases.Add("Custom night","Listening Room Night");
+        night.Appearance="Custom night";
+        Must(night.RoomShow&&night.NightRoom,"custom night room");
         scenePrefs.Appearance="Meteor Orbit";
         Must(MusicBackdrop.Parse(scenePrefs.ActiveOverlays())==132,"default shooting stars");
         scenePrefs.ChangeOverlay("Running Road",true);
@@ -696,7 +726,7 @@ namespace VoiceRoom {
             "remove Black without losing named custom colors");
         var grey=new Preferences{Appearance="Cool Gray"};
         grey.ThemeBases.Add("Mono Grey","Cool Gray");
-        var customGrey=ThemePalette.Map(ThemePalette.Read(StudioColors.All[2]));
+        var customGrey=ThemePalette.Map(ThemePalette.Read(StudioColors.All.Single(x=>x.Item.Name=="Mono Grey")));
         grey.ThemeColors.Add("Cool Gray",customGrey);
         ThemePalette.PreserveCustomNames(grey);ThemePalette.PreserveCustomNames(grey);
         Must(grey.Appearance=="Mono Grey"&&grey.ThemeColors["Mono Grey"]==customGrey&&grey.ThemeBases["Mono Grey (custom)"]=="Mono Grey","preserve renamed grey and its custom copies");
@@ -900,7 +930,82 @@ namespace VoiceRoom {
         Must(mic.Skip(39000).SequenceEqual(copy.Skip(39000)),"protect soft onset and held note");
         Console.WriteLine("PASS breath envelope, dynamics, quiet notes, short consonants and bypass");
     }
+    static void MakerInputChecks(){
+        const string full="https://suno.com/song/12345678-1234-1234-1234-123456789abc";
+        var share=TrackLink.Parse("www.suno.com/s/Ab_456-xyz?si=test");
+        var suno=TrackLink.Parse(full+"/?share=ignored#abc");
+        var original=TrackLink.Parse("mureka.ai/song-detail/123456789012345?from=ignored");
+        Must(share!=null&&share.Source=="https://suno.com/s/Ab_456-xyz"&&share.CreatorExport&&suno.Source==full&&
+            share.Home==suno.Home&&suno.Home=="https://murekadownloader.com/media/suno-music-downloader","Suno song routes");
+        Must(original!=null&&original.Site=="Mureka"&&original.CreatorExport&&original.Home=="https://murekadownloader.com/"&&
+            original.Source=="https://www.mureka.ai/song-detail/123456789012345","Mureka route");
+        foreach(var item in new[]{share,suno,original}){
+            Must(!SongSearch.Allowed(item.Source)&&TrackLink.Backup(item)==null&&BrowserRules.Site(item.Home,item)&&
+                !BrowserRules.Site("https://fake.murekadownloader.com/",item)&&!BrowserRules.Site(item.Source,item),"export isolation");
+        }
+        foreach(var bad in new[]{"mureka.ai/playlist/12345678","mureka.ai/song-detail/123456789/extra","https://mureka.ai.example.org/song-detail/12345678","suno.com/playlist/12345678","suno.com/song/not-an-id","https://suno.com.evil.test/s/abc123",
+              "https://bad@suno.com/s/abc123","https://suno.com:445/s/abc123","suno.com/s/abc123/extra"})
+            Must(TrackLink.Parse(bad)==null&&!SongSearch.Allowed(bad),"reject non-song links");
+        Must(TrackLink.Parse("https://youtu.be/abcdefghijk").Site=="YouTube"&&TrackLink.Parse("spotify:track:4uLU6hMCjMI75M1A2tKUQC").Site=="SpotiSaver","existing providers");
+        Console.WriteLine("PASS creator export routes, isolated site, malformed links and existing providers");
+        Must(SunoLyrics.Page(full,share.Source)&&SunoLyrics.Page(full+"?src=share",full)&&
+            !SunoLyrics.Page(full.Replace("12345678","87654321"),full)&&
+            !SunoLyrics.Page(full.Replace("suno.com","suno.com.bad.net"),full)&&
+            !SunoLyrics.Page("https://suno.com/login",share.Source),"Suno lyrics navigation restricted to linked song");
+        Must(SunoLyrics.Parse("[Instrumental]\n[Outro]")==null&&SunoLyrics.Parse("Not a lyric sheet")==null&&
+            SunoLyrics.Parse(new string('a',181)+"\nnext line")==null,"ignore missing or malformed public lyrics");
+        var publicWords=SunoLyrics.Parse("[Verse]\nMorning time\n[Chorus] בוקר טוב\nMorning time\n(again)");
+        var example=new Project{Duration=20,Lines=new List<Line>{new Line(1,15,"test")}};
+        publicWords.Apply(example,null,CancellationToken.None);
+        Must(example.LyricSource=="Suno lyrics"&&example.Lines.Select(l=>l.Text).SequenceEqual(
+            new[]{"Morning time","בוקר טוב","Morning time","(again)"}),"public lyrics, section labels, repeats, timing");
+        Console.WriteLine("PASS Suno public lyric sheets and song isolation");
+        var early=new Project{Duration=30,LyricSource="Suno lyrics",ParagraphTimes=new[]{1.0,14.0}};
+        foreach(double start in early.ParagraphTimes)
+            early.Lines.Add(new Line(start,start+10,"We try a new way each day"){EstimatedMarks=true,
+                Marks=new[]{0,.4,.5,.6,.7,.8,.9},Releases=new[]{.2,.5,.55,.7,.8,.9,1}});
+        var energy=new double[1500];
+        for(int i=250;i<300;i++)energy[i]=.2;
+        var letters="E|TRE".Select((c,i)=>new VocalAlignment.Peak{Letter=c,Confidence=.9,
+            Time=new[]{5.2,5.45,5.48,5.52,18.2}[i]}).ToArray();
+        Must(VocalAlignment.RepairEarlyStarts(early,Enumerable.Repeat(.2,1500).ToArray(),letters)==0,"preserve held notes");
+        Must(VocalAlignment.RepairEarlyStarts(early,energy,letters.Take(3).ToArray())==0,"require matching second word");
+        Must(VocalAlignment.RepairEarlyStarts(early,energy,letters)==2&&early.ParagraphTimes.SequenceEqual(new[]{5.0,18.0})&&
+            Math.Abs(early.Lines[0].Releases[2]-.25)<.0001&&VocalAlignment.RepairEarlyStarts(early,energy,letters)==0,
+            "early entrance, repeated phrase, later releases and timing stability");
+        Console.WriteLine("PASS early stanza pickup with vocal evidence and repeat");
+        var soft=new Project{Duration=12,LyricSource="Pasted lyrics",ParagraphTimes=new[]{1.0}};
+        var pickup=new Line(1,7,"We try again tonight"){EstimatedMarks=true,Marks=new[]{0,.69,.77,.89}};
+        soft.Lines.Add(pickup);
+        var softHits="TR".Select((c,i)=>new VocalAlignment.Peak{Letter=c,Confidence=.9,Time=5.21+.06*i}).ToArray();
+        var logits=Enumerable.Repeat(-20f,600*32).ToArray();
+        logits[252*32+18]=-2;logits[255*32+5]=-2; // W and E below blank
+        Must(VocalAlignment.RepairEarlyStarts(soft,energy,softHits,logits)==0,"ignore missing word separator");
+        logits[258*32+4]=-2;
+        pickup.Check="Edited";
+        Must(VocalAlignment.RepairEarlyStarts(soft,energy,softHits,logits)==0,"respect manual pickup");
+        pickup.Check="Aligned";
+        Must(VocalAlignment.RepairEarlyStarts(soft,energy,softHits,logits)==1&&pickup.A==5&&
+            Math.Abs(pickup.A+pickup.Marks[1]*2-5.1725)<.0001&&Math.Abs(pickup.A+pickup.Marks[2]*2-5.62)<.0001&&
+            VocalAlignment.RepairEarlyStarts(soft,energy,softHits,logits)==0,"soft pickup and stable later words");
+        Console.WriteLine("PASS short pickup with secondary CTC letters and a matched word boundary");
+        var p=new Project{Duration=15};
+        var timed=new LyricInput("[00:02.00]<00:02.00>Alpha <00:02.80>beta<00:03.40>\n[00:05.00]Gamma","test.lrc");
+        timed.Apply(p,null,CancellationToken.None);
+        Must(p.Lines.Count==2&&p.Lines[0].A==2&&p.Lines[0].Marks.Length==2&&p.Lines[1].A==5,"LRC preserves enhanced timing");
+        var plain=new LyricInput("[Verse]\r\nAlpha beta\r\n\r\nGamma delta",null);
+        plain.Apply(p,null,CancellationToken.None);
+        Must(!plain.Timed&&p.Lines.Select(l=>l.Text).SequenceEqual(new[]{"Alpha beta","Gamma delta"})&&p.Lines[0].A==2,"pasted words and timing");
+        bool rejected=false;
+        try{new LyricInput("not timed","bad.lrc");}catch(Exception){rejected=true;}
+        Must(rejected&&new LyricInput("[00:01.2]Test",null).Timed,"invalid file and pasted LRC");
+        p.Lines=new List<Line>{new Line(1,10,String.Join(" ",Enumerable.Repeat("noise",18)))};
+        new LyricInput("שלום עולם\nבוקר טוב",null).Apply(p,null,CancellationToken.None);
+        Must(p.Lines.Count==2&&p.Lines[1].Text=="בוקר טוב"&&p.VocalReview,"preserve uncertain supplied words");
+        Console.WriteLine("PASS attached LRC, pasted text, malformed file and estimated timing review");
+    }
     static void SignalChecks(){
+        MakerInputChecks();
         CheckBreaths();
         var takeTone=new KeptVocal{Raw=Enumerable.Range(0,144000).Select(i=>(float)(.2*Math.Sin(i*2*Math.PI*220/48000))).ToArray()};
         var lane=new TakeComp.Lane(takeTone);
@@ -1268,7 +1373,7 @@ namespace VoiceRoom {
                 disc.PickLabel(new Point(100,128))=="RecordPaper"&&disc.PickLabel(new Point(135,100))=="Vinyl"&&disc.PickLabel(new Point(190,190))==null,
                 "pick spinning ink, exposed paper between bars and outer paper");
         }
-        var neutral=ThemePalette.Hsl(StudioColors.All[0].Colors["RecordLogo"]);
+        var neutral=ThemePalette.Hsl(StudioColors.All.Single(x=>x.Item.Name=="Mono White").Colors["RecordLogo"]);
         PartChecks.Must(ThemeEditor.NeedsSaturation("RecordLogo",neutral[1])&&
             !ThemeEditor.NeedsSaturation("RecordLogo",34),"visible hue changes on neutral labels");
         disc.Palette(Colors.Coral,Colors.Lavender,false,false,Colors.Pink,Colors.Lime);
@@ -1391,6 +1496,31 @@ namespace VoiceRoom {
     }
     internal static void CheckVideoStyles(){
         CheckRecordSpin();CheckPunctuation();
+        var lamps=new Preferences{Appearance="Listening Room"};
+        PartChecks.Must(!lamps.RoomLampOff,"lamp starts lit");
+        lamps.RoomLampOff=true;
+        lamps.Appearance=StudioColors.NightRoom;
+        var codec=Singlight.Studio.Json();
+        lamps=codec.Deserialize<Preferences>(codec.Serialize(lamps));
+        PartChecks.Must(!lamps.RoomLampOff&&lamps.DayLampOff,"day and night remember separate lamp settings");
+        foreach(bool television in new[]{true,false}){
+            foreach(double w in new[]{900.0,1200.0,1800.0}){
+                var frame=television?Television.Frame(w,600):RoomStage.Frame(w,600);
+                Func<double,double,bool> hit=(x,y)=>RoomLights.HitsLamp(
+                    new Point(frame.Left+frame.Width*x/1774,frame.Top+frame.Height*y/887),frame,television);
+                PartChecks.Must(hit(140,television?440:124)&&hit(124,television?554:292)&&
+                    hit(90,television?663:379)&&!hit(18,television?452:142)&&
+                    !hit(887,444)&&!hit(246,television?615:287),"lamp glass and base only");
+            }
+        }
+        Console.WriteLine("PASS lamp toggle geometry and independent saved room settings");
+        var film=new Television.SummerFilm();
+        PartChecks.Must(film.At(-1)==0&&film.At(44.99)==674&&film.At(45)==0&&film.At(57.5)==film.At(12.5),"summer loop and seek");
+        foreach(int frame in new[]{0,135,270,405,540,674,0}){
+            var picture=film.Frame(frame);
+            PartChecks.Must(picture.IsFrozen&&picture.PixelWidth==576&&picture.PixelHeight==384,"summer frame decode");
+        }
+        Console.WriteLine("PASS summer film scenes, cache rollover, seek and loop");
         var panel=new StackPanel();
         var size=Studio.VideoResolutionPicker(panel);
         var opts=new Preferences{ExportVideoHeight=2160,ExportVideoStyle=1,ExportVideoSound=4,
@@ -2667,6 +2797,7 @@ namespace VoiceRoom {
         }
         ToggleTrackPreview();if(trackPreview!=null||trackTime<15)throw new Exception("pause");
         Slide("TrackSeek").Value=25;ToggleTrackPreview();await Task.Delay(170);
+        if(Slide("TrackSeek").UseLayoutRounding||Slide("TrackSeek").SnapsToDevicePixels)throw new Exception("subpixel seek rail");
         if(trackPreview==null||trackPreview.Seconds<25)throw new Exception("seek");
         var continuing=trackPreview;
         pages.SelectedIndex=2;await Task.Delay(120);

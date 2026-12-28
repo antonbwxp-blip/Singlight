@@ -5,6 +5,9 @@
 /resource:VoiceMask.bin,VoiceMask.bin
 /resource:ListeningRoom.png,ListeningRoom.png
 /resource:ListeningTV.png,ListeningTV.png
+/resource:ListeningDay.jpg,ListeningDay.jpg
+/resource:ListeningDayTV.jpg,ListeningDayTV.jpg
+/resource:Yesterday.bin,Yesterday.bin
 /resource:Studio.xaml,Studio.xaml
 /resource:Room.ico,Room.ico
 /win32icon:Room.ico
@@ -86,6 +89,7 @@ OnsetNet.cs
 WordSpacing.cs
 SpacingWeights.cs
 Browser.cs
+SunoLyrics.cs
 RecorderTools.cs
 Melody.cs
 Identify.cs

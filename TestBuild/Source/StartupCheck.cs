@@ -79,6 +79,14 @@ namespace VoiceRoom {
         Check(down.Backing==0&&down.Octaves==-1&&down.Hint(1,0,low).Contains("one octave below"),"low voice in original key");
         var across=SongKey.Recommend(low,Enumerable.Repeat((byte)104,200).ToArray());
         Check(across.Backing==4&&across.Octaves==-1&&across.Hint(1,4,low).Contains("one octave below"),"separate backing and octave");
+        Check(across.Hint(1,4,low).Contains("8 semitones below")&&!across.LowerBacking.HasValue,"net vocal transposition");
+        var twoRegisters=Enumerable.Repeat((byte)128,36).Concat(Enumerable.Repeat((byte)136,110))
+            .Concat(Enumerable.Repeat((byte)168,125)).Concat(Enumerable.Repeat((byte)184,25))
+            .Concat(Enumerable.Repeat((byte)188,30)).ToArray();
+        var alto=new SingerProfile{Count=4,Center=48,LowNote=40.6,HighNote=54.5};
+        var highLead=SongKey.Recommend(alto,twoRegisters);
+        Check(highLead.LowerBacking<0&&highLead.Hint(1,0,alto).Contains("20 semitones below")&&
+            highLead.Hint(1,0,alto).Contains("one octave below"),"alternative register");
         var high=new SingerProfile{Count=3,Center=70,LowNote=64,HighNote=76};
         Check(SongKey.Recommend(high,notes).Octaves==1,"higher octave");
         var spread=Enumerable.Repeat((byte)56,30).Concat(notes).Concat(Enumerable.Repeat((byte)175,30)).ToArray();

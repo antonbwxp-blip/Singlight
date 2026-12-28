@@ -15,7 +15,7 @@
    <Grid.RowDefinitions><RowDefinition Height="36"/><RowDefinition Height="54"/><RowDefinition Height="24"/></Grid.RowDefinitions>
     <TextBlock Text="Find a song" FontSize="23" FontWeight="SemiBold"/>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-     <CheckBox x:Name="Auto" HorizontalAlignment="Right" IsChecked="True" ToolTip="While Create karaoke is active, import one YouTube video directly or send a Spotify track to SpotiSaver. Turn off to disable clipboard detection. Pasting a YouTube link starts a verified import.">Auto-download copied links</CheckBox>
+     <CheckBox x:Name="Auto" HorizontalAlignment="Right" IsChecked="True" ToolTip="Auto-import copied YouTube or Spotify links. Suno imports start when you paste. Mureka links need confirmation.">Auto-download copied links</CheckBox>
     </StackPanel>
    <Grid Grid.Row="1">
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="142"/></Grid.ColumnDefinitions>
@@ -30,18 +30,19 @@
        <Border Background="{DynamicResource PickerShade}" CornerRadius="5" IsHitTestVisible="False"/>
        <Grid Margin="10,0">
          <Path Data="M 15,8 A 7,7 0 1 1 1,8 A 7,7 0 1 1 15,8 M 13,13 L 19,19" Stroke="{DynamicResource SlSubtle}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" HorizontalAlignment="Left"/>
-        <TextBlock x:Name="Placeholder" Text="Search by song or artist, or paste a Spotify or YouTube link" Margin="35,0,0,0" IsHitTestVisible="False" Foreground="{DynamicResource SlUiSubtle}" TextTrimming="CharacterEllipsis"/>
-        <TextBox x:Name="Address" AutomationProperties.Name="Search songs or paste a Spotify or YouTube link" ToolTip="Search terms are sent to YouTube. Paste a song link for a direct import." Margin="34,0,0,0" MaxLength="2048" Foreground="{DynamicResource SlUiText}" Background="Transparent" BorderThickness="0" CaretBrush="{DynamicResource SlText}" VerticalContentAlignment="Center" FontSize="15"/>
+        <TextBlock x:Name="Placeholder" Text="Search by song or artist, or paste a Spotify, YouTube, Suno or Mureka link" Margin="35,0,0,0" IsHitTestVisible="False" Foreground="{DynamicResource SlUiSubtle}" TextTrimming="CharacterEllipsis"/>
+        <TextBox x:Name="Address" AutomationProperties.Name="Search songs or paste a Spotify, YouTube, Suno or Mureka link" ToolTip="Search terms go to YouTube. Exports of your Suno and Mureka songs use murekadownloader.com." Margin="34,0,0,0" MaxLength="2048" Foreground="{DynamicResource SlUiText}" Background="Transparent" BorderThickness="0" CaretBrush="{DynamicResource SlText}" VerticalContentAlignment="Center" FontSize="15"/>
        </Grid>
       </Grid>
      </Border>
     </Grid>
-    <Button Grid.Column="1" Margin="9,0,0,0" x:Name="Paste" Height="44">Paste</Button>
+    <Button Grid.Column="1" Margin="9,0,0,0" x:Name="Paste" Height="44" ToolTip="Paste a link. Your Suno songs import immediately via murekadownloader.com, with public lyrics from Suno.">Paste</Button>
     <Button Grid.Column="2" x:Name="Fetch" Height="44" Margin="9,0,0,0" Padding="6,0" Background="{DynamicResource SlSecondWash}" Foreground="{DynamicResource SlUiSecond}">Get MP3</Button>
    </Grid>
    <DockPanel Grid.Row="2">
+    <CheckBox x:Name="OwnSong" DockPanel.Dock="Left" Visibility="Collapsed" Margin="0,0,16,0" FontSize="13">I created this song and have permission to download it.</CheckBox>
     <CheckBox x:Name="DeleteMP3" DockPanel.Dock="Right" Margin="12,0,0,0" FontSize="13" Visibility="Collapsed" IsChecked="True" ToolTip="After all requested videos are saved, remove this Singlight download only if the project has an identical copy.">Remove downloaded MP3 after export</CheckBox>
-    <TextBlock x:Name="LinkNote" Style="{StaticResource small}" TextTrimming="CharacterEllipsis" Text="Spotify links open in SpotiSaver. Only import music you have permission to use."/>
+    <TextBlock x:Name="LinkNote" Style="{StaticResource small}" TextTrimming="CharacterEllipsis" Text="Paste your own Suno link to import via murekadownloader.com with lyrics from Suno. Spotify uses SpotiSaver."/>
    </DockPanel>
   </Grid>
  </Border>
@@ -93,8 +94,8 @@
       <Ellipse Margin="23" Stroke="#262939" StrokeThickness="2"/>
       <Ellipse Margin="31" Stroke="#333444" StrokeThickness="1"/>
       <Ellipse Margin="41" Stroke="#48455D" StrokeThickness="1"/>
-      <Ellipse Margin="55" Fill="#FF9276"/>
-      <Path Data="M0,15 V26 M7,7 V34 M14,0 V41 M21,11 V30 M28,6 V35 M35,16 V25" VerticalAlignment="Center" HorizontalAlignment="Center" Stroke="#351E2D" StrokeThickness="4.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+      <Ellipse Margin="55" Fill="{DynamicResource SlMakerPaper}"/>
+      <Path Data="M0,15 V26 M7,7 V34 M14,0 V41 M21,11 V30 M28,6 V35 M35,16 V25" VerticalAlignment="Center" HorizontalAlignment="Center" Stroke="{DynamicResource SlMakerMark}" StrokeThickness="4.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
       <Ellipse x:Name="Cover" Margin="24"/>
       <Ellipse x:Name="Orbit" Margin="-5" RenderTransformOrigin=".5,.5" StrokeThickness="3" StrokeDashArray="36 39 6 18 14 85.4" StrokeDashCap="Round" Visibility="Collapsed" IsHitTestVisible="False"/>
      </Grid>
@@ -103,10 +104,13 @@
      </Grid>
      <TextBlock x:Name="SongTitle" Grid.Row="1" Margin="0,7,0,0" FontSize="19" FontWeight="SemiBold" TextAlignment="Center" TextTrimming="CharacterEllipsis" Text="Drop an MP3 or WAV here"/>
      <TextBlock x:Name="Details" Grid.Row="2" Style="{StaticResource small}" TextAlignment="Center" TextTrimming="CharacterEllipsis" Text="Or browse files on this computer"/>
-     <StackPanel Grid.Row="3" HorizontalAlignment="Center" Orientation="Horizontal" VerticalAlignment="Bottom">
-      <Button x:Name="Choose" MinWidth="156" Background="{DynamicResource SlSecondWash}" Foreground="{DynamicResource SlUiSecond}">Choose audio</Button>
-      <Button x:Name="Preview" Margin="10,0,0,0" MinWidth="105">Preview</Button>
-     </StackPanel>
+     <Viewbox Grid.Row="3" StretchDirection="DownOnly" VerticalAlignment="Bottom" Margin="0,5,0,0">
+      <StackPanel Orientation="Horizontal" Height="38">
+       <Button x:Name="Choose" Padding="12,0" Background="{DynamicResource SlSecondWash}" Foreground="{DynamicResource SlUiSecond}">Choose audio</Button>
+       <Button x:Name="Preview" Margin="7,0,0,0" Padding="10,0">Preview</Button>
+       <Button x:Name="LyricsMenu" Margin="7,0,0,0" Padding="12,0" ToolTip="Add an LRC file or paste lyrics">Lyrics  ▾</Button>
+      </StackPanel>
+     </Viewbox>
     </Grid>
     <Grid x:Name="SetupFields" Grid.Column="2" Margin="0,0,4,0">
      <Grid.RowDefinitions><RowDefinition Height="38"/><RowDefinition Height="Auto"/><RowDefinition Height="0"/><RowDefinition Height="16"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

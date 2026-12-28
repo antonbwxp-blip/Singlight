@@ -109,21 +109,23 @@ namespace VoiceRoom {
     public string LyricEffect="Liquid Light";
     public string MusicBackground="Silk Waves";
     public List<string> DisabledShows=new List<string>();
-    public bool HideRoomTV;
+    public bool HideRoomTV,HideSummerFilm;
+    public bool DayLampOff,NightLampOff;
+    internal bool RoomLampOff{
+        get{return NightRoom?NightLampOff:DayLampOff;}
+        set{if(NightRoom)NightLampOff=value;else DayLampOff=value;}
+    }
     public bool SceneArtwork,HideStudioArtwork,HideSceneRoad,HideOrbitStars;
-    internal bool RoomTheme{
+    internal string ThemeBasis{
         get{
             string basis;
-            return (ThemeBases!=null&&Appearance!=null&&ThemeBases.TryGetValue(Appearance,out basis)?basis:Appearance)=="Listening Room";
+            return ThemeBases!=null&&Appearance!=null&&ThemeBases.TryGetValue(Appearance,out basis)?basis:Appearance;
         }
     }
+    internal bool RoomTheme{get{return StudioColors.IsRoom(ThemeBasis);}}
+    internal bool NightRoom{get{return ThemeBasis==StudioColors.NightRoom;}}
     internal bool RoomShow{get{return RoomTheme&&(DisabledShows==null||!DisabledShows.Contains(Appearance));}}
-    internal int ThemeScene{
-        get{
-            string basis;
-            return ConcertScene.Index(ThemeBases!=null&&Appearance!=null&&ThemeBases.TryGetValue(Appearance,out basis)?basis:Appearance);
-        }
-    }
+    internal int ThemeScene{get{return ConcertScene.Index(ThemeBasis);}}
     internal int ActiveScene{get{return DisabledShows!=null&&DisabledShows.Contains(Appearance)?0:ThemeScene;}}
     internal string ActiveEffect{get{return ConcertScene.LyricEffect(ActiveScene)??LyricEffect;}}
     internal void SetThemeShow(bool enabled){
@@ -311,6 +313,7 @@ namespace VoiceRoom {
         var font=Pick("LyricFont");
         var show=Get<CheckBox>("ThemeShow");
         var sceneArt=Get<CheckBox>("SceneArtwork");
+        var film=Get<CheckBox>("SummerFilm");
         var artworkTitle=sceneArt.Content;var artworkHelp=sceneArt.ToolTip;
         var effect=Pick("LyricEffect");
         var ball=Get<CheckBox>("ShowCueBall");
@@ -388,9 +391,11 @@ namespace VoiceRoom {
             bool active=prefs.ActiveScene!=0;
             show.IsEnabled=prefs.ThemeScene!=0||prefs.RoomTheme;
             show.IsChecked=active||prefs.RoomShow;
+            film.Visibility=prefs.RoomShow&&!prefs.HideRoomTV?Visibility.Visible:Visibility.Collapsed;
+            film.IsChecked=!prefs.HideSummerFilm;
             sceneArt.Content=prefs.RoomShow?"VCR television":artworkTitle;
             sceneArt.ToolTip=prefs.RoomShow?"Show the lyrics on a vintage TV beside the turntable. Turn off to put them on the walnut cabinet.":artworkHelp;
-            show.ToolTip=prefs.RoomTheme?"Use the sunlit listening room. Turn off for the studio record and song image.":show.IsEnabled?"Use the "+prefs.Appearance+" show with "+ConcertScene.LyricEffect(prefs.ThemeScene)+" lyrics.":"Choose an animated color scheme in Settings, such as Neon Road.";
+            show.ToolTip=prefs.RoomTheme?"Show the listening room. Turn off for the studio record and song image.":show.IsEnabled?"Use the "+prefs.Appearance+" show with "+ConcertScene.LyricEffect(prefs.ThemeScene)+" lyrics.":"Choose an animated color scheme in Settings, such as Neon Road.";
             sceneArt.IsChecked=prefs.RoomShow?!prefs.HideRoomTV:active?prefs.SceneArtwork:!prefs.HideStudioArtwork;
             syncingEffect=true;
             try{
@@ -406,6 +411,11 @@ namespace VoiceRoom {
             Preferences.Data.SetThemeShow(show.IsChecked==true);
             refreshThemeShow();
             if(!Preferences.Save())Say("Theme show changed for this session only.");
+        };
+        film.Click+=delegate{
+            Preferences.Data.HideSummerFilm=film.IsChecked!=true;
+            redrawLyrics();
+            if(!Preferences.Save())Say("Film setting changed for this session only.");
         };
         sceneArt.Click+=delegate{
             if(Preferences.Data.RoomShow){

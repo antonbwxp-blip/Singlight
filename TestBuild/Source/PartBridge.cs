@@ -14,13 +14,25 @@ using System.Windows.Threading;
 
 namespace VoiceRoom {
  internal sealed partial class LyricStage {
+    bool ToggleLamp(Point point){
+        bool television=tv.Visibility==Visibility.Visible;
+        if(!television&&room.Visibility!=Visibility.Visible)return false;
+        double w=body.ActualWidth,h=body.ActualHeight;
+        var frame=television?Television.Frame(w,h):RoomStage.Frame(w,h);
+        if(!RoomLights.HitsLamp(point,frame,television))return false;
+        tv.LampOff=room.LampOff=Preferences.Data.RoomLampOff=!tv.LampOff;
+        tv.InvalidateVisual();room.InvalidateVisual();
+        return true;
+    }
     // Only the lyrics surface receives these gestures. The buttons over it
     // and the separate word editor retain their normal mouse handling.
     internal void BindPlayback(Func<Slider> currentVolume,Action toggle){
         Cursor=Cursors.Hand;
         MouseLeftButtonDown+=(sender,e)=>{
             if(Keyboard.Modifiers!=ModifierKeys.None)return;
-            e.Handled=true;toggle();
+            e.Handled=true;
+            if(ToggleLamp(e.GetPosition(body)))Preferences.Save();
+            else toggle();
         };
         int remainder=0;
         PreviewMouseWheel+=(sender,e)=>{
