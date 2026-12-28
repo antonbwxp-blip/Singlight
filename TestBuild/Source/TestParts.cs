@@ -1588,6 +1588,15 @@ namespace VoiceRoom {
         audience.Paint(4.1);
         PartChecks.Must(audience.finished.Line.Opacity==0,"audience seek also clears history");
         a.Assign(1,2,PartRole.Backing);
+        // The default room draws a physical turntable. Exercise the centered
+        // interactive record and its color picker on the classic stage.
+        string savedAppearance=Preferences.Data.Appearance;
+        try{
+            Preferences.Data.Appearance="Mono White";
+            CheckClassicStage(a,picker);
+        }finally{Preferences.Data.Appearance=savedAppearance;}
+    }
+    static void CheckClassicStage(Arrangement a,ComboBox picker){
         var stage=new LyricStage{LiveControls=true};
         foreach(var style in new[]{VideoStyle.Lyrics,VideoStyle.NoLyrics,VideoStyle.Karaoke}){
             picker.SelectedIndex=(int)style;
