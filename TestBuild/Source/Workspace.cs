@@ -720,6 +720,18 @@ namespace VoiceRoom {
             line.ToolTip=ok?help:field=="Blend"?"Load a backing track to match the mix.":field=="Time"?"Turn up Echo to set its time.":"Turn on vocal reverb to adjust its decay.";
         });
         line.Children.Add(title);line.Children.Add(slider);line.Children.Add(label);parent.Children.Add(line);
+        if(field=="MatchEffects"){
+            var detail=new TextBlock{FontSize=12,Foreground=BrushFor("UiSecond"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,5)};
+            parent.Children.Add(detail);
+            ToolTipService.SetShowOnDisabled(line,true);
+            syncGroups.Add(delegate{
+                var shape=recordParts==null||recordParts.Audio==null?null:recordParts.Audio.Shape;
+                var match=shape==null?null:shape.Space;
+                line.IsEnabled=match!=null;
+                detail.Text=match==null?"Open a song with an isolated vocal to match effects.":match.Description();
+                detail.Visibility=match==null||fx.MatchEffects>0?Visibility.Visible:Visibility.Collapsed;
+            });
+        }
     }
     readonly List<Action> syncGroups=new List<Action>();
     void WireGroup(string title,CheckBox box,StackPanel rows,Func<bool> enabled,Action<bool> toggle){
@@ -795,6 +807,7 @@ namespace VoiceRoom {
         InitSettings();
         ControlRow(rows,"Dry / Wet","Wet",0,100,"%","All vocal effects together. 0% is your dry voice. 100% is the full effect chain. Instrumental level stays independent.");
         ControlRow(rows,"Vocal blend","Blend",0,100,"%","Ease loud vocal phrases into the backing without boosting quiet gaps. Choose Mix to hear it. Live lyrics also matches the original song’s tone.");
+        ControlRow(rows,"Match FX","MatchEffects",0,100,"%","Follow changes in the original singer’s stereo width, phrase reverb and echoes on individual words. Only your voice feeds the effects. Zero restores your manual settings.");
         InitCoach(rows);
         ResetOnRightClick(Slide("Reduce"),p=>p.Noise);
         ResetOnRightClick(Slide("Room"),p=>p.Fx.Reverb);

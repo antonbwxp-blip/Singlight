@@ -2,11 +2,208 @@ using System;
 using System.Threading;
 
 namespace VoiceRoom {
+ // A 20 ms control track in original song time. No reference audio is
+ // retained or sent to the take. All units match the manual effect knobs.
+ internal sealed class VocalSpace {
+    internal readonly float[] Width,Room,Decay,Echo;
+    internal readonly int[] Delay;
+    internal int MaxDelay,MaxDecay;
+    internal bool Stereo,RoomMeasured;
+    VocalSpace(int n){
+        Width=new float[n];Room=new float[n];Decay=new float[n];
+        Echo=new float[n];Delay=new int[n];
+    }
+    static double Bound(double x,double top){return Math.Max(0,Math.Min(top,x));}
+    static void Smooth(float[] values,int radius){
+        var copy=(float[])values.Clone();
+        for(int i=0;i<values.Length;i++){
+            double sum=0,n=0;
+            for(int j=Math.Max(0,i-radius);j<=Math.Min(i+radius,values.Length-1);j++){
+                int w=radius+1-Math.Abs(i-j);
+                sum+=w*copy[j];n+=w;
+            }
+            values[i]=(float)(sum/n);
+        }
+    }
+    internal static VocalSpace Estimate(float[] lead,float[] level,float[] side,double typical,CancellationToken token,Singlight.Project song){
+        int n=level.Length;
+        if(n<150)return null;
+        var track=new VocalSpace(n);
+        double gate=Math.Max(.003,typical*.3);
+        int active=0;
+        for(int i=0;i<n;i++){
+            if(level[i]>=gate)active++;
+            // Local mid/side energy. Ignore gaps and suppress unusually wide
+            // backing entries before smoothing across neighbouring syllables.
+            double total=0,sum=0;
+            for(int j=Math.Max(0,i-16);j<=Math.Min(n-1,i+16);j++){
+                if(level[j]<gate)continue;
+                double weight=(17-Math.Abs(i-j))*Math.Min(1,level[j]/typical);
+                total+=weight;sum+=weight*Bound((side[j]/level[j]-.01)*165,42);
+            }
+            track.Width[i]=(float)(sum/Math.Max(6,total));
+            if(track.Width[i]>=1)track.Stereo=true;
+        }
+        if(active<60)return null;
+        Smooth(track.Width,9);
+        track.FindEcho(lead,level,gate,token);
+        track.FindRooms(level,gate,song);
+        return track;
+    }
+    void FindRooms(float[] level,double gate,Singlight.Project song){
+        int n=level.Length;
+        var releases=new int[n];int count=0;
+        // Measure the early and late tail at clean releases. A gap with
+        // another attack is missing evidence, not evidence for a dry room.
+        for(int i=2;i+17<n;i++){
+            if(level[i]<gate||level[i+3]>level[i]*.32)continue;
+            double early=0,late=0;bool clean=true;
+            for(int j=4;j<=17;j++){
+                double x=level[i+j]/level[i];
+                if(x>.38){clean=false;break;}
+                if(j<=7)early+=x*.25;
+                if(j>=14)late+=x*.25;
+            }
+            if(!clean||late>early*1.12)continue;
+            // Don't infer diffuse reverb from the discrete repeat.
+            bool repeat=false;
+            for(int j=Math.Max(0,i-32);j<=i;j++){
+                int arrival=j+Delay[j]/20;
+                if(Delay[j]>0&&arrival>=i+1&&arrival<=i+19){repeat=true;break;}
+            }
+            if(repeat)continue;
+            releases[count++]=i;
+            Room[i]=(float)Bound((early-.005)*180,24);
+            Decay[i]=early>.008&&late<early*.85?
+                (float)Math.Max(45,Bound(120/Math.Log10(early/Math.Max(.0001,late)),215)):105;
+            i+=17;
+        }
+        if(count==0)return;
+        RoomMeasured=true;
+        var amount=(float[])Room.Clone();var length=(float[])Decay.Clone();
+        int k=0;
+        for(int i=0;i<n;i++){
+            // In untimed material, assign each release to the preceding phrase.
+            while(k+1<count&&i>releases[k]+10)k++;
+            int at=releases[k];
+            if(Math.Abs(i-at)>300){Room[i]=0;Decay[i]=105;continue;}
+            Room[i]=amount[at];Decay[i]=length[at];
+        }
+        if(song!=null&&song.Lines!=null){
+            // Prefer the actual line end over breaths in the middle of a line.
+            foreach(var line in song.Lines){
+                if(line==null||!(line.B>line.A))continue;
+                int start=Math.Max(0,(int)Math.Round(line.A*50));
+                int end=Math.Min(n,(int)Math.Round(line.B*50));
+                if(end<=start)continue;
+                int j=Array.BinarySearch(releases,0,count,end);
+                if(j<0)j=~j;
+                if(j==count||j>0&&end-releases[j-1]<releases[j]-end)j--;
+                int at=releases[j];
+                if(at<start||Math.Abs(at-end)>20)continue;
+                for(int t=start;t<end;t++){Room[t]=amount[at];Decay[t]=length[at];}
+            }
+        }
+        Smooth(Room,8);Smooth(Decay,10);
+        for(int i=0;i<n;i++)if(Room[i]>.01)MaxDecay=Math.Max(MaxDecay,(int)Math.Ceiling(Decay[i]));
+    }
+    // An overlapping real cepstrum proposes a delay. Verify a distinct,
+    // attenuated copy of each short source segment in the original stem.
+    // A sustained pitch or the music's beat alone must not trigger a repeat.
+    void FindEcho(float[] lead,float[] level,double gate,CancellationToken token){
+        const int n=2048,step=64; // stereo 48 kHz -> mono 1500 Hz
+        var fft=new VoiceMask();var re=new double[n];var im=new double[n];
+        var diff=new double[n*4]; // higher-resolution 6 kHz verification
+        var confidence=new double[level.Length];
+        for(int frame=0;frame<level.Length;frame+=10){
+            token.ThrowIfCancellationRequested();
+            int pos=Math.Min(frame*1920,lead.Length-n*step);
+            if(pos<0)break;
+            int start=pos/1920,active=0;
+            for(int j=start;j<(pos+n*step)/1920;j++)if(level[j]>gate)active++;
+            if(active<4)continue;
+            double prev=0;
+            for(int j=0;j<n;j++){
+                double sum=0;
+                for(int b=0;b<4;b++){
+                    double v=0;for(int k=0;k<16;k++)v+=lead[pos++];
+                    diff[j*4+b]=v-prev;prev=v;sum+=v;
+                }
+                re[j]=sum*Math.Min(1,Math.Min(j,n-1-j)/64.0);im[j]=0;
+            }
+            fft.Fft(re,im,false);
+            double avg=0;
+            for(int j=0;j<n;j++){re[j]=re[j]*re[j]+im[j]*im[j];avg+=re[j];im[j]=0;}
+            for(int j=0;j<n;j++)re[j]=.5*Math.Log(re[j]+avg/n*.0001+1e-12);
+            fft.Fft(re,im,true);
+            int best=98;double energy=0;
+            for(int j=98;j<=975;j++){
+                energy+=re[j]*re[j];if(re[j]>re[best])best=j;
+            }
+            double threshold=Math.Max(n*.019,3.15*Math.Sqrt(energy/878));
+            // A short throw can be weaker than the main repeated delay.
+            for(int pass=0;pass<2&&re[best]>=threshold;pass++){
+                VerifyEcho(diff,best*4,start,level,gate,confidence);
+                if(pass==1)break;
+                for(int j=best-2;j<=best+2;j++)re[j]=0;
+                best=98;
+                for(int j=99;j<=975;j++)if(re[j]>re[best])best=j;
+            }
+            if(pos==lead.Length)break;
+        }
+        var hits=(int[])Delay.Clone();
+        for(int i=0;i<hits.Length;i++){
+            if(hits[i]==0)continue;
+            int support=0;
+            for(int j=Math.Max(0,i-4);j<=Math.Min(i+4,hits.Length-1);j++)
+                if(hits[j]==hits[i])support++;
+            if(support<4&&confidence[i]<.68){Delay[i]=0;Echo[i]=0;continue;}
+            MaxDelay=Math.Max(MaxDelay,hits[i]);
+        }
+        if(MaxDelay==0)return;
+        Array.Copy(Delay,hits,hits.Length);
+        Smooth(Echo,3);
+        for(int i=0;i<Delay.Length;i++)if(Echo[i]>0&&Delay[i]==0){
+            for(int j=1;j<=3;j++){
+                if(i>=j&&hits[i-j]!=0){Delay[i]=hits[i-j];break;}
+                if(i+j<hits.Length&&hits[i+j]!=0){Delay[i]=hits[i+j];break;}
+            }
+        }
+    }
+    void VerifyEcho(double[] x,int lag,int start,float[] level,double gate,double[] confidence){
+        const int span=480; // 80 ms, centred every 40 ms
+        for(int a=0;a+span+lag+6<x.Length;a+=240){
+            int frame=start+a/120+2;
+            if(level[frame]<gate*.55)continue;
+            double sum=0;
+            for(int i=a;i<a+span;i++)sum+=x[i]*x[i];
+            if(sum<1e-9)continue;
+            double peak=0,ratio=0,mean=0;int delay=0;
+            for(int d=lag-6;d<=lag+6;d++){
+                double yy=0,xy=0;
+                for(int i=a;i<a+span;i++){double y=x[i+d];yy+=y*y;xy+=x[i]*y;}
+                double corr=xy/Math.Sqrt(sum*yy+1e-20);
+                mean+=corr*corr;
+                if(corr>peak){peak=corr;delay=d;ratio=Math.Sqrt(yy/sum);}
+            }
+            if(peak<.28||peak*peak<mean*.39||ratio<.04||ratio>1.05||delay<390||delay>3900)continue;
+            int ms=(int)Math.Round(delay/6.0);
+            for(int j=frame-1;j<=frame+1;j++){
+                if(peak<=confidence[j])continue;
+                confidence[j]=peak;Delay[j]=ms;Echo[j]=(float)Bound(peak*ratio*82,20);
+            }
+        }
+    }
+    internal string Description(){
+        return "Follows the vocal"+(Stereo?" · Width":"")+(MaxDecay>0?" · Reverb":"")+(MaxDelay>0?" · Echo":"");
+    }
+ }
  // Compact 20 ms descriptors for the current song. There is no path from a
  // reference sample into the recorded vocal. The render reads only numbers.
  internal sealed class ReferenceSound {
     const int Hop=960;
     internal readonly float[] Level,Layers,Side,Room;
+    internal readonly VocalSpace Space;
     readonly float[] lows,highs,full,delivery,texture;
     readonly double typical;
     static double Clip(double x,double a,double b){return Math.Max(a,Math.Min(x,b));}
@@ -15,24 +212,24 @@ namespace VoiceRoom {
         int i=0;while(i<tmp.Length&&tmp[i]<.0015)i++;
         return i==tmp.Length?.05:Math.Max(.003,tmp[i+(tmp.Length-i)*3/4]);
     }
-    internal ReferenceSound(PartAudio src,CancellationToken cancel){
+    internal ReferenceSound(PartAudio src,CancellationToken cancel,Singlight.Project song=null){
         int count=(src.Frames+Hop-1)/Hop;
         Level=new float[count];Layers=new float[count];Side=new float[count];Room=new float[count];
         lows=new float[count];highs=new float[count];full=new float[count];
         double low=0,bright=0,space=0;
         double body=0,detail=0;
-        var edges=new float[count];
+        var edges=new float[count];var leadSide=new float[count];
         delivery=new float[count];
         texture=new float[count];
         for(int k=0;k<count;k++){
             if((k&127)==0)cancel.ThrowIfCancellationRequested();
-            double center=0,side=0,m=0,b=0,h=0,presence=0;
+            double center=0,side=0,width=0,m=0,b=0,h=0,presence=0;
             int stop=Math.Min(src.Frames,(k+1)*Hop);
             for(int i=k*Hop;i<stop;i++){
                 int p=i*2;
                 double v=src.Lead[p],r=src.Lead[p+1],l=v+src.Backing[p],right=r+src.Backing[p+1];
                 double voice=(v+r)*.5,s=(l-right)*.5;
-                center+=voice*voice;side+=s*s;
+                center+=voice*voice;side+=s*s;width+=(v-r)*(v-r)*.25;
                 // Broad upper midrange of the lead alone, independent of the backing and mic.
                 body+=.13*(voice-body);detail+=.47*(voice-detail);
                 double edge=detail-body;presence+=edge*edge;
@@ -43,11 +240,13 @@ namespace VoiceRoom {
             Level[k]=(float)Math.Sqrt(center/Hop);
             edges[k]=(float)Math.Sqrt(presence/Hop);
             Side[k]=(float)Math.Sqrt(side/Hop);
+            leadSide[k]=(float)Math.Sqrt(width/Hop);
             space+=.06*(Clip(Side[k]/(Level[k]+.009),0,1)-space);
             Room[k]=(float)space;
             full[k]=(float)(m/Hop);lows[k]=(float)(b/Hop);highs[k]=(float)(h/Hop);
         }
         typical=Typical(Level);
+        Space=VocalSpace.Estimate(src.Lead,Level,leadSide,typical,cancel,song);
         BuildDelivery(edges,src.Lead,cancel);
         for(int k=0;k<count;k++){
             double energy=0,width=0;int n=0;

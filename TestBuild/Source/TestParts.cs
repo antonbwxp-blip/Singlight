@@ -510,7 +510,7 @@ namespace VoiceRoom {
         live.Close();
         cfg.CutIn=r/2;cfg.CutOut=3*r/2;
         var vocalOnly=Master.Render(voice,bed,cfg,n=>{});
-        Must(vocalOnly.Mix.Length==bed.Length&&vocalOnly.Vocal.Length==r,"manual vocal trim does not crop song");
+        Must(vocalOnly.Mix.Length==bed.Length&&vocalOnly.Vocal.SequenceEqual(voice),"manual mix trim preserves mastered vocal and backing");
         cfg.TrimMusic=true;
         var clipped=Master.Render(voice,bed,cfg,n=>{});
         Must(clipped.MixFrom==clipped.From+test.Shift&&clipped.Mix.Length==2*(clipped.To-clipped.From),"explicit trim");
@@ -518,6 +518,30 @@ namespace VoiceRoom {
         var restored=Master.Render(voice,bed,cfg,n=>{});
         Must(restored.Mix.SequenceEqual(whole.Mix)&&restored.Vocal.SequenceEqual(voice),"restore full song and take");
         Console.WriteLine("PASS intro cue, calibration, short take, live outro, explicit crop and full restore");
+        var take=new float[4*r];var backing=new float[8*r];
+        for(int i=r;i<3*r;i++)take[i]=(float)(.12*Math.Sin(i*2*Math.PI*230/r));
+        take[r/4]=.20f;take[4*r-r/4]=.22f;
+        var options=new Settings{Bypass=true,Trim=true,Music=0};
+        var auto=Master.Render(take,backing,options,n=>{});
+        Must(auto.From>r/4&&auto.To<4*r-r/4&&auto.Vocal.SequenceEqual(take)&&auto.Mix[r/2]==0&&auto.Mix[8*r-r/2]==0,
+            "automatic cuts remove edge clicks from Mix alone");
+        options.CutIn=r;options.CutOut=3*r;
+        var trimmed=Master.Render(take,backing,options,n=>{});
+        var solo=new LiveFeed(take,backing,trimmed,false,0);
+        Must(solo.Frames==take.Length&&solo.Offset==0&&solo.Process(0,options,trimmed).At(r/4,0)==take[r/4]&&
+            solo.Process(7*r/2,options,trimmed).At(4*r-r/4,0)==take[4*r-r/4],"mastered keeps both edges during edits");
+        solo.Close();
+        var onBed=new LiveFeed(take,backing,trimmed,true,0);
+        Must(onBed.Process(0,options,trimmed).At(r/4,0)==0,"mix preview respects cut");
+        onBed.Close();
+        options.Bypass=false;options.Reduction=0;options.TrimMusic=true;
+        options.Fx.Echo=18;options.Fx.Time=310;
+        var cutWet=Master.Render(take,backing,options,n=>{});
+        options.Trim=false;
+        var fullWet=Master.Render(take,backing,options,n=>{});
+        Must(cutWet.Vocal.SequenceEqual(fullWet.Vocal)&&cutWet.Vocal.Length>=take.Length*cutWet.VocalChannels&&
+            cutWet.MixFrom==r&&cutWet.Mix.Length==4*r&&fullWet.MixFrom==0,"wet master unchanged by cropped mix");
+        Console.WriteLine("PASS Mastered keeps both edges with automatic and manual mix trim, effects and live preview");
     }
     static void SpectrumChecks(){
         var levels=new RecordSpectrum();

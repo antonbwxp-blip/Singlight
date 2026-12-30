@@ -128,6 +128,9 @@ namespace VoiceRoom {
         if(!f.MicrophoneOn){f.Bass=f.Mid=f.Treble=f.AutoEq=f.SmartEq=f.Adapt=f.Declip=0;s.Personal=null;}
         if(!f.DynamicsOn)f.Body=f.Clarity=f.Air=f.Comp=f.Ess=f.Breath=f.Level=f.LearnedMaster=0;
         if(!f.SpaceOn){f.Drive=f.Width=f.Echo=0;f.Decay=110;f.Time=240;}
+        // Keep the manual settings intact. Match once, in song time, at the
+        // effect sends so a streaming page and a full render follow the same curve.
+        if(!f.EssentialsOn||s.Bypass||s.Shape==null||s.Shape.Space==null)f.MatchEffects=0;
         return s;
     }
     public int Voice=100;
@@ -136,6 +139,8 @@ namespace VoiceRoom {
  internal class Result {
     // A changed input invalidates analysis even if the guide did not change.
     internal WeakReference Input;
+    // From/To bound the microphone contribution to Mix only. Vocal starts
+    // at sample zero of the take, even when the backing is cropped.
     public int From,To,MixFrom,Shift,VocalChannels=1,DetectedFrom,DetectedTo;
     public double Peak;
     public bool Quiet;
@@ -147,7 +152,7 @@ namespace VoiceRoom {
     public double MatchDry=1,MatchWet=1;
     internal double BreathLevel;
     internal VocalMaster.Plan Learned;
-    public double InputGain=1,OutputGain=1,MusicGain=1;
+    public double InputGain=1,OutputGain=1,MixVocalGain=1,MusicGain=1;
     public int GuideNudge,AutoShift;
     public TakeAnalysis Profile;
     public VoiceMask.Profile NoiseProfile=new VoiceMask.Profile();
@@ -617,6 +622,27 @@ namespace VoiceRoom {
     static void BlendDry(float[] wet,float[] dry,double ratio){
         for(int i=0;i<wet.Length;i++)wet[i]=(float)(dry[i]+ratio*(wet[i]-dry[i]));
     }
+    static float[] FinishVoice(float[] part,float[] raw,int start,Settings settings,Result r,Result reference,LyricGate gate,int songAt,int clock,double wet,bool mixing){
+        var fx=settings.Fx;
+        Fade(part,1);
+        var voice=VocalProcessor.Space(part,fx,out r.VocalChannels,clock+start,reference!=null,settings.Shape,songAt);
+        if(fx.Harmony>0&&r.Study!=null)Pitch.Harmonize(part,voice,fx.HarmonyMode,r.Study.Key,fx.Harmony);
+        double gain=reference==null?Limit(.149/RefLevel(voice),.12,4):
+            mixing?reference.MixVocalGain:reference.OutputGain;
+        if(mixing)r.MixVocalGain=gain;else r.OutputGain=gain;
+        Finish(voice,r.VocalChannels,gain);
+        if(fx.DynamicsOn&&fx.Comp>0)
+            VocalBalance.Soften(voice,r.VocalChannels,Math.Min(1,fx.Comp/55.0)*fx.CompWet*.01);
+        if(wet<1){
+            for(int i=0;i<voice.Length;i++){
+                int t=i/r.VocalChannels;
+                double original=t<part.Length?raw[start+t]:0;
+                voice[i]=(float)(original*(1-wet)+wet*voice[i]);
+            }
+        }
+        if(gate!=null)gate.Apply(voice,r.VocalChannels,songAt,LyricGate.TailMargin);
+        return voice;
+    }
     public static Result Render(float[] raw,float[] backing,Settings settings,Action<int> progress,Result reference=null,int clock=0){
         bool preview=reference!=null;
         var input=preview?null:new WeakReference(raw);
@@ -648,7 +674,7 @@ namespace VoiceRoom {
         var r=Bounds(filtered,true);r.Input=input;r.Lyrics=settings.Lyrics;r.ResolvedGate=gate;r.LyricDelay=settings.Delay;r.Peak=0;
         r.DetectedFrom=r.From;r.DetectedTo=r.To;
         bool manualRange=settings.Trim&&settings.CutIn>=0&&settings.CutOut>settings.CutIn&&settings.CutOut<=raw.Length;
-        if(!settings.Trim){r.From=0;r.To=raw.Length;}
+        if(!settings.Trim||backing==null){r.From=0;r.To=raw.Length;}
         else if(manualRange){
             r.From=settings.CutIn;r.To=settings.CutOut;
         }
@@ -656,7 +682,7 @@ namespace VoiceRoom {
         progress(8);
         r.Analysis=dryOnly?null:analysis;r.Profile=analysis;
         int reduction=preview?Smart.ApplyProfile(reference.Profile,fx,settings.Reduction,analysis):
-            r.Quiet?settings.Reduction:Smart.Inspect(filtered,r.From,r.To,fx,settings.Reduction,analysis);
+            r.Quiet?settings.Reduction:Smart.Inspect(filtered,0,filtered.Length,fx,settings.Reduction,analysis);
         if(!dryOnly&&settings.Personal!=null)settings.Personal.Apply(fx,analysis);
         double strength=reduction*.01;
         double wetNoise=settings.Reduction==0?0:fx.NoiseWet*.01;
@@ -671,23 +697,26 @@ namespace VoiceRoom {
             r.AutoShift=48*MixAdvice.Timing(r.Study,r.GuideNudge,0);
         }
         int nudge=settings.AutoTiming&&settings.Delay==0?r.AutoShift:0;
-        var part=new float[r.To-r.From];Array.Copy(cleaned,r.From,part,0,part.Length);
-        lyricOrigin+=r.From+nudge;
+        // Master the full take once. Only branch before time-based effects
+        // when the mix needs a cut, so excluded audio cannot echo into it.
+        var part=dryOnly?(float[])cleaned.Clone():cleaned;
+        bool split=backing!=null&&(r.From!=0||r.To!=raw.Length);
+        float[] mixVocal=null;
+        lyricOrigin+=nudge;
         if(pendingShift){
             gate.Apply(part,1,lyricOrigin);
             // Align the untrimmed dry copy too, for parallel mixing and level matching.
-            if(!dryOnly)gate.Apply(raw,1,lyricOrigin-r.From);
+            if(!dryOnly)gate.Apply(raw,1,lyricOrigin);
         }
         progress(76);
         if(dryOnly){r.Vocal=part;if(!preview)r.InputGain=Limit(.13/RefLevel(part),.06,15);}
         else{
-            int songAt=r.From+settings.Delay*48+settings.GuideOffset+nudge;
             if(preview?!reference.Quiet:!r.Quiet)Smart.Equalize(part,fx,analysis);
             double[] breaths=null;
             if(fx.Breath>0){
                 r.BreathLevel=preview&&reference.BreathLevel>0?reference.BreathLevel:RefLevel(part);
                 breaths=BreathFilter.Detect(part,r.BreathLevel);
-                if(settings.BreathCues!=null)BreathFilter.BeforePhrases(mic,r.From,part.Length,songAt,settings.BreathCues,RefLevel(mic),breaths);
+                if(settings.BreathCues!=null)BreathFilter.BeforePhrases(mic,0,part.Length,lyricOrigin,settings.BreathCues,RefLevel(mic),breaths);
             }
             r.InputGain=preview?reference.InputGain:Limit(.13/RefLevel(part),.06,15);
             r.FirstVoice=preview?reference.FirstVoice:VocalBalance.FindFirstVoice(part,.13/r.InputGain);
@@ -703,34 +732,22 @@ namespace VoiceRoom {
             }
             // Manual tone choices follow automatic corrections, before ambience and output gain.
             VocalProcessor.ManualEq(part,fx);
-            Fade(part,1);
             progress(81);
-            r.Vocal=VocalProcessor.Space(part,fx,out r.VocalChannels,clock,preview,settings.Shape,songAt);
-            if(fx.Harmony>0&&r.Study!=null)Pitch.Harmonize(part,r.Vocal,fx.HarmonyMode,r.Study.Key,fx.Harmony);
-            r.OutputGain=preview?reference.OutputGain:Limit(.149/RefLevel(r.Vocal),.12,4);
-            Finish(r.Vocal,r.VocalChannels,r.OutputGain);
-            if(fx.DynamicsOn&&fx.Comp>0)
-                VocalBalance.Soften(r.Vocal,r.VocalChannels,Math.Min(1,fx.Comp/55.0)*fx.CompWet*.01);
-            if(wet<1){
-                // Parallel bus. The dry take is mono and time-aligned, with
-                // silence under any wet reverb tail. Never blend the backing.
-                for(int i=0;i<r.Vocal.Length;i++){
-                    int t=r.From+i/r.VocalChannels;
-                    double original=t<r.To?raw[t]:0;
-                    r.Vocal[i]=(float)(original*(1-wet)+wet*r.Vocal[i]);
-                }
-            }
         }
-        // Let the vocal finish its fade before attenuating remaining echo/reverb.
-        if(gate!=null&&!dryOnly)gate.Apply(r.Vocal,r.VocalChannels,lyricOrigin,LyricGate.TailMargin);
+        if(split){
+            var range=new float[r.To-r.From];Array.Copy(part,r.From,range,0,range.Length);
+            mixVocal=dryOnly?range:FinishVoice(range,raw,r.From,settings,r,reference,gate,lyricOrigin+r.From,clock,wet,true);
+        }
+        if(!dryOnly)r.Vocal=FinishVoice(part,raw,0,settings,r,reference,gate,lyricOrigin,clock,wet,preview&&backing!=null);
+        if(!split){mixVocal=r.Vocal;r.MixVocalGain=r.OutputGain;}
         // Preview matching can only turn the louder signal down.
-        // Compare the same trimmed passage and link stereo channels.
+        // Match Original and Mastered over the same full microphone timeline.
         if(!preview&&!dryOnly&&!r.Quiet){
             double dry=0,wetPower=0;
-            for(int i=r.From;i<r.To;i++){
+            for(int i=0;i<raw.Length;i++){
                 dry+=raw[i]*raw[i];
                 for(int c=0;c<r.VocalChannels;c++){
-                    double sample=r.Vocal[(i-r.From)*r.VocalChannels+c];wetPower+=sample*sample/r.VocalChannels;
+                    double sample=r.Vocal[i*r.VocalChannels+c];wetPower+=sample*sample/r.VocalChannels;
                 }
             }
             if(dry>1e-6&&wetPower>1e-6){
@@ -744,7 +761,7 @@ namespace VoiceRoom {
             // A short microphone take only limits the vocal. Keep the backing on
             // its own clock, including quiet fades, until explicitly cropped.
             int musicFrames=backing.Length/2;
-            int voiceFrames=r.Vocal.Length/r.VocalChannels;
+            int voiceFrames=mixVocal.Length/r.VocalChannels;
             int begin=0,frames=Math.Max(musicFrames,voiceFrames+at);
             if(manualRange&&settings.TrimMusic){
                 begin=Math.Max(0,at);frames=Math.Max(begin+1,r.To+shift);
@@ -754,18 +771,18 @@ namespace VoiceRoom {
             r.MusicGain=preview?reference.MusicGain:Limit(.14/RefLevel(backing),.14,4);
             double mg=r.MusicGain*settings.Music/80.0;
             double blend=wet*fx.Blend*.01,musicPower=0;
-            var ride=VocalBalance.Ride(r.Vocal,r.VocalChannels,backing,at,musicFrames,mg,blend);
+            var ride=VocalBalance.Ride(mixVocal,r.VocalChannels,backing,at,musicFrames,mg,blend);
             double[] bass=new double[2],roomL=new double[1397],roomR=new double[1699];
             // Only the mixed vocal gets this correction. Keep the original
             // take, the separate mastered vocal and the instrumental intact.
-            var attacks=SingerAttack.ForTake(r.Vocal,r.VocalChannels,settings.SingerEntries,settings.SongOrigin+at,settings.BackingOverlaps,
+            var attacks=SingerAttack.ForTake(mixVocal,r.VocalChannels,settings.SingerEntries,settings.SongOrigin+at,settings.BackingOverlaps,
                 settings.Music>0&&!dryOnly?settings.ChoirCues:null,(float)wet);
             int entry=0;
             for(int j=begin;j<frames;j++){
                 float switchGain=SingerAttack.TakeGain(attacks,ref entry,j-at);
                 double adapt=VocalBalance.Gain(ride,j-at);
                 for(int ch=0;ch<2;ch++){
-                    double voice=j>=at&&j-at<voiceFrames?r.Vocal[(j-at)*r.VocalChannels+(r.VocalChannels==1?0:ch)]:0;
+                    double voice=j>=at&&j-at<voiceFrames?mixVocal[(j-at)*r.VocalChannels+(r.VocalChannels==1?0:ch)]:0;
                     double music=j<musicFrames?mg*backing[2*j+ch]:0;
                     if(blend>0){
                         voice*=adapt;

@@ -18,7 +18,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("3.1.500.0")]
+[assembly:AssemblyVersion("3.1.505.0")]
 namespace VoiceRoom {
  // Cut only the headphone feed. Keep absolute song positions for the
  // display and restore the missing frames in the mic take after recording.
@@ -182,7 +182,7 @@ namespace VoiceRoom {
     VideoStage stage;
     double VideoPosition(double secondsInTake){
         if(result==null||selected==0)return secondsInTake+(HasTrack?takeStart-takeDelay:0)/48000.0;
-        return secondsInTake+(selected==2?result.MixFrom:result.From+result.Shift)/48000.0;
+        return secondsInTake+(selected==2?result.MixFrom:result.Shift)/48000.0;
     }
     double? VideoClock(){
         if(Recording)return play!=null?play.Seconds:back.Length/96000.0;
@@ -1301,7 +1301,7 @@ namespace VoiceRoom {
     }
     async void Apply(){try{await Render();}catch(Exception ex){Recover(ex);}finally{busy=false;Refresh();}}
     async Task Render(){
-        Working("Mastering");Say("Checking the edges and balancing your voice.");
+        Working("Mastering");Say("Balancing your voice.");
         await ProtectMicrophone();
         var settings=Config();var progress=Get<ProgressBar>("Progress");
         float[] music=MixMusic;
@@ -1315,7 +1315,7 @@ namespace VoiceRoom {
         if(result.Quiet&&settings.CutIn<0)Say("No clear vocal detected. Kept the full take. Check the input or try moving closer to the mic.");
         else{
             double removed=(source.Length-result.To+result.From)/48000.0;
-            Say((result.Peak>=.999?"Input peaked. ":"")+(trimMusic?"Backing cropped to vocal range. ":removed>0?removed.ToString("0.0")+" s trimmed from vocal. ":"")+TakeNotice);
+            Say((result.Peak>=.999?"Input peaked. ":"")+(trimMusic?"Backing cropped to vocal range. ":removed>0?removed.ToString("0.0")+" s trimmed from the vocal in Mix. ":"")+TakeNotice);
         }
     }
     async void Export(){

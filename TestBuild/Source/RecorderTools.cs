@@ -78,7 +78,7 @@ namespace VoiceRoom {
         }finally{separating=null;job.Dispose();Refresh();}
     }
     void RefreshTools(bool idle){
-        Btn("Cut").IsEnabled=idle&&Have;
+        Btn("Cut").IsEnabled=idle&&Have&&HasTrack;
         Btn("Melody").Foreground=AutoHum?BrushFor("UiAccentText"):BrushFor("UiSecond");
         Btn("Melody").Content=AutoHum?"Auto melody on":"Find melody";
     }

@@ -154,8 +154,11 @@ namespace VoiceRoom {
             return playback;
         }
     }
-    PartAudio Analyzed(CancellationToken token){
-        Shape=new ReferenceSound(this,token);return this;
+    internal byte[] KeyNotes;
+    PartAudio Analyzed(Project song,int key,CancellationToken token){
+        Shape=new ReferenceSound(this,token,song);
+        if(key==0)KeyNotes=SongKey.RecoverNotes(song,Lead,Shape.Level,token);
+        return this;
     }
     internal int Frames{get{return Music.Length/2;}}
     internal static float[] Read(string path,int size,int key){
@@ -177,7 +180,7 @@ namespace VoiceRoom {
         bool explicitLead=!String.IsNullOrEmpty(book.LeadFile),explicitBack=!String.IsNullOrEmpty(book.BackingFile);
         if(explicitLead&&explicitBack){
             result.Lead=Read(book.LeadFile,size,key);result.Backing=Read(book.BackingFile,size,key);
-            result.Info="Separate lead and second singer tracks";return result.Analyzed(token);
+            result.Info="Separate lead and second singer tracks";return result.Analyzed(song,key,token);
         }
         // On a shared track keep the original PCM for the Backing passages.
         // The vocal estimate is only for listening to isolated channels.
@@ -200,7 +203,7 @@ namespace VoiceRoom {
         }else if(explicitLead){
             result.Lead=Read(book.LeadFile,size,key);result.Backing=voices;
             for(int i=0;i<size;i++)voices[i]-=result.Lead[i];
-            result.Info="Imported lead vocal";return result.Analyzed(token);
+            result.Info="Imported lead vocal";return result.Analyzed(song,key,token);
         }else{
             // Older projects retain their original files. Add the replies
             // only to the instrumental layer, never to the pitch reference.
@@ -216,7 +219,7 @@ namespace VoiceRoom {
         }
         result.Lead=voices;
         for(int i=0;i<size;i++)voices[i]-=result.Backing[i];
-        return result.Analyzed(token);
+        return result.Analyzed(song,key,token);
     }
     // Estimate wide harmonies in four complementary frequency bands. A mono
     // duet cannot be separated by panning. Never synthesize a second singer.

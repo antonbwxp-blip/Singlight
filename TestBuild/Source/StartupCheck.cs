@@ -69,6 +69,20 @@ namespace VoiceRoom {
         Check(clean.Count(n=>n==120)>=175&&clean[220]==0&&clean.All(n=>n==120||n==0)&&noisy[220]==60,
             "exclude jumps and non-lyric music after count-in without changing playback");
         Check(SongKey.Recommend(voice,clean).Backing==-3,"stable lead determines key");
+        var quietSong=new Singlight.Project{Duration=6};
+        quietSong.Lines.Add(new Singlight.Line(0,6,"test"));
+        var partialGuide=new byte[300];
+        for(int i=0;i<105;i++)partialGuide[i]=120;
+        quietSong.PitchGuide=Convert.ToBase64String(partialGuide);
+        var quietLead=new float[6*96000];
+        for(int i=2*48000;i<6*48000;i++)
+            quietLead[2*i]=quietLead[2*i+1]=(float)(.04*Math.Sin(2*Math.PI*196*i/48000));
+        var levels=Enumerable.Repeat(.04f,300).ToArray();
+        var recovered=SongKey.RecoverNotes(quietSong,quietLead,levels,System.Threading.CancellationToken.None);
+        Check(recovered!=null&&recovered[200]==108&&quietSong.Guide()[200]==0&&
+            SongKey.Recommend(voice,partialGuide,recovered).Backing==0,"quiet lead tempers key shift without changing guide");
+        Check(SongKey.RecoverNotes(quietSong,quietLead,new float[300],System.Threading.CancellationToken.None)==null&&
+            SongKey.Recommend(voice,recovered,partialGuide).Backing==0,"quiet gaps cannot force a larger shift");
         section.Lines[0].B=1.1;
         Check(SongKey.SingingNotes(section,noisy)==noisy,"sparse lyric fallback");
         var fit=SongKey.Recommend(voice,notes);

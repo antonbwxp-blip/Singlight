@@ -496,7 +496,7 @@ namespace VoiceRoom {
         ScanWave(selected==0?source:RenderInput);
         double previous=-12;
         foreach(int sample in suspects){
-            if(selected!=0&&result!=null&&(sample<result.From||sample>=result.To))continue;
+            if(selected==2&&result!=null&&(sample<result.From||sample>=result.To))continue;
             double t=(sample-WaveOffset())/48000.0;
             double x=WaveX(t);if(x<0||x>wave.ActualWidth||x-previous<11)continue;
             previous=x;
@@ -564,12 +564,12 @@ namespace VoiceRoom {
     }
     int WaveOffset(){
         if(selected==0||result==null)return 0;
-        return selected==1?result.From:result.MixFrom-result.Shift;
+        return selected==1?0:result.MixFrom-result.Shift;
     }
     bool SelectedVocal(out int a,out int b){
         int offset=WaveOffset();
-        int lo=selected==0||result==null?0:result.From;
-        int hi=selected==0||result==null?source.Length:Math.Min(source.Length,result.To);
+        int lo=selected!=2||result==null?0:result.From;
+        int hi=selected!=2||result==null?source.Length:Math.Min(source.Length,result.To);
         a=Math.Max(lo,offset+(int)Math.Round(MarkA*48000));
         b=Math.Min(hi,offset+(int)Math.Round(MarkB*48000));
         if(a<b)return true;

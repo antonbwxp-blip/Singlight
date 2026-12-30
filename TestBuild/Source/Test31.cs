@@ -11,6 +11,95 @@ namespace VoiceRoom {
         }
         return Math.Sqrt(diff/(energy+1e-15));
     }
+    static void AdaptiveSpaceChecks(){
+        const int r=Audio.Rate;
+        var rng=new Random(2026);
+        var silence=new float[16*r];
+        var lead=new float[silence.Length];
+        var song=new Singlight.Project();
+        for(int j=0;j<8;j++)song.Lines.Add(new Singlight.Line(j,j+.5,"test"));
+        // Dry lines, one delayed word and a later wide, reverberant phrase.
+        for(int i=0;i<8*r;i++){
+            double t=(i%r)/(double)r;
+            double voice=t<.5?.1*(rng.NextDouble()-.5):0;
+            if(i>=3*r+19200&&i<3*r+19200+r/3)voice+=.3*lead[2*(i-19200)];
+            double side=0;
+            if(i>=5*r&&i<6*r){
+                if(t<.5)side=.023*(rng.NextDouble()-.5);
+                else voice=.024*Math.Exp(-5*(t-.5))*(rng.NextDouble()-.5);
+            }
+            lead[2*i]=(float)(voice+side);lead[2*i+1]=(float)(voice-side);
+        }
+        var src=new PartAudio{Music=silence,Lead=lead,Backing=silence};
+        var shape=new ReferenceSound(src,CancellationToken.None,song);
+        var s=shape.Space;
+        Check(s!=null&&s.Delay[158]==400&&s.Echo[158]>5&&s.Echo[60]==0&&s.Echo[210]==0,"echo confined to one word");
+        Check(s.Width[260]>18&&s.Room[260]>8&&s.Width[60]<1&&s.Room[60]<1&&s.Room[360]<1,"local room and width");
+        var fx=Effects.Preset(0);fx.Echo=fx.Reverb=fx.Width=0;
+        int ch;var take=new float[r];take[7680]=.5f;
+        Check(VocalProcessor.Space(take,fx,out ch,0,false,shape,3*r)==take&&ch==1,"zero amount leaves manual path intact");
+        fx.MatchEffects=100;
+        var echoed=VocalProcessor.Space(take,fx,out ch,0,false,shape,3*r);
+        int returnAt=(7680+19200)*2;
+        Check(ch==2&&Math.Abs(echoed[returnAt])>.01&&Math.Abs(echoed[returnAt-2])<1e-7,"delayed return aligned to source");
+        fx.SpaceOn=false;
+        Check(VocalProcessor.Space(take,fx,out ch,0,false,shape,3*r).SequenceEqual(echoed),"Match FX works without Space");
+        fx.SpaceOn=true;fx.EssentialsOn=false;
+        Check(VocalProcessor.Space(take,fx,out ch,0,false,shape,3*r)==take,"Essentials bypass stops adaptive echo");
+        fx.EssentialsOn=true;
+        var page=VocalProcessor.Space(take,fx,out ch,0,true,shape,3*r);
+        Check(page[returnAt]==echoed[returnAt],"preview uses the same timing");
+        var dry=VocalProcessor.Space(take,fx,out ch,0,true,shape,r);
+        Check(dry[returnAt]==0&&dry[15360]==.5f,"dry phrase stays dry");
+        fx.MatchEffects=50;
+        var half=VocalProcessor.Space(take,fx,out ch,0,true,shape,3*r);
+        Check(Math.Abs(half[returnAt]*2-echoed[returnAt])<1e-6,"proportional echo send");
+        var full=new float[8*r];full[3*r+7680]=.5f;
+        var songRender=VocalProcessor.Space(full,fx,out ch,0,false,shape);
+        Check(songRender[6*r+returnAt]==half[returnAt],"punch-in matches full take");
+        for(int i=0;i<8*r;i++)lead[2*i]=lead[2*i+1]=(float)(.1*Math.Sin(2*Math.PI*210*i/r));
+        Check(new ReferenceSound(src,CancellationToken.None).Space.MaxDelay==0,"held note is not an echo");
+        Console.WriteLine("PASS local echo, phrase ambience, width, amount, dry bypass and punch-in timing");
+    }
+    static void MatchEffectsChecks(){
+        AdaptiveSpaceChecks();
+        const int r=Audio.Rate;
+        var rng=new Random(42);
+        var empty=new float[8*r*2];
+        var src=new PartAudio{Music=empty,Backing=empty,Lead=empty};
+        Check(new ReferenceSound(src,CancellationToken.None).Space==null,"silent reference");
+        foreach(int ms in new[]{0,180,340}){
+            var lead=new float[empty.Length];
+            for(int i=0;i<lead.Length/2;i++){
+                double signal=i%r<r/2?.1*(rng.NextDouble()-.5):0;
+                lead[2*i]=lead[2*i+1]=(float)(signal+(ms>0&&i>=ms*48?.3*lead[2*(i-ms*48)]:0));
+            }
+            src.Lead=lead;
+            var shape=new ReferenceSound(src,CancellationToken.None);
+            var match=shape.Space;
+            Check(match!=null&&!match.Stereo&&
+                (ms==0?match.MaxDelay==0:match.MaxDelay>0&&Math.Abs(match.MaxDelay-ms)<=1),"dry and repeated signal discrimination");
+            var cfg=new Settings{Shape=shape,Fx=Effects.Preset(0)};
+            Check(cfg.Fx.MatchEffects==0&&cfg.ForPlayback().Fx.Width==cfg.Fx.Width,"off by default");
+            cfg.Fx.MatchEffects=60;
+            var preview=cfg.ForPlayback();
+            Check(preview.Fx.MatchEffects==60&&preview.ForPlayback().Fx.MatchEffects==60&&cfg.Fx.Width==10&&cfg.Fx.MatchEffects==60,
+                "interpolate once without mutating preset");
+            cfg.Fx.MatchEffects=100;
+            var wet=cfg.ForPlayback().Fx;
+            Check(wet.MatchEffects==100&&wet.Width==cfg.Fx.Width,"automation keeps the manual starting point");
+            int channels;
+            Check(VocalProcessor.Space(new float[r],wet,out channels,0,false,shape).All(x=>x==0),"no reference audio in silent take");
+            cfg.Fx.SpaceOn=false;
+            var essentials=cfg.ForPlayback().Fx;
+            Check(essentials.MatchEffects==100&&essentials.Echo==0&&essentials.Reverb==cfg.Fx.Reverb,"Space bypass preserves Match FX");
+            cfg.Fx.SpaceOn=true;cfg.Fx.EssentialsOn=false;
+            Check(cfg.ForPlayback().Fx.MatchEffects==0&&cfg.Fx.MatchEffects==100,"Essentials bypass preserves saved amount");
+            cfg.Fx.EssentialsOn=true;cfg.Shape=null;
+            Check(cfg.ForPlayback().Fx.MatchEffects==0&&cfg.ForPlayback().Fx.Width==cfg.Fx.Width,"no vocal reference leaves effects alone");
+        }
+        Console.WriteLine("PASS vocal FX match, echo timing, preview idempotence, bypass and source isolation");
+    }
     static void WordChecks(){
         var ct=CancellationToken.None;
         var data=new SingerCredits.Evidence();
@@ -177,6 +266,7 @@ namespace VoiceRoom {
         }
         Check(ch==2&&room>direct*.00001&&room<direct*.012,"subtle room energy");
         Console.WriteLine("PASS sustained releases, muted gaps, preview continuity and room level");
+        MatchEffectsChecks();
     }
     static void LyricGateChecks(){
         const int r=Audio.Rate,ms=r/1000;

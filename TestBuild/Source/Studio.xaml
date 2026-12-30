@@ -1085,7 +1085,7 @@
         <Button x:Name="Play" Height="44" MinWidth="180" Background="{DynamicResource SlControl}" Padding="8,0">▶   Play mastered mix</Button>
         <Button x:Name="Record" Height="44" Width="180" Margin="10,0,0,0" Padding="8,0" Background="{DynamicResource SlControl}" Foreground="{DynamicResource SlOnCoral}" HorizontalAlignment="Center" ToolTip="Record or stop  •  Ctrl + R" ContentTemplate="{StaticResource RecordingIndicator}" Content="Record"/>
         <Button x:Name="Rewind" Margin="10,0" Height="44" Width="47" FontSize="15" FontFamily="Segoe MDL2 Assets" Padding="0" ToolTip="Return to start">&#xE892;</Button>
-        <Button x:Name="Cut" Width="123" Height="44" Padding="13,0" Foreground="{DynamicResource SlUiSecond}" ToolTip="Recover quiet words or fine-tune both ends of your take">Adjust trim</Button>
+        <Button x:Name="Cut" Width="123" Height="44" Padding="13,0" Foreground="{DynamicResource SlUiSecond}" ToolTip="Adjust the vocal start and end in Mix. Original and Mastered keep the full take.">Adjust trim</Button>
        </StackPanel>
       </Viewbox>
         <CheckBox x:Name="BestTake" VerticalAlignment="Center" VerticalContentAlignment="Center" HorizontalAlignment="Left" Foreground="{DynamicResource SlUiAccentText}" Visibility="Collapsed" ToolTip="Skip detected playback from the original song. Compare entrances, pitch, coverage and clipping. Blend stronger phrases from takes of this song and key during pauses. Uncheck to use the selected take alone.">Best take</CheckBox>
@@ -1168,9 +1168,9 @@
       <StackPanel>
        <DockPanel>
         <Button DockPanel.Dock="Right" x:Name="CloseCut" Height="34">Cancel</Button>
-        <TextBlock FontSize="24" FontWeight="SemiBold" Text="Adjust vocal trim"/>
+        <TextBlock FontSize="24" FontWeight="SemiBold" Text="Adjust mix trim"/>
        </DockPanel>
-       <TextBlock Foreground="{DynamicResource SlUiSubtle}" Margin="0,8,0,18" Text="The full microphone take is here. Click the waveform to listen. The highlighted section will be kept."/>
+       <TextBlock Foreground="{DynamicResource SlUiSubtle}" Margin="0,8,0,18" Text="Mix uses the highlighted part of your vocal. Original and Mastered keep the full take."/>
        <Border CornerRadius="12" Background="{DynamicResource SlCanvas}" Padding="10,6">
         <Canvas x:Name="CutWave" Height="105" Background="Transparent" ClipToBounds="True" Cursor="Hand"/>
        </Border>

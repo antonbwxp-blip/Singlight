@@ -13,7 +13,7 @@ namespace VoiceRoom {
         BodyWet=ClarityWet=AirWet=CompWet=EssWet=DriveWet=WidthWet=ReverbWet=EchoWet=LevelWet=NoiseWet=100;
         Wet=Math.Max(0,Math.Min(100,Wet));
     }
-    public int Bass,Mid,Treble;
+    public int Bass,Mid,Treble,MatchEffects;
     public int AutoEq=65,SmartEq=50,Adapt=70,Declip=80;
     public int BodyWet=100,ClarityWet=100,AirWet=100,CompWet=100,EssWet=100,DriveWet=100,WidthWet=100,ReverbWet=100,EchoWet=100,LevelWet=100,NoiseWet=100;
     public int Breath=45,LearnedMaster=0;
@@ -159,10 +159,11 @@ namespace VoiceRoom {
         readonly Diffuser s1=new Diffuser(263),s2=new Diffuser(373),s3=new Diffuser(479),s4=new Diffuser(619);
         double low;
         public Ambience(double seconds){
-            for(int i=0;i<8;i++){
-                delays[i]=new double[length[i]];
-                feedback[i]=Math.Pow(.001,length[i]/(R*seconds));
-            }
+            for(int i=0;i<8;i++)delays[i]=new double[length[i]];
+            Decay(seconds);
+        }
+        public void Decay(double seconds){
+            for(int i=0;i<8;i++)feedback[i]=Math.Pow(.001,length[i]/(R*seconds));
         }
         public void Run(double v,out double l,out double r){
             low+=.026*(v-low);
@@ -182,24 +183,73 @@ namespace VoiceRoom {
             r=(damp[0]-damp[1]+damp[2]-damp[3]-damp[4]-damp[5]+damp[6]+damp[7])*.33;
         }
     }
+    // Schedule each repeat at the source word. Changing the next word's
+    // delay never retunes an existing tail or gates it halfway through.
+    sealed class EchoBus {
+        readonly double[] ring;
+        int cursor;
+        double low,high;
+        internal EchoBus(int longest){ring=new double[longest*144+1];}
+        void Send(double sample,int delay){
+            if(delay<=0||sample==0)return;
+            int step=delay*48;
+            for(int j=1;j<=3;j++){
+                ring[(cursor+j*step)%ring.Length]+=sample;
+                sample*=.23;
+            }
+        }
+        internal double Run(double s,VocalSpace track,int k,double phase){
+            double value=ring[cursor];ring[cursor]=0;
+            low+=.022*(s-low);high+=.46*(s-low-high);
+            int next=Math.Min(track.Delay.Length-1,k+1);
+            Send(high*(1-phase)*track.Echo[k],track.Delay[k]);
+            Send(high*phase*track.Echo[next],track.Delay[next]);
+            if(++cursor==ring.Length)cursor=0;
+            return value;
+        }
+    }
     internal static float[] Space(float[] dry,Effects fx,out int channels,int clock=0,bool preview=false,ReferenceSound shape=null,int origin=0){
         fx=fx.Copy();fx.Width=fx.Width*fx.WidthWet/100;fx.Echo=fx.Echo*fx.EchoWet/100;fx.Reverb=fx.Reverb*fx.ReverbWet/100;
-        channels=fx.Reverb+fx.Width+fx.Echo+fx.Harmony==0?1:2;
+        var track=fx.EssentialsOn&&fx.MatchEffects>0&&shape!=null?shape.Space:null;
+        double follow=track==null?0:Clamp(fx.MatchEffects*.01,0,1);
+        bool followRoom=track!=null&&track.RoomMeasured;
+        var bus=track!=null&&track.MaxDelay>0?new EchoBus(track.MaxDelay):null;
+        bool stereo=track!=null&&track.Stereo;
+        channels=fx.Reverb+fx.Width+fx.Echo+fx.Harmony==0&&!stereo&&!followRoom&&bus==null?1:2;
         if(channels==1)return dry;
         int tail=Math.Max(fx.Width>0?R/25:0,Math.Max(fx.Reverb>0?fx.Decay*480:0,fx.Echo>0?fx.Time*48*4:0));
+        if(track!=null)tail=Math.Max(tail,Math.Max(stereo?R/25:0,Math.Max(followRoom?track.MaxDecay*480:0,track.MaxDelay*144)));
         int frames=dry.Length+(preview?0:tail);
         var output=new float[2*frames];
-        var room=fx.Reverb>0?new Ambience(fx.Decay*.01):null;
+        var room=fx.Reverb>0||followRoom?new Ambience(Math.Max(.4,fx.Decay*.01)):null;
         var echo=new double[fx.Time*48];int cursor=0;
         double low=0,high=0,smoothed=0,duck=0,voice=0;
         // Keep small rooms subtle. Recover slowly between syllables so the tail
         // never jumps forward just as the singer releases a word.
         double roomEnvelope=0;
         double verb=fx.Reverb*(.005+.00014*fx.Reverb),send=fx.Echo*.012,wide=fx.Width*.0048,layer=.65,sustain=0;
+        double widthTarget=wide,verbTarget=verb;
+        send*=1-follow;
+        int k=0,phase=0;
         for(int i=0;i<frames;i++){
             double s=i<dry.Length?dry[i]:0;
             double l=s,r=s;
-            if(wide>0){
+            if(track!=null){
+                int position=Math.Max(0,origin+i);
+                phase=position%960;
+                if(i==0||phase==0){
+                    k=Math.Min(track.Width.Length-1,position/960);
+                    widthTarget=.0048*((1-follow)*fx.Width+follow*track.Width[k]);
+                    if(followRoom){
+                        double v=(1-follow)*fx.Reverb+follow*track.Room[k];
+                        verbTarget=v*(.005+.00014*v);
+                        room.Decay(Math.Max(.4,((1-follow)*fx.Decay+follow*track.Decay[k])*.01));
+                    }
+                    if(i==0){wide=widthTarget;verb=verbTarget;}
+                }
+                wide+=.001*(widthTarget-wide);verb+=.001*(verbTarget-verb);
+            }
+            if(wide>1e-8){
                 double a=Tap(dry,i-872-77*Math.Sin(.000083*(i+clock))-39*Math.Sin(.000174*(i+clock)));
                 double b=Tap(dry,i-1247-91*Math.Sin(.000069*(i+clock)+1.7)-46*Math.Sin(.000199*(i+clock)));
                 // Leave attacks centered. Open up on sustained vowels and
@@ -219,11 +269,16 @@ namespace VoiceRoom {
                 if(++cursor==echo.Length)cursor=0;
                 double repeat=z*send*(.33+.67*duck);l+=repeat;r+=repeat;
             }
+            if(bus!=null){
+                double repeat=bus.Run(s,track,k,phase/960.0)*.012*follow*(.33+.67*duck);
+                l+=repeat;r+=repeat;
+            }
             if(room!=null){
                 double a,b;int j=i-1104;
-                room.Run(j>=0&&j<dry.Length?dry[j]:0,out a,out b);
+                double input=j>=0&&j<dry.Length?dry[j]:0;
+                room.Run(followRoom?input*verb:input,out a,out b);
                 roomEnvelope+=(voice-roomEnvelope)*(voice>roomEnvelope?.002:.00010);
-                double mix=verb*(.52+.48/(1+roomEnvelope*16));l+=a*mix;r+=b*mix;
+                double mix=(followRoom?1:verb)*(.52+.48/(1+roomEnvelope*16));l+=a*mix;r+=b*mix;
             }
             output[2*i]=(float)l;output[2*i+1]=(float)r;
         }

@@ -1,4 +1,6 @@
-Singlight Studio 3.1.500 TEST
+Singlight Studio 3.1.505 TEST
+
+Match FX is now in Vocal studio under Essentials. It follows changes in the original singer's stereo width, reverb and echoes, then applies them to your voice. Mastered keeps the full take. Trimming affects only Mix, and key suggestions now give quieter low notes more weight.
 
 The Live lyrics editor includes six offline typefaces. Font credits and licenses are in Source\LyricFontLicenses.txt.
 

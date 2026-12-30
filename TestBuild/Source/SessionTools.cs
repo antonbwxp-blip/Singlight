@@ -100,7 +100,54 @@ namespace VoiceRoom {
         if(voiced<minimum)return raw;
         return kept>=minimum?stable:notes;
     }
-    internal static Suggestion Recommend(SingerProfile p,byte[] raw){
+    // Recover gaps only for the key suggestion, while the unshifted lead
+    // is in memory. Never write these estimates to the playback guide.
+    internal static byte[] RecoverNotes(Project song,float[] lead,float[] levels,System.Threading.CancellationToken token){
+        if(song==null||song.Lines==null||song.Lines.Count==0||lead==null||levels==null||levels.Length==0)return null;
+        var raw=LiveGuide(song);
+        if(raw==null||Math.Abs(levels.Length-raw.Length)>2)return null;
+        var stable=SingingNotes(song,raw);
+        int prior=stable.Count(n=>n>0);
+        if(prior<100||stable==raw)return null;
+        var sorted=(float[])levels.Clone();Array.Sort(sorted);
+        double threshold=Math.Max(.0015,sorted[sorted.Length*85/100]*.12);
+        var data=(byte[])raw.Clone();
+        var buf=new float[338];var corr=new double[114];
+        int end=0;
+        foreach(var line in song.Lines){
+            if(line==null||!(line.B>line.A))continue;
+            int start=Math.Max(end,(int)Math.Round(line.A*50));
+            end=Math.Max(end,Math.Min(Math.Min(levels.Length,raw.Length),(int)Math.Round(line.B*50)));
+            for(int j=start;j<end;j++){
+                if((j&127)==0)token.ThrowIfCancellationRequested();
+                if(stable[j]!=0||levels[j]<threshold)continue;
+                // 48 kHz stereo to 8 kHz mono. Roll off upper harmonics
+                // twice to expose quiet fundamentals under a bright overtone.
+                int pos=(j*160-169)*12;
+                if(pos<0||pos+buf.Length*12>lead.Length)continue;
+                double v=0,w=0;
+                for(int i=0;i<buf.Length;i++){
+                    double sum=0;for(int k=0;k<12;k++)sum+=lead[pos++];
+                    v+=.1*(sum/12-v);w+=.1*(v-w);buf[i]=(float)w;
+                }
+                double hz=Pitch.Detect(buf,169,corr,true);
+                if(hz>0)data[j]=(byte)Math.Round((69+12*Math.Log(hz/440,2)-28)*4);
+            }
+        }
+        // Demand a substantial gain in stable pitch before using a second pass.
+        var revised=SingingNotes(song,data);
+        return revised!=data&&revised.Count(n=>n>0)>=prior*1.2?revised:null;
+    }
+    internal static Suggestion Recommend(SingerProfile p,byte[] raw,byte[] recovered=null){
+        var first=FitKey(p,raw,false);
+        if(first==null||first.Backing==0||recovered==null)return first;
+        // The softer detector is a second opinion. It may temper a shift,
+        // but must not push the singer farther or into a different register.
+        var check=FitKey(p,recovered,true);
+        return check!=null&&check.Octaves==first.Octaves&&check.Backing*first.Backing>=0&&
+            Math.Abs(check.Backing)<Math.Abs(first.Backing)?check:first;
+    }
+    static Suggestion FitKey(SingerProfile p,byte[] raw,bool recovered){
         if(raw==null||p==null||!p.Usable()||p.Center<30||p.Center>90)return null;
         // Every voiced frame lasts 20 ms. Ignore gaps and bound the influence
         // of extreme notes and octave errors instead of fitting two endpoints.
@@ -117,6 +164,7 @@ namespace VoiceRoom {
         double lowerScore=Double.NegativeInfinity;
         int lowerKey=0;
         double bestScore=Double.NegativeInfinity,originalScore=Double.NegativeInfinity;
+        var scores=recovered?new double[5,13]:null;
         for(int j=-2;j<=2;j++)for(int k=-6;k<=6;k++){
             int diff=12*j+k;
             double covered=0;
@@ -131,12 +179,19 @@ namespace VoiceRoom {
             double reach=Math.Max(0,Math.Max(low-bottom-diff,top+diff-high));
             double score=covered/total-.015*Math.Abs(mid+diff-p.Center)-keyCost*Math.Abs(k)
                 -.025*reach-.01*Math.Abs(j)-.035*Math.Max(0,Math.Abs(j)-1);
+            if(recovered)scores[j+2,k+6]=score;
             if(score>bestScore){best=new Suggestion{Backing=k,Octaves=j};bestScore=score;}
             if(j==-1&&k<0&&score>lowerScore){lowerKey=k;lowerScore=score;}
             if(k==0&&score>originalScore){original=new Suggestion{Backing=0,Octaves=j};originalScore=score;}
         }
         // Leave the backing alone if transposing makes only a marginal difference.
         if(bestScore-originalScore<=.02)return original;
+        // With incomplete pitch evidence, prefer one step less transposition
+        // on a near tie. Never change the recommended octave in this step.
+        if(recovered&&Math.Abs(best.Backing)>1){
+            int nearer=best.Backing-Math.Sign(best.Backing);
+            if(bestScore-scores[best.Octaves+2,nearer+6]<=.02)best.Backing=nearer;
+        }
         // A positive shift with two octaves down can be unintuitive. Offer
         // a comparable lower key without changing the selected backing.
         if(best.Octaves==-2&&best.Backing>0&&bestScore-lowerScore<=.10)best.LowerBacking=lowerKey;
@@ -226,7 +281,9 @@ namespace VoiceRoom {
         wave.Children.Clear();points.Clear();cursor=null;Label("Length").Text=Time(0);ShowPosition();
     }
     void UpdateKeyHint(){
-        suggestedFor=CurrentProfile();suggestion=SongKey.Recommend(suggestedFor,SongKey.SingingNotes(songProject,originalGuide));
+        var recovered=recordParts!=null&&recordParts.Song==songProject&&recordParts.Audio!=null?recordParts.Audio.KeyNotes:null;
+        suggestedFor=CurrentProfile();
+        suggestion=SongKey.Recommend(suggestedFor,SongKey.SingingNotes(songProject,originalGuide),recovered);
         Label("KeyHint").Text=suggestion!=null?suggestion.Hint(recordKeys.Original,sessionKey,suggestedFor):
             originalGuide==null?"Select a project with a melody guide for a suggestion.":
             suggestedFor==null?"Use Learn this take in Personal voice profile to get a suggestion.":"Not enough clear melody for a suggestion.";
