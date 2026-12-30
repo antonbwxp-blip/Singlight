@@ -98,10 +98,10 @@
         ToolTip="Paste 2–32 hex colors like #DEA265, #C69031 (Ctrl+V). Colors the whole interface while keeping light or dark mode. Lyrics keep their colors."/>
        <Button x:Name="FindPalettes" DockPanel.Dock="Right" Content="Find palettes online" Height="28" Padding="8,0" FontSize="13"
         ToolTip="Open Hueframe Studio in your browser. Copy a palette there, then use Paste palette here."/>
-       <TextBlock Text="Whole theme" FontWeight="SemiBold" VerticalAlignment="Center"/>
+       <TextBlock Text="This theme" ToolTip="These seven adjustments are saved separately for each color scheme." FontWeight="SemiBold" VerticalAlignment="Center"/>
       </DockPanel>
       <DockPanel><TextBlock x:Name="BrightnessValue" DockPanel.Dock="Right"/><TextBlock Text="Brightness"/></DockPanel>
-      <Slider x:Name="Brightness" Style="{StaticResource tone}" Minimum="-100" Maximum="100" AutomationProperties.Name="Theme brightness" ToolTip="Lighten or darken the whole theme. Right-click or double-click to reset.">
+      <Slider x:Name="Brightness" Style="{StaticResource tone}" Minimum="-100" Maximum="100" AutomationProperties.Name="Theme brightness" ToolTip="Lighten or darken this theme only. Right-click or double-click to reset.">
        <Slider.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
         <GradientStop Color="#171719" Offset="0"/><GradientStop Color="#F9F9F9" Offset="1"/>
        </LinearGradientBrush></Slider.Background>

@@ -97,14 +97,13 @@ namespace VoiceRoom {
     public bool Trim=true,TrimMusic,AutoTiming;
     public int CutIn=-1,CutOut=-1;
     public bool Bypass,MasterMix;
-    public int Tune=60;
     public Performance Study;
     public SingerProfile Personal;
     internal ReferenceSound Shape;
     internal PartPlan Parts;
-    internal bool FixedTiming;
+
     public byte[] SongGuide;
-    public byte[] Guide;
+
     public int GuideOffset;
     internal int[] SingerEntries,BackingOverlaps;
     internal int SongOrigin;
@@ -125,7 +124,6 @@ namespace VoiceRoom {
         if(!f.EssentialsOn){
             f.Wet=100;f.Reverb=f.Blend=s.Reduction=0;
         }
-        if(!f.ExperimentalOn)f.Fix=f.Rebuild=f.Follow=s.Tune=0;
         if(!f.HarmoniesOn)f.Harmony=0;
         if(!f.MicrophoneOn){f.Bass=f.Mid=f.Treble=f.AutoEq=f.SmartEq=f.Adapt=f.Declip=0;s.Personal=null;}
         if(!f.DynamicsOn)f.Body=f.Clarity=f.Air=f.Comp=f.Ess=f.Breath=f.Level=f.LearnedMaster=0;
@@ -643,9 +641,6 @@ namespace VoiceRoom {
             gate.Apply(raw,1,lyricOrigin,pendingShift?LyricGate.AnalysisMargin:0);
         }
         var filtered=dryOnly?raw:(float[])raw.Clone();
-        double rescue=dryOnly?0:Limit(Math.Max(fx.Fix,fx.Rebuild)*.01,0,1);
-        double follow=dryOnly||settings.Shape==null&&settings.SongGuide==null&&settings.Guide==null?0:Limit(fx.Follow*.01,0,1);
-        if(rescue>0)VoiceRepair.RepairDropouts(filtered,rescue);
         if(!dryOnly)Smart.Repair(filtered,fx.Declip,analysis);double lp=0,lp2=0;
         if(!dryOnly&&fx.MicrophoneOn)for(int i=0;i<raw.Length;i++){
             lp+=.0072*(filtered[i]-lp);double s=filtered[i]-lp;lp2+=.0072*(s-lp2);filtered[i]=(float)(s-lp2);
@@ -667,8 +662,8 @@ namespace VoiceRoom {
         double wetNoise=settings.Reduction==0?0:fx.NoiseWet*.01;
         float[] cleaned=!dryOnly&&strength>0&&wetNoise>0?new VoiceMask().Clean(filtered,strength,progress,preview&&reference.NoiseProfile.Low!=null?reference.NoiseProfile:r.NoiseProfile):filtered;
         if(cleaned!=filtered&&wetNoise<1)BlendDry(cleaned,filtered,wetNoise);
-        r.ReferenceGuide=settings.SongGuide??settings.Guide;
-        r.Study=preview?reference.Study:settings.Study??Performance.Listen(raw,settings.SongGuide??settings.Guide,settings.GuideOffset);
+        r.ReferenceGuide=settings.SongGuide;
+        r.Study=preview?reference.Study:settings.Study??Performance.Listen(raw,settings.SongGuide,settings.GuideOffset);
         // Correct only a steady lead/lag supported independently by voice
         // onsets and the melody guide. Never transfer a prior take's offset.
         if(!preview&&backing!=null&&r.ReferenceGuide!=null){
@@ -687,36 +682,17 @@ namespace VoiceRoom {
         if(dryOnly){r.Vocal=part;if(!preview)r.InputGain=Limit(.13/RefLevel(part),.06,15);}
         else{
             int songAt=r.From+settings.Delay*48+settings.GuideOffset+nudge;
-            double pitchWet=settings.Tune==0?0:fx.TuneWet*.01;
             if(preview?!reference.Quiet:!r.Quiet)Smart.Equalize(part,fx,analysis);
-            byte[] melody=settings.Guide;
-            if(follow>0&&!settings.FixedTiming&&settings.Delay==0){
-                var timing=settings.SongGuide??melody;
-                if(timing!=null)VoiceRepair.AlignPhrases(part,timing,songAt,follow,settings.Parts);
-            }
             double[] breaths=null;
             if(fx.Breath>0){
                 r.BreathLevel=preview&&reference.BreathLevel>0?reference.BreathLevel:RefLevel(part);
                 breaths=BreathFilter.Detect(part,r.BreathLevel);
                 if(settings.BreathCues!=null)BreathFilter.BeforePhrases(mic,r.From,part.Length,songAt,settings.BreathCues,RefLevel(mic),breaths);
             }
-            if(pitchWet>0){
-                var before=pitchWet<1?(float[])part.Clone():null;
-                Pitch.Correct(part,settings.Tune*.01,melody,songAt,follow,settings.Parts);
-                if(before!=null)BlendDry(part,before,pitchWet);
-            }
-            if(rescue>0&&fx.DynamicsOn){
-                // Level uneven phrases, control bright consonants, and balance low mids.
-                var before=(float[])part.Clone();
-                var correct=new Effects{Level=fx.Level>0?0:32,Comp=fx.Comp>0?0:20,Ess=48,Body=-1,Clarity=1};
-                VocalProcessor.Tone(part,correct,1);
-                BlendDry(part,before,rescue);
-            }
             r.InputGain=preview?reference.InputGain:Limit(.13/RefLevel(part),.06,15);
             r.FirstVoice=preview?reference.FirstVoice:VocalBalance.FindFirstVoice(part,.13/r.InputGain);
             VocalProcessor.Tone(part,fx,r.InputGain);
             VocalBalance.EaseLeadIn(part,r.FirstVoice,clock,strength*wetNoise);
-            if(follow>0&&settings.Shape!=null)settings.Shape.Shape(part,songAt,settings.Parts,follow,Limit(fx.Reverb*fx.ReverbWet/4500.0,0,1));
             if(breaths!=null)BreathFilter.Apply(part,breaths,fx.Breath);
             // Analyze the actual processed voice before ambience and stereo
             // effects. Use the same settings throughout a streaming preview.

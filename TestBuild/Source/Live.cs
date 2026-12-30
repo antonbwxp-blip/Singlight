@@ -95,7 +95,7 @@ namespace VoiceRoom {
         Settings cfg=settings.Copy();
         // This page is already aligned to the song. Do not apply the
         // microphone correction again inside the preview renderer.
-        cfg.FixedTiming=cfg.FixedTiming||cfg.Delay!=0;cfg.Trim=false;cfg.Delay=cfg.MicDelay=cfg.TakeStart=0;cfg.GuideOffset+=micStart+shift;cfg.SongOrigin=first;
+        cfg.Trim=false;cfg.Delay=cfg.MicDelay=cfg.TakeStart=0;cfg.GuideOffset+=micStart+shift;cfg.SongOrigin=first;
         var r=Master.Render(x,song,cfg,n=>{},basis,micStart-basis.From);
         int channels=mix?2:r.VocalChannels;
         var slice=new float[channels*33600];

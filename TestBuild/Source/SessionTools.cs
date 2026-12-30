@@ -522,6 +522,52 @@ namespace VoiceRoom {
         return dialog;
     }
     const string PermanentWarning="This skips the Recycle Bin and cannot be undone.";
+    MenuItem RenameProjectOption(ListedProject item){
+        var rename=new MenuItem{Header="Rename project…",Foreground=BrushFor("UiText"),
+            Template=(ControlTemplate)Win.Resources["CardOption"]};
+        rename.Click+=delegate{RenameProject(item);};
+        return rename;
+    }
+    bool RenameDialog(string title,string current,int limit,string hint,Action<string> save){
+        var form=new Window();
+        var body=StudioDialog(form,Win,title,492);
+        DialogHeader(form,body).Children.Add(new TextBlock{Text=title,VerticalAlignment=VerticalAlignment.Center,
+            FontSize=19,FontWeight=FontWeights.SemiBold});
+        var field=new TextBox{Text=current,MaxLength=limit,FontSize=16,Height=40,
+            Template=(ControlTemplate)Win.Resources["RenameField"],VerticalContentAlignment=VerticalAlignment.Center,
+            Foreground=BrushFor("UiText"),CaretBrush=BrushFor("UiText"),SelectionBrush=BrushFor("Accent"),SelectionOpacity=.35};
+        System.Windows.Automation.AutomationProperties.SetName(field,title);
+        body.Children.Add(field);
+        var message=new TextBlock{Text=hint,Foreground=BrushFor("UiSubtle"),TextWrapping=TextWrapping.Wrap,
+            Margin=new Thickness(3,7,3,18)};
+        body.Children.Add(message);
+        var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
+        var accept=new Button{Content="Save",MinWidth=94,Height=35,IsDefault=true,Margin=new Thickness(9,0,0,0)};
+        accept.Click+=delegate{
+            try{save(field.Text);}
+            catch(Exception ex){message.Text=ex.Message;message.Foreground=BrushFor("Danger");field.Focus();return;}
+            form.DialogResult=true;
+        };
+        actions.Children.Add(new Button{Content="Cancel",MinWidth=94,Height=35,IsCancel=true});
+        actions.Children.Add(accept);body.Children.Add(actions);
+        form.Loaded+=delegate{field.Focus();field.SelectAll();};
+        return form.ShowDialog()==true;
+    }
+    void RenameProject(ListedProject item){
+        Project saved=null;
+        if(!RenameDialog("Rename project",item.Caption,160,"Leave blank to restore the song title. Your files stay in place.",name=>{
+            if(Locked)throw new InvalidOperationException("Finish the current task before renaming this project.");
+            saved=Project.RenameProject(item.FileName,item.Caption,name);
+        }))return;
+        if(recordParts!=null&&SongKey.SameFile(recordParts.File,item.FileName))
+            recordParts.Song.ProjectName=saved.ProjectName;
+        if(songProject!=null&&songProject.Folder!=null&&SongKey.SameFile(songProject.PathFor("Song.singlight"),item.FileName))
+            songProject.ProjectName=saved.ProjectName;
+        if(livePane!=null)livePane.ProjectRenamed(item.FileName,saved);
+        RefreshRecents(false);
+        if(OnProjects)RefreshProjects();
+        Refresh();
+    }
     void DeleteProject(ListedProject item){
         try{
             var set=InspectProject(item);
@@ -844,6 +890,7 @@ namespace VoiceRoom {
             entry.Click+=async delegate{await CardAction(item,command);};menu.Items.Add(entry);
         };
         option("Open project",LibraryAction.Open);
+        menu.Items.Add(RenameProjectOption(item));
         option("Create video…",LibraryAction.Video);
         option("Export recorded mix…",LibraryAction.Export);
         var remove=new MenuItem{Header="Delete project…",Foreground=BrushFor("Danger"),Template=(ControlTemplate)Win.Resources["ProjectDelete"]};
@@ -911,7 +958,7 @@ namespace VoiceRoom {
                 var song=Project.Open(path,!liveOnly);
                 if(liveOnly&&song.VideoOnly)continue;
                 if(!liveOnly&&!File.Exists(song.PathFor("Karaoke.mp4"))&&!song.Pending&&!PlayAsLyrics(song))continue;
-                var entry=new ListedProject{FileName=path,Modified=File.GetLastWriteTimeUtc(path),Caption=song.Title??"Untitled",Artist=song.Artist??""};
+                var entry=new ListedProject{FileName=path,Modified=File.GetLastWriteTimeUtc(path),Caption=song.DisplayName,Artist=song.Artist??""};
                 if(library)ReadCard(entry,song);
                 output.Add(entry);
 
@@ -1033,6 +1080,7 @@ namespace VoiceRoom {
             return row;
         }
         var more=RowOptions("Project",description,b.Height,4);
+        more.ContextMenu.Items.Add(RenameProjectOption(item));
         var remove=new MenuItem{Header="Delete project…",Foreground=BrushFor("Danger"),
             FontWeight=FontWeights.SemiBold,Template=(ControlTemplate)Win.Resources["ProjectDelete"]};
         remove.Click+=delegate{DeleteProject(item);};

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -13,7 +13,7 @@ using System.Windows.Threading;
 namespace VoiceRoom {
  internal sealed class Snapshot {
     public Effects Fx;
-    public int Noise=68,Tune=60,Voice=100,Music=65,Delay,Mode;
+    public int Noise=68,Voice=100,Music=65,Delay;
     public bool Enabled=true;
     public string Name;
  }
@@ -82,9 +82,11 @@ namespace VoiceRoom {
     public double RecordVolume=85,LiveVolume=68;
     public bool MasterMix=true;
     public bool VocalStudioHidden,HideCueBall,MuteBetweenLyrics,DisableAutoBestTake;
+    // Retain the original serialized key so existing opt-outs survive the update.
+    public bool VocalCueBeta=true;
     public bool PlayOnWaveClick;
     public bool HideVideoBranding;
-    public int ExportVideoStyle,ExportVideoHeight=1080,ExportVideoSound=-1,ExportMovieSound=-1;
+    public int ExportVideoStyle,ExportVideoHeight=1080,ExportVideoFps=30,ExportVideoSound=-1,ExportMovieSound=-1;
     public string VideoFolder;
     // Only remember explicit overrides. A different song starts in its own Record key.
     public Dictionary<string,int> VideoKeys=new Dictionary<string,int>();
@@ -156,6 +158,9 @@ namespace VoiceRoom {
     public int AudioFormat=1,TimelineHeight=200,SongTimelineHeight=148,ExportMode=0,VideoVersions;
     public string[] RecentVideos=new string[0];
     public bool SkipHarmonies,MuteTabClick;
+    public int LastStudioPage=-1;
+    public string LastStudioProject;
+    public bool RepeatRecord,RepeatLive;
     public bool HideRecents,RecentsInitialized,MuteCompletion,EnhancedRemoval,UltraRemoval;
     public string MagicSound=FinishTone.DefaultMagic;
     public Snapshot Last;
@@ -164,6 +169,7 @@ namespace VoiceRoom {
     public string InputDevice;
     public MicCalibration Calibration;
     public int FontPercent=100;
+    public Dictionary<string,ThemeEditor.Tuning> ThemeTuning=new Dictionary<string,ThemeEditor.Tuning>();
     public Dictionary<string,int> TabHandleShadows=new Dictionary<string,int>();
     public Dictionary<string,Dictionary<string,string>> ThemeColors=new Dictionary<string,Dictionary<string,string>>();
     public Dictionary<string,string> ThemeBases=new Dictionary<string,string>();
@@ -317,6 +323,13 @@ namespace VoiceRoom {
         var artworkTitle=sceneArt.Content;var artworkHelp=sceneArt.ToolTip;
         var effect=Pick("LyricEffect");
         var ball=Get<CheckBox>("ShowCueBall");
+        var delivery=Get<CheckBox>("FollowVocalIntensity");
+        delivery.IsChecked=Preferences.Data.VocalCueBeta;
+        delivery.Click+=delegate{
+            Preferences.Data.VocalCueBeta=delivery.IsChecked==true;
+            if(recordDisplay!=null)recordDisplay.RefreshCueBall();
+            if(!Preferences.Save())Say("Vocal cue changed for this session only.");
+        };
         var glow=Get<CheckBox>("OuterGlow");
         glow.IsChecked=Preferences.Data.OuterGlow;
         effect.ItemsSource=LyricStage.FillOptions;
@@ -601,7 +614,7 @@ namespace VoiceRoom {
     Snapshot CapturePreset(){
         var copy=fx.Copy();copy.Reverb=(int)Slide("Room").Value;
         return new Snapshot{Name=Pick("Tone").SelectedItem as string,Fx=copy,
-            Tune=(int)Slide("Tune").Value,Noise=(int)Slide("Reduce").Value,Mode=Pick("PitchMode").SelectedIndex,
+            Noise=(int)Slide("Reduce").Value,
             Music=(int)Slide("Music").Value,Voice=(int)Slide("VoiceGain").Value,Delay=0,
             Enabled=Get<CheckBox>("Filters").IsChecked==true};
     }
@@ -642,9 +655,9 @@ namespace VoiceRoom {
         if(state==null||state.Fx==null)return;
         settingPreset=true;
         fx=state.Fx.Copy();fx.GlobalMix();
-        Slide("Room").Value=fx.Reverb;Slide("Tune").Value=state.Tune;Slide("Reduce").Value=state.Noise;
+        Slide("Room").Value=fx.Reverb;Slide("Reduce").Value=state.Noise;
         Slide("VoiceGain").Value=state.Voice;Slide("Music").Value=state.Music;
-        Get<CheckBox>("Filters").IsChecked=state.Enabled;Pick("PitchMode").SelectedIndex=state.Mode==1?1:0;
+        Get<CheckBox>("Filters").IsChecked=state.Enabled;
         foreach(var a in reflect)a();
         settingPreset=false;Change();
     }
@@ -654,7 +667,7 @@ namespace VoiceRoom {
         if(name!=null&&Preferences.Data.Custom.TryGetValue(name,out custom)&&custom.Fx!=null)return custom;
         var preset=CapturePreset();
         preset.Fx=Effects.Preset(Pick("Tone").SelectedIndex);
-        preset.Noise=68;preset.Tune=60;
+        preset.Noise=68;
         return preset;
     }
     void ResetOnRightClick(Slider slider,Func<Snapshot,int> read){
@@ -700,12 +713,11 @@ namespace VoiceRoom {
             info.SetValue(fx,v);};
         slider.ValueChanged+=delegate{display();if(!settingPreset)Change();};
         reflect.Add(()=>{slider.Value=(int)info.GetValue(fx);display();});
-        if(field=="Follow"||field=="Blend"||field=="Time"||field=="Decay")syncGroups.Add(()=>{
-            bool ok=field=="Follow"?(guide!=null||recordParts!=null&&recordParts.Audio.Shape!=null):
-                field=="Blend"?HasTrack:field=="Time"?fx.Echo>0:fx.EssentialsOn&&Slide("Room").Value>0;
+        if(field=="Blend"||field=="Time"||field=="Decay")syncGroups.Add(()=>{
+            bool ok=field=="Blend"?HasTrack:field=="Time"?fx.Echo>0:fx.EssentialsOn&&Slide("Room").Value>0;
             line.IsEnabled=ok;line.Opacity=ok?1:.44;
             ToolTipService.SetShowOnDisabled(line,true);
-            line.ToolTip=ok?help:field=="Follow"?"Open a Live lyrics project or a song with a melody guide.":field=="Blend"?"Load a backing track to match the mix.":field=="Time"?"Turn up Echo to set its time.":"Turn on vocal reverb to adjust its decay.";
+            line.ToolTip=ok?help:field=="Blend"?"Load a backing track to match the mix.":field=="Time"?"Turn up Echo to set its time.":"Turn on vocal reverb to adjust its decay.";
         });
         line.Children.Add(title);line.Children.Add(slider);line.Children.Add(label);parent.Children.Add(line);
     }
@@ -786,7 +798,6 @@ namespace VoiceRoom {
         InitCoach(rows);
         ResetOnRightClick(Slide("Reduce"),p=>p.Noise);
         ResetOnRightClick(Slide("Room"),p=>p.Fx.Reverb);
-        ResetOnRightClick(Slide("Tune"),p=>p.Tune);
         var smart=Group("Microphone & EQ",()=>fx.MicrophoneOn,on=>fx.MicrophoneOn=on);
         ControlRow(smart,"Bass","Bass",-6,6," dB","Adjust warmth below 200 Hz. Right-click to reset to the preset.");
         ControlRow(smart,"Mid","Mid",-6,6," dB","Bring the voice forward or soften it around 1 kHz. Right-click to reset to the preset.");
@@ -814,13 +825,6 @@ namespace VoiceRoom {
 
         ControlRow(space,"Echo","Echo",0,45,"%","Add filtered repeats that recede during phrases and come forward between lines.");
         ControlRow(space,"Echo time","Time",65,650," ms","Try 90–120 ms for slapback, or 250–400 ms for a longer rhythmic repeat.");
-
-        var experimental=Group("Experimental",()=>fx.ExperimentalOn,on=>fx.ExperimentalOn=on);
-        var tune=Get<Grid>("TuneRow");
-        Get<StackPanel>("Rack").Children.Remove(tune);
-        experimental.Children.Add(tune);
-        ControlRow(experimental,"Vocal repair","Fix",0,100,"%","Repair brief dropouts and settle uneven phrases. Pitch and noise reduction have their own controls.");
-        ControlRow(experimental,"Reference","Follow",0,100,"%","Follow the original performance using your voice. Start at 30%. Live lyrics adds dynamics and tone. Use Tune to song for pitch. Zero turns this off.");
 
         var data=Preferences.Data;var editor=Get<DockPanel>("PresetEditor");var field=Get<TextBox>("PresetName");
         Btn("SavePreset").Click+=delegate{

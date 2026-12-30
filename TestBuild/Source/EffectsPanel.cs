@@ -25,12 +25,12 @@ namespace VoiceRoom {
     bool closed,rendering,loading;
     Button Button(string n){return (Button)Dialog.FindName(n);}
     TextBlock Text(string n){return (TextBlock)Dialog.FindName(n);}
-    readonly int strength;
+
     readonly float previewLevel;
     readonly byte[] guide;
     readonly int guideOffset;
-    public EffectsPanel(Window parent,Effects current,int id,float[] raw,int start,int reduce,int tune=60,float monitor=1f,byte[] melody=null,int delay=0){
-        strength=tune;previewLevel=monitor;
+    public EffectsPanel(Window parent,Effects current,int id,float[] raw,int start,int reduce,float monitor=1f,byte[] melody=null,int delay=0){
+        previewLevel=monitor;
         using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("Effects.xaml"))Dialog=(Window)XamlReader.Load(s);
         Dialog.Resources.MergedDictionaries.Add(parent.Resources);Dialog.Icon=parent.Icon;Dialog.Owner=parent;
         Dialog.Width=Math.Min(952,SystemParameters.WorkArea.Width*.95);
@@ -135,7 +135,7 @@ namespace VoiceRoom {
             int channels=1;
             var samples=await Task.Run(()=>{
                 if(!after)return Match(excerpt,excerpt.Length);
-                var r=Master.Render(excerpt,null,new Settings{Trim=false,Reduction=reduction,Tune=strength,Fx=fx,Guide=guide,GuideOffset=guideOffset},n=>{});
+                var r=Master.Render(excerpt,null,new Settings{Trim=false,Reduction=reduction,Fx=fx,SongGuide=guide,GuideOffset=guideOffset},n=>{});
                 channels=r.VocalChannels;
                 return Match(r.Vocal,excerpt.Length*channels,channels);
             });

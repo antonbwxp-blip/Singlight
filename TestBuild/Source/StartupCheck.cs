@@ -130,7 +130,7 @@ namespace VoiceRoom {
             Check(window.FindName("HebrewTimingOptions")==null&&window.FindName("HebrewDownload")==null,"no Hebrew download setting");
             foreach(string name in new[]{"RecordGraphics","GraphicsPopup","GraphicsCard","GraphicsScroll","CloseGraphics","SceneArtwork"})
                 Check(window.FindName(name)!=null,name);
-            foreach(string name in new[]{"ProjectsTab","ProjectsPane","ProjectCards","CardSize","DeleteSelected","ReadySound","MagicSound","ListenMagic","GlowPreview","TransitionPreview","SkipLongIntros","LyricFont","LyricEffect","MusicBackground","BackgroundOff","LayerCount","LetterOutline","ResetOutline","OutlineOptions","RecordTransport","ShowCueBall","ThemeShow","LyricPosition","ResetPosition","BallOptions","BallSize","BallSample","DefaultBallSize","SettingsScroll","DeleteTheme","DeleteThemePanel","DeleteThemePrompt","CancelDeleteTheme","ConfirmDeleteTheme","SettingsButton","SettingsPopup","CloseSettings","SmallerFont","DefaultFont","LargerFont","Workspace","PageScroll","OpenCalibration","CalibratePanel","StartCalibration","TestResult","BackSettings","ClearCalibration"})
+            foreach(string name in new[]{"ProjectsTab","ProjectsPane","ProjectCards","CardSize","DeleteSelected","ReadySound","MagicSound","ListenMagic","GlowPreview","TransitionPreview","SkipLongIntros","LyricFont","LyricEffect","MusicBackground","BackgroundOff","LayerCount","LetterOutline","ResetOutline","OutlineOptions","RecordTransport","ShowCueBall","FollowVocalIntensity","ThemeShow","LyricPosition","ResetPosition","BallOptions","BallSize","BallSample","DefaultBallSize","SettingsScroll","DeleteTheme","DeleteThemePanel","DeleteThemePrompt","CancelDeleteTheme","ConfirmDeleteTheme","SettingsButton","SettingsPopup","CloseSettings","SmallerFont","DefaultFont","LargerFont","Workspace","PageScroll","OpenCalibration","CalibratePanel","StartCalibration","TestResult","BackSettings","ClearCalibration"})
                 Check(window.FindName(name)!=null,name);
             var general=(System.Windows.Controls.StackPanel)window.FindName("GeneralSettings");
             foreach(string action in new[]{"UpdateMenu","Feedback"})Check(general.IsAncestorOf((System.Windows.Controls.Button)window.FindName(action)),"Settings "+action);
@@ -154,17 +154,7 @@ namespace VoiceRoom {
             music[j*2]=music[j*2+1]=(float)(.09*Math.Sin(j*2*Math.PI*150/rate));
         }
         var unchanged=(float[])raw.Clone();
-        var damaged=(float[])raw.Clone();
-        Array.Clear(damaged,rate,108);
-        Check(VoiceRepair.RepairDropouts(damaged,1)==1&&Math.Abs(damaged[rate+47]-raw[rate+47])<.024,"periodic dropout repair");
-        var silence=new float[2*rate];
-        Check(VoiceRepair.RepairDropouts(silence,1)==0&&silence.All(v=>v==0),"leave silence alone");
-        var alignment=new float[2*rate];
-        Array.Copy(raw,0,alignment,30*480,60*480);
-        var timing=new byte[100];for(int i=19;i<=42;i++)timing[i]=100;
-        VoiceRepair.AlignPhrases(alignment,timing,0,1);
-        Check(Array.FindIndex(alignment,v=>Math.Abs(v)>.01)>33*480,"phrase entry correction");
-        var cfg=new Settings{Trim=false,Tune=0,Reduction=0};
+        var cfg=new Settings{Trim=false,Reduction=0};
         cfg.Fx.Wet=0;
         var dry=Master.Render(raw,music,cfg,i=>{});
         Check(dry.Vocal.SequenceEqual(raw),"dry path");
@@ -179,11 +169,7 @@ namespace VoiceRoom {
             double x=j/2<raw.Length?raw[j/2]:0;
             Check(Math.Abs(half.Vocal[j]-(wet.Vocal[j]+x)*.5)<.00001,"global blend");
         }
-        var rebuild=cfg.Copy();rebuild.Fx.ExperimentalOn=true;rebuild.Fx.Wet=100;rebuild.Fx.Rebuild=78;
-        var fixedTake=Master.Render(raw,music,rebuild,i=>{});
-        Check(raw.SequenceEqual(unchanged)&&fixedTake.Vocal.All(v=>!float.IsNaN(v)&&!float.IsInfinity(v))&&!fixedTake.Vocal.SequenceEqual(wet.Vocal),"reconstruction and source");
-        rebuild.Bypass=true;
-        Check(Master.Render(raw,music,rebuild,i=>{}).Vocal.SequenceEqual(raw),"bypass reconstruction");
+        Check(raw.SequenceEqual(unchanged),"unchanged input");
         var feed=new LiveFeed(raw,music,wet,true,rate);
         var buffer=new byte[1920];
         var page=feed.Process(rate,cfg,wet);
@@ -201,32 +187,21 @@ namespace VoiceRoom {
         var masked=cfg.Copy();
         masked.Fx.EssentialsOn=masked.Fx.MicrophoneOn=masked.Fx.HarmoniesOn=masked.Fx.DynamicsOn=masked.Fx.SpaceOn=false;
         Check(Master.Render(raw,music,masked,i=>{}).Vocal.SequenceEqual(raw),"all groups bypass");
-        masked.Fx.ExperimentalOn=true;masked.Fx.Rebuild=75;
-        var rendered=Master.Render(raw,music,masked,i=>{});
-        Check(!rendered.Analysis.AutoOn&&!rendered.Analysis.Adjusted&&rendered.Analysis.PeakCut==0&&masked.Fx.AutoEq>0,"rebuild respects disabled EQ");
-        masked.Fx.ExperimentalOn=false;masked.Fx.MicrophoneOn=true;
+        masked.Fx.MicrophoneOn=true;
         var effective=masked.ForPlayback();
-        Check(!effective.Bypass&&effective.Tune==0&&effective.Reduction==0&&effective.Fx.Harmony==0&&effective.Fx.Comp==0&&effective.Fx.Echo==0&&effective.Fx.Reverb==0&&effective.Fx.AutoEq>0&&effective.Fx.Rebuild==0,"independent filter bypasses");
-        var old=Singlight.Studio.Json().Deserialize<Effects>("{\"Fix\":9}");
-        Check(old.EssentialsOn&&old.MicrophoneOn&&old.HarmoniesOn&&old.DynamicsOn&&old.SpaceOn,"old preset compatibility");
-        old.Follow=51;
-        var trial=new Settings{Fx=old,Tune=63};
-        var off=trial.ForPlayback();
-        Check(!old.ExperimentalOn&&off.Tune==0&&off.Fx.Fix==0&&off.Fx.Follow==0,"experimental off for existing presets");
-        old.ExperimentalOn=true;old.EssentialsOn=false;
-        var on=trial.ForPlayback();
-        Check(on.Tune==63&&on.Fx.Fix==9&&on.Fx.Follow==51,"experimental independent of essentials");
+        Check(!effective.Bypass&&effective.Reduction==0&&effective.Fx.Harmony==0&&effective.Fx.Comp==0&&effective.Fx.Echo==0&&effective.Fx.Reverb==0&&effective.Fx.AutoEq>0,"independent filter bypasses");
+        var old=Singlight.Studio.Json().Deserialize<Snapshot>("{\"Tune\":100,\"Mode\":2,\"Fx\":{\"ExperimentalOn\":true,\"Fix\":75,\"Follow\":90,\"Rebuild\":65,\"Bass\":3}}");
+        Check(old.Fx.Bass==3&&old.Fx.EssentialsOn&&old.Fx.DynamicsOn,"legacy preset keeps regular filters");
+        var legacy=new Settings{Trim=false,Reduction=0,Fx=old.Fx};
+        var fresh=new Settings{Trim=false,Reduction=0,Fx=new Effects{Bass=3}};
+        Check(Master.Render(raw,music,legacy,i=>{}).Vocal.SequenceEqual(Master.Render(raw,music,fresh,i=>{}).Vocal),"removed filters ignored in saved presets");
         var pulse=SongSound.Measure(music);
         Check(pulse!=null&&SongSound.Measure(new float[96000])==null,"music and silence");
         var changes=new Snapshot{Fx=Effects.Preset(0)};
         var practice=new Performance{Guided=true,SteadyOffset=true,EntryMs=140,PitchDrift=true,Uneven=true,LevelRange=20};
-        var inactive=changes.Tune;
-        MixAdvice.Correct(changes,practice,0,false,false);
-        Check(changes.Tune==inactive,"director leaves experimental tuning off");
-        changes.Fx.ExperimentalOn=true;
         changes.Fx.DynamicsOn=false;int level=changes.Fx.Level;
         MixAdvice.Correct(changes,practice,-6720,true,false);
-        Check(changes.Delay==-140&&changes.Tune==58&&changes.Fx.Level==level&&MixAdvice.Timing(practice,-6720,5)==0&&MixAdvice.Timing(practice,6720,0)==0,"selective Director and manual timing");
+        Check(changes.Delay==-140&&changes.Fx.Level==level&&MixAdvice.Timing(practice,-6720,5)==0&&MixAdvice.Timing(practice,6720,0)==0,"selective Director and manual timing");
         var example=new TakeAnalysis{Measured=true,HasCurve=true,Spread=10};
         example.FullEq[2]=2;
         var profile=new SingerProfile().Learn(example,dry.Study);

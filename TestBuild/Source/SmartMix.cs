@@ -58,11 +58,6 @@ namespace VoiceRoom {
         var f=s.Fx;var actions=new List<string>();
         if(p==null||!s.Enabled)return "";
         bool audible=!f.EssentialsOn||f.Wet>0;
-        if(p.PitchDrift&&f.ExperimentalOn&&audible){
-            s.Tune=p.Guided?58:36;
-            if(p.Guided)s.Mode=0;
-            actions.Add(p.Guided?"guide held notes toward the singer":"steady held notes");
-        }
         if(p.Uneven&&f.DynamicsOn&&audible){
             f.Level=Round(Math.Min(80,55+(p.LevelRange-16)*2));f.Comp=52;
             actions.Add("even out quiet and loud words");
@@ -88,11 +83,6 @@ namespace VoiceRoom {
             f.Wet=Round(83+10*density);f.Reverb=Round(19-13*density);
             f.Blend=song==null?0:Round(24+45*density);
             if(singing)s.Noise=Round(30+20*voice.Floor);
-        }
-        if(f.ExperimentalOn&&singing){
-            s.Tune=study.EnoughPitch?Round(14+Math.Min(30,study.PitchError*.7)):12;
-            if(study.Guided)s.Mode=0;
-            f.Fix=Round(12+9*spread);f.Rebuild=0;
         }
         if(f.MicrophoneOn&&singing){
             f.AutoEq=voice.HasCurve?Round(50+Math.Min(30,voice.FullEq.Max(x=>Math.Abs(x))*9)):38;
@@ -145,7 +135,7 @@ namespace VoiceRoom {
     }
     void RefreshSmart(bool idle,bool filters){
         bool active=filters&&fx.AnyGroup;
-        bool useful=fx.EssentialsOn||fx.DynamicsOn||fx.SpaceOn||fx.HarmoniesOn&&fx.Harmony>0||Have&&(fx.MicrophoneOn||fx.ExperimentalOn);
+        bool useful=fx.EssentialsOn||fx.DynamicsOn||fx.SpaceOn||fx.HarmoniesOn&&fx.Harmony>0||Have&&fx.MicrophoneOn;
         var smart=Btn("SmartAI");
         smart.IsEnabled=idle&&!analyzing&&!smartCalibrated&&active&&useful&&(HasTrack||Have);
         smart.Content=analyzing?"Listening…":"Smart AI calibration";
@@ -158,13 +148,12 @@ namespace VoiceRoom {
         bool available=result!=null&&result.Study!=null&&result.ReferenceGuide==guide;
         var proposed=available?CapturePreset():null;
         string advice=available?MixAdvice.Correct(proposed,result.Study,0,HasTrack,result.Peak>=.9999):"";
-        bool applied=advice!=""&&proposed.Tune==(int)Slide("Tune").Value&&proposed.Mode==Pick("PitchMode").SelectedIndex&&
-            proposed.Fx.Fix==fx.Fix&&proposed.Fx.Rebuild==fx.Rebuild&&proposed.Fx.Level==fx.Level&&
+        bool applied=advice!=""&&proposed.Fx.Level==fx.Level&&
             proposed.Fx.Comp==fx.Comp&&proposed.Fx.Declip==fx.Declip&&proposed.Delay==0;
         apply.Visibility=advice.Length>0&&!applied?Visibility.Visible:Visibility.Collapsed;
         apply.IsEnabled=idle&&!analyzing&&!dirty&&available&&advice.Length>0&&!applied;
         note.Text=!available?"":applied?"These corrections are set. Switch between Original and Mastered to hear the difference.":!active?"Turn on Vocal filters and the groups you want to use.":advice!=""?"I can "+advice+".":
-            (result.Study.PitchDrift||result.Study.Uneven||result.Peak>=.9999)?"Enable the relevant filters and raise Dry / Wet to use my suggestions.":"";
+            (result.Study.Uneven||result.Peak>=.9999)?"Enable the relevant filters and raise Dry / Wet to use my suggestions.":"";
         note.Visibility=note.Text==""?Visibility.Collapsed:Visibility.Visible;
     }
     void CommitSmart(Snapshot next,string summary){

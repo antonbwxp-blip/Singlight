@@ -2,8 +2,7 @@ using System;
 using System.Collections.Generic;
 
 namespace VoiceRoom {
- // Monophonic, offline pitch correction. Estimate at 8 kHz and resynthesize at
- // the original sample rate. Only touch stable, periodic sections of the take.
+ // Pitch detection for analysis and harmony generation.
  internal static class Pitch {
     const int Hop=480, R=48000;
     internal static double Detect(float[] x,int center,double[] corr,bool meter=false){
@@ -13,7 +12,7 @@ namespace VoiceRoom {
         double p=0;
         for(int j=start;j<start+width;j++)p+=x[j]*x[j];
         // The live meter can follow a softer voice. Keep the stricter
-        // defaults for pitch correction, guide creation and mastering.
+        // defaults for guide creation and mastering.
         if(p<width*(meter?.00000144:.00000625))return 0;
         double q=p,peak=0;
         for(int d=1;d<=maxLag;d++){
@@ -54,79 +53,6 @@ namespace VoiceRoom {
                 data[j]=(byte)Math.Round((midi-28)*4);voiced++;
             }
             return voiced>=35?data:null;
-        }
-    }
-    static double Reference(byte[] guide,int sample,double note,double follow){
-        double nearest=Math.Round(note);
-        if(guide==null||sample<0)return nearest;
-        int center=sample/960;
-        if(center<3||center>=guide.Length-3||guide[center]==0)return nearest;
-        int count=0;double total=0,low=999,high=-999;
-        for(int i=center-3;i<=center+3;i++){
-            if(guide[i]==0)continue;
-            double key=28+guide[i]/4.0;
-            key+=12*Math.Round((note-key)/12);
-            low=Math.Min(low,key);high=Math.Max(high,key);total+=key;count++;
-        }
-        if(count<5||high-low>1)return nearest;
-        double average=total/count,goal=Math.Round(average);
-        // The song may use a blue note or a subtle pitch bend. Ease toward
-        // its measured center, keeping the singer's own octave and vibrato.
-        if(Math.Abs(average-note)>1.35+.86*follow)return nearest;
-        return goal+.84*follow*(average-goal);
-    }
-    public static void Correct(float[] x,double amount,byte[] guide=null,int start=0,double follow=0,PartPlan plan=null){
-        if(amount<=0||x.Length<4800)return;
-        var small=new float[x.Length/6];
-        for(int i=0,k=0;i<small.Length;i++){
-            double s=0;for(int j=0;j<6;j++)s+=x[k++];
-            small[i]=(float)(s/6);
-        }
-        var notes=new double[x.Length/Hop];
-        var corr=new double[114];
-        for(int i=0;i<notes.Length;i++){
-            double f=Detect(small,i*80,corr);
-            if(f!=0)notes[i]=69+12*Math.Log(f/440.0,2);
-        }
-        var period=new double[notes.Length];var delta=new double[notes.Length];
-        for(int i=0;i<notes.Length;){
-            if(notes[i]==0){i++;continue;}
-            int lo=i++;
-            while(i<notes.Length&&notes[i]>0&&Math.Abs(notes[i]-notes[i-1])<1.05)i++;
-            if(i-lo<9)continue;
-            double change=0,peak=0;
-            for(int j=lo;j<i;j++){
-                // Estimate the center of a note over roughly a vibrato cycle.
-                double sum=0,w=0;
-                for(int k=Math.Max(lo,j-8);k<Math.Min(i,j+9);k++){
-                    double d=Math.Abs(notes[k]-notes[j]);
-                    if(d>.93)continue;
-                    double weight=1-.065*Math.Abs(k-j);sum+=weight*notes[k];w+=weight;
-                }
-                int sample=j*Hop+start;
-                bool mine=plan==null||plan.Mine(sample);
-                double mean=sum/w,offset=Reference(mine?guide:null,sample,mean,mine?follow:0)-mean;
-                int a=Math.Max(lo,j-6),b=Math.Min(i-1,j+6);
-                double drift=Math.Abs(notes[b]-notes[a]),travel=0;
-                for(int k=a+1;k<=b;k++)travel+=Math.Abs(notes[k]-notes[k-1]);
-                // A continuous slide has little change of direction. A
-                // vibrato has plenty. Correct only the center in either case.
-                double slide=drift/Math.Max(.001,travel);
-                double protect=Math.Min(1,Math.Max(0,(drift-.19)*2.4))*slide;
-                double envelope=Math.Min(1,Math.Min(j-lo,i-1-j)/4.0);
-                double desired=offset*amount*(1-.93*protect)*envelope;
-                if(travel>.42&&slide<.55){
-                    double wider=0;int points=0;
-                    for(int k=Math.Max(lo,j-11);k<=Math.Min(i-1,j+11);k++)
-                        if(Math.Abs(notes[k]-mean)<.72){wider+=notes[k];points++;}
-                    if(points>=12)desired+=.65*amount*envelope*(mean-wider/points);
-                }
-                change+=.28*(desired-change);
-                delta[j]=Math.Pow(2,-change/12);
-                peak=Math.Max(peak,Math.Abs(change));
-                period[j]=R/(440*Math.Pow(2,(notes[j]-69)/12));
-            }
-            if(peak>.014)Synthesize(x,lo,i,period,delta);
         }
     }
     // Re-synthesize pitched sections of the singer's own voice. Leave gaps

@@ -670,13 +670,7 @@ namespace VoiceRoom {
         finally{cleaningTake=null;job.Dispose();busy=false;Refresh();}
     }
     void RenameTake(KeptVocal item){
-        var field=new TextBox{Text=item.DisplayName,MaxLength=64,FontSize=16,Padding=new Thickness(9,6,9,6),
-            Background=BrushFor("Inset"),Foreground=BrushFor("UiText"),CaretBrush=BrushFor("UiText")};
-        field.Loaded+=delegate{field.Focus();field.SelectAll();};
-        if(!LiveLyricsPane.Dialog(Win,"Rename take","Save",panel=>{
-            panel.Children.Add(field);
-            LiveLyricsPane.Caption(panel,"Leave blank to restore "+item.DefaultName+".");
-        },()=>{item.Rename(field.Text);return null;}))return;
+        if(!RenameDialog("Rename take",item.DisplayName,64,"Leave blank to restore "+item.DefaultName+".",item.Rename))return;
         shownTakes=new KeptVocal[0];
         Refresh();
     }

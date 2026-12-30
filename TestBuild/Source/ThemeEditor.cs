@@ -351,21 +351,26 @@ namespace VoiceRoom {
         int n;
         return map!=null&&map.TryGetValue(name,out n)?Math.Max(0,Math.Min(100,n)):DefaultHandleShadow;
     }
-    static bool Commit(string name,Dictionary<string,string> names,Dictionary<string,Dictionary<string,string>> colors,string shadowKey,int shadow){
+    static bool Commit(string name,Dictionary<string,string> names,Dictionary<string,Dictionary<string,string>> colors,string editedName,int shadow,ThemeEditor.Tuning tuning=null){
         var prefs=Preferences.Data;
         var previous=prefs.Appearance;
         var priorNames=prefs.ThemeBases;
         var prior=prefs.ThemeColors;
         var oldShadows=prefs.TabHandleShadows;
         var shadows=oldShadows==null?new Dictionary<string,int>():new Dictionary<string,int>(oldShadows);
-        if(shadow==DefaultHandleShadow)shadows.Remove(shadowKey);else shadows[shadowKey]=shadow;
+        if(shadow==DefaultHandleShadow)shadows.Remove(editedName);else shadows[editedName]=shadow;
+        var oldTuning=prefs.ThemeTuning;
+        var settings=oldTuning==null?new Dictionary<string,ThemeEditor.Tuning>():new Dictionary<string,ThemeEditor.Tuning>(oldTuning);
+        if(tuning==null)settings.Remove(editedName);else settings[editedName]=tuning;
+        prefs.ThemeTuning=settings;
         prefs.TabHandleShadows=shadows;
         prefs.ThemeBases=names;prefs.ThemeColors=colors;prefs.Appearance=name;
         if(Preferences.Save())return true;
+        prefs.ThemeTuning=oldTuning;
         prefs.TabHandleShadows=oldShadows;
         prefs.ThemeColors=prior;prefs.ThemeBases=priorNames;prefs.Appearance=previous;return false;
     }
-    internal static bool Save(StudioColors.Look preset,Color[] colors,int shadow,string newName=null){
+    internal static bool Save(StudioColors.Look preset,Color[] colors,int shadow,string newName=null,ThemeEditor.Tuning tuning=null){
         var prefs=Preferences.Data;
         var prior=prefs.ThemeColors;
         var names=prefs.ThemeBases;
@@ -377,9 +382,9 @@ namespace VoiceRoom {
             names.Add(name,names.TryGetValue(preset.Item.Name,out basis)?basis:preset.Item.Name);
         }
         var copy=prior==null?new Dictionary<string,Dictionary<string,string>>():new Dictionary<string,Dictionary<string,string>>(prior);
-        if(Read(preset).SequenceEqual(colors))copy.Remove(name);
+        if(tuning==null&&Read(preset).SequenceEqual(colors))copy.Remove(name);
         else copy[name]=Map(colors);
-        return Commit(name,names,copy,name,shadow);
+        return Commit(name,names,copy,name,shadow,tuning);
     }
     internal static Color[] Import(string json){
         if(String.IsNullOrWhiteSpace(json)||json.Length>16384)return null;
@@ -579,9 +584,9 @@ namespace VoiceRoom {
         }
     }
     struct Tone {
-        readonly Ranges basis;
-        readonly Color source;
-        readonly double brightness,contrast;
+        internal readonly Ranges basis;
+        internal readonly Color source;
+        internal readonly double brightness,contrast;
         internal Tone(Color c,double b,double k,Ranges ranges=default(Ranges)){basis=ranges;source=c;brightness=b;contrast=k;}
         internal Color At(double b,double k,Ranges ranges){
             var hsl=ThemePalette.Hsl(source);
@@ -597,6 +602,46 @@ namespace VoiceRoom {
             double saturation=hsl[1]*(1+(ranges.Saturation-basis.Saturation)/100);
             if(Math.Abs(100*l-hsl[2])<1e-8&&saturation==hsl[1])return source;
             return ThemePalette.Rgb(hsl[0],saturation,100*l);
+        }
+    }
+    // The palette remains the authoritative rendered result. The editor also keeps
+    // the unrounded starting point so reopening it never reapplies the adjustments.
+    internal sealed class Tuning {
+        public double[] Sliders;
+        public Dictionary<string,string> Sources;
+        public Dictionary<string,double[]> LocalEdits;
+        static double[] Pack(double b,double c,Ranges r){
+            return new[]{b,c,r.Whites,r.Highlights,r.Blacks,r.Shadows,r.Saturation};
+        }
+        static bool Valid(double[] v){return v!=null&&v.Length==7&&v.All(n=>n>=-100&&n<=100);}
+        static Ranges Unpack(double[] v){
+            return new Ranges{Whites=v[2],Highlights=v[3],Blacks=v[4],Shadows=v[5],Saturation=v[6]};
+        }
+        internal static Tuning Capture(ThemeEditor editor){
+            var values=Pack(editor.lightOffset,editor.contrastOffset,editor.levels);
+            if(values.All(n=>n==0))return null;
+            var saved=new Tuning{Sliders=values,Sources=ThemePalette.Map(editor.tones.Select(t=>t.source).ToArray()),
+                LocalEdits=new Dictionary<string,double[]>()};
+            for(int i=0;i<editor.tones.Length;i++){
+                var tone=editor.tones[i];
+                var anchor=Pack(tone.brightness,tone.contrast,tone.basis);
+                if(anchor.Any(n=>n!=0))saved.LocalEdits[ThemePalette.Keys[i]]=anchor;
+            }
+            return saved;
+        }
+        internal void Restore(ThemeEditor editor){
+            if(!Valid(Sliders))return;
+            var source=ThemePalette.Decode(Sources);
+            if(source==null)return;
+            editor.lightOffset=Sliders[0];editor.contrastOffset=Sliders[1];editor.levels=Unpack(Sliders);
+            for(int i=0;i<source.Length;i++){
+                double[] v;
+                var tone=LocalEdits!=null&&LocalEdits.TryGetValue(ThemePalette.Keys[i],out v)&&Valid(v)?
+                    new Tone(source[i],v[0],v[1],Unpack(v)):new Tone(source[i],0,0);
+                // Respect any per-color changes saved by an older build or a migration.
+                editor.tones[i]=tone.At(Sliders[0],Sliders[1],editor.levels)==editor.colors[i]?tone:
+                    new Tone(editor.colors[i],Sliders[0],Sliders[1],editor.levels);
+            }
         }
     }
     sealed class Edit {
@@ -634,6 +679,9 @@ namespace VoiceRoom {
     TextBlock Text(string id){return Find<TextBlock>(id);}
     internal ThemeEditor(Window owner,StudioColors.Look basis,StudioColors.Look selected,Action<StudioColors.Look> show){
         preset=basis;colors=ThemePalette.Read(selected);tones=colors.Select(c=>new Tone(c,0,0)).ToArray();
+        var saved=Preferences.Data.ThemeTuning;
+        Tuning tuning;
+        if(saved!=null&&saved.TryGetValue(preset.Item.Name,out tuning)&&tuning!=null)tuning.Restore(this);
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("ThemeEditor.xaml"))
             win=(Window)XamlReader.Load(stream);
         win.Owner=owner;
@@ -741,7 +789,7 @@ namespace VoiceRoom {
                 if(name.Length==0||name.Any(Char.IsControl)){Notice("Enter a theme name.");nameBox.Focus();return;}
                 if(ThemePalette.Taken(name)){Notice("That name is in use. Choose another.");nameBox.Focus();nameBox.SelectAll();return;}
             }
-            if(!ThemePalette.Save(preset,colors,shadow,name)){Notice("Couldn't save settings. Try again or copy the palette.");return;}
+            if(!ThemePalette.Save(preset,colors,shadow,name,Tuning.Capture(this))){Notice("Couldn't save settings. Try again or copy the palette.");return;}
             confirmed=true;win.Close();
         };
         nameBox.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Enter){e.Handled=true;save();}};

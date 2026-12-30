@@ -4,21 +4,18 @@ namespace VoiceRoom {
  internal sealed class Effects {
     public Effects(){}
     // Preserve old slider amounts, but require opt-in for experimental processing.
-    public bool ExperimentalOn=false;
     public bool EssentialsOn=true,HarmoniesOn=true,MicrophoneOn=true,DynamicsOn=true,SpaceOn=true;
-    internal bool AnyGroup{get{return EssentialsOn||HarmoniesOn||MicrophoneOn||DynamicsOn||SpaceOn||ExperimentalOn;}}
-    // Rebuild is read only for older presets. Never opt them into Follow.
-    public int Rebuild=0,Fix=0,Follow=0,Blend=0,Wet=100,Harmony,HarmonyMode;
+    internal bool AnyGroup{get{return EssentialsOn||HarmoniesOn||MicrophoneOn||DynamicsOn||SpaceOn;}}
+    public int Blend=0,Wet=100,Harmony,HarmonyMode;
     // The new rack has one parallel mix. Legacy per-insert blend values
     // must not silently attenuate effects after their controls disappear.
     public void GlobalMix(){
-        BodyWet=ClarityWet=AirWet=CompWet=EssWet=DriveWet=WidthWet=ReverbWet=EchoWet=LevelWet=TuneWet=NoiseWet=100;
-        Wet=Math.Max(0,Math.Min(100,Wet));Fix=Math.Max(0,Math.Min(100,Math.Max(Fix,Rebuild)));Rebuild=0;
-        Follow=Math.Max(0,Math.Min(100,Follow));
+        BodyWet=ClarityWet=AirWet=CompWet=EssWet=DriveWet=WidthWet=ReverbWet=EchoWet=LevelWet=NoiseWet=100;
+        Wet=Math.Max(0,Math.Min(100,Wet));
     }
     public int Bass,Mid,Treble;
     public int AutoEq=65,SmartEq=50,Adapt=70,Declip=80;
-    public int BodyWet=100,ClarityWet=100,AirWet=100,CompWet=100,EssWet=100,DriveWet=100,WidthWet=100,ReverbWet=100,EchoWet=100,LevelWet=100,TuneWet=100,NoiseWet=100;
+    public int BodyWet=100,ClarityWet=100,AirWet=100,CompWet=100,EssWet=100,DriveWet=100,WidthWet=100,ReverbWet=100,EchoWet=100,LevelWet=100,NoiseWet=100;
     public int Breath=45,LearnedMaster=0;
     public int Body,Clarity,Air,Comp,Ess,Drive,Width,Reverb,Decay,Echo,Time,Level;
     public static readonly string[] Names={"Studio Lead","Rock Lead","Modern Pop","Intimate","Live Hall","Natural","Warm","Bright"};

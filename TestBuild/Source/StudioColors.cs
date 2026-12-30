@@ -137,29 +137,39 @@ namespace VoiceRoom {
     internal static Color DefaultVinyl{get{return Color.FromRgb(10,12,20);}}
     internal static readonly Look LegacyBlack=new Look("Black","000000 060101 020000 0C0202 100302 3C120F 240A08 210907 75241F  B60C1C B20C1B  6A211C DC383C 100303  B10C1C 000000 050101 A83C32  461512 D3363A D03539 220A08",pending:"C60A1C",accentText:"B60C1C",leadIn:"6A0A0B");
     static Look MonoWhite(){
-        var look=new Look("Mono White","E8E8E8 FFFFFF E0E0E0 E7E7E7 FFFFFF D4D4D4 E6E6E6 DDDDDD E1E1E1 888888 7F7F7F B6B6B6 414141 D2D2D2 9D9D9D 7F7F7F D6D6D6 BABABA 808080 944848 777777 E3E3E3",
-            pending:"A2A2A2",accentText:"9B9B9B",leadIn:"616161",recordPaper:"DDDCDC",recordLogo:"C1C1C1",playedInk:"CBCBCB",vinyl:"FFFFFF");
-        look.Colors["ButtonText"]=Color.FromRgb(105,105,105);
-        look.Colors["SheetSecond"]=(Color)ColorConverter.ConvertFromString("#BBBBBB");
-        look.Colors["RecordingLight"]=(Color)ColorConverter.ConvertFromString("#BB4248");
-        look.Colors["RecordingOff"]=(Color)ColorConverter.ConvertFromString("#727272");
-        look.Colors["IndicatorOff"]=Color.FromRgb(146,146,146);
-        look.Colors["LivePreview"]=(Color)ColorConverter.ConvertFromString("#D3D2D2");
-        look.Colors["LivePreviewText"]=(Color)ColorConverter.ConvertFromString("#707070");
-        look.Colors["SliderShadow"]=(Color)ColorConverter.ConvertFromString("#2F2F2F");
-        look.Colors["TabShadow"]=Color.FromRgb(136,136,136);
-        look.Colors["UiText"]=Color.FromRgb(148,148,148);
-        look.Colors["UiSubtle"]=Color.FromRgb(168,168,168);
-        look.Colors["UiSecond"]=Color.FromRgb(155,155,155);
-        look.Colors["UiAccentText"]=Color.FromRgb(151,151,151);
-        look.Colors["BrandTile"]=Color.FromRgb(178,176,176);
-        look.Colors["BrandMark"]=Color.FromRgb(224,224,224);
-        look.Colors["ToggleShadow"]=(Color)ColorConverter.ConvertFromString("#D2D2D2");
-        look.Colors["RepeatLight"]=(Color)ColorConverter.ConvertFromString("#E5F6F0");
-        look.Colors["RecordMe"]=(Color)ColorConverter.ConvertFromString("#858585");
-        look.Colors["SheetSelection"]=(Color)ColorConverter.ConvertFromString("#314F6D");
-        look.Colors["SmartText"]=(Color)ColorConverter.ConvertFromString("#6F6F6F");
-        look.Colors["SwitchOn"]=(Color)ColorConverter.ConvertFromString("#A4A4A4");
+        var look=new Look("Mono White","D4D4D4 E9E9E9 CDCDCD D3D3D3 E9E9E9 C2C2C2 D3D3D3 CACACA CECECE 7C7C7C 747474 A7A7A7 3B3B3B C0C0C0 909090 747474 C4C4C4 AAAAAA 757575 874242 6D6D6D D0D0D0",
+            pending:"949494",accentText:"8E8E8E",leadIn:"595959",recordPaper:"CBC9C9",recordLogo:"B1B1B1",playedInk:"BABABA",vinyl:"E9E9E9");
+        look.Colors["RecordingLight"]=(Color)ColorConverter.ConvertFromString("#AB3C42");
+        look.Colors["RecordingOff"]=(Color)ColorConverter.ConvertFromString("#686868");
+        look.Colors["LivePreview"]=(Color)ColorConverter.ConvertFromString("#C1C0C0");
+        look.Colors["LivePreviewText"]=(Color)ColorConverter.ConvertFromString("#676767");
+        look.Colors["SliderShadow"]=(Color)ColorConverter.ConvertFromString("#2B2B2B");
+        look.Colors["ToggleShadow"]=(Color)ColorConverter.ConvertFromString("#C0C0C0");
+        look.Colors["RepeatLight"]=(Color)ColorConverter.ConvertFromString("#C7ECDF");
+        look.Colors["RecordMe"]=(Color)ColorConverter.ConvertFromString("#7A7A7A");
+        look.Colors["RecordSecond"]=(Color)ColorConverter.ConvertFromString("#909090");
+        look.Colors["SheetMe"]=(Color)ColorConverter.ConvertFromString("#8E8E8E");
+        look.Colors["SheetSecond"]=(Color)ColorConverter.ConvertFromString("#ABABAB");
+        look.Colors["SheetSelection"]=(Color)ColorConverter.ConvertFromString("#2D4864");
+        look.Colors["SmartButton"]=(Color)ColorConverter.ConvertFromString("#A7A7A7");
+        look.Colors["SmartText"]=(Color)ColorConverter.ConvertFromString("#666666");
+        look.Colors["SwitchOn"]=(Color)ColorConverter.ConvertFromString("#969696");
+        look.Colors["SwitchOff"]=(Color)ColorConverter.ConvertFromString("#D3D3D3");
+        look.Colors["TabTrack"]=(Color)ColorConverter.ConvertFromString("#CACACA");
+        look.Colors["TabShadow"]=(Color)ColorConverter.ConvertFromString("#7C7C7C");
+        look.Colors["TabRim"]=(Color)ColorConverter.ConvertFromString("#E9E9E9");
+        look.Colors["UiText"]=(Color)ColorConverter.ConvertFromString("#4F4F4F");
+        look.Colors["UiSubtle"]=(Color)ColorConverter.ConvertFromString("#808080");
+        look.Colors["UiAccent"]=(Color)ColorConverter.ConvertFromString("#A7A7A7");
+        look.Colors["UiSecond"]=(Color)ColorConverter.ConvertFromString("#8E8E8E");
+        look.Colors["UiAccentText"]=(Color)ColorConverter.ConvertFromString("#8A8A8A");
+        look.Colors["FolderIcon"]=(Color)ColorConverter.ConvertFromString("#4F4F4F");
+        look.Colors["ButtonText"]=(Color)ColorConverter.ConvertFromString("#4F4F4F");
+        look.Colors["TabHighlight"]=(Color)ColorConverter.ConvertFromString("#E9E9E9");
+        look.Colors["GearIcon"]=(Color)ColorConverter.ConvertFromString("#4F4F4F");
+        look.Colors["BrandTile"]=(Color)ColorConverter.ConvertFromString("#A3A1A1");
+        look.Colors["BrandMark"]=(Color)ColorConverter.ConvertFromString("#CDCDCD");
+        look.Colors["IndicatorOff"]=(Color)ColorConverter.ConvertFromString("#868686");
         return look;
     }
     static Look MonoBlack(){
@@ -230,15 +240,15 @@ namespace VoiceRoom {
         look.Colors["TabTrack"]=(Color)ColorConverter.ConvertFromString("#3F130D");
         look.Colors["TabShadow"]=(Color)ColorConverter.ConvertFromString("#0F0F0F");
         look.Colors["TabRim"]=(Color)ColorConverter.ConvertFromString("#606060");
-        look.Colors["UiText"]=(Color)ColorConverter.ConvertFromString("#820F05");
+        look.Colors["UiText"]=(Color)ColorConverter.ConvertFromString("#A61306");
         look.Colors["UiSubtle"]=(Color)ColorConverter.ConvertFromString("#910B13");
         look.Colors["UiAccent"]=(Color)ColorConverter.ConvertFromString("#771A11");
         look.Colors["UiSecond"]=(Color)ColorConverter.ConvertFromString("#B70D1C");
         look.Colors["UiAccentText"]=(Color)ColorConverter.ConvertFromString("#880A15");
-        look.Colors["FolderIcon"]=(Color)ColorConverter.ConvertFromString("#8C0A16");
-        look.Colors["ButtonText"]=(Color)ColorConverter.ConvertFromString("#CB1707");
+        look.Colors["FolderIcon"]=(Color)ColorConverter.ConvertFromString("#A61306");
+        look.Colors["ButtonText"]=(Color)ColorConverter.ConvertFromString("#A61306");
         look.Colors["TabHighlight"]=(Color)ColorConverter.ConvertFromString("#A67A7A");
-        look.Colors["GearIcon"]=(Color)ColorConverter.ConvertFromString("#6D0B04");
+        look.Colors["GearIcon"]=(Color)ColorConverter.ConvertFromString("#A61306");
         look.Colors["BrandTile"]=(Color)ColorConverter.ConvertFromString("#400C07");
         look.Colors["BrandMark"]=(Color)ColorConverter.ConvertFromString("#2E0000");
         look.Colors["IndicatorOff"]=(Color)ColorConverter.ConvertFromString("#110404");
@@ -528,8 +538,9 @@ namespace VoiceRoom {
         well.Freeze();resources[key+"Well"]=well;
         resources[key+"Edge"]=PaletteItem.Solid(Color.FromArgb(84,c.R,c.G,c.B));
     }
-    // One translucent tile shared by every button, independent of the palette.
+    // Frozen tiles shared across the controls. White faces lose most of the light grain.
     static readonly ImageBrush brushedMetal=MetalGrain();
+    static readonly ImageBrush silverMetal=MetalGrain(true);
     // Small frozen tiles keep the warm materials stable when controls resize.
     static readonly Lazy<ImageBrush> leather=new Lazy<ImageBrush>(()=>RoomTexture(false));
     static readonly Lazy<ImageBrush> linen=new Lazy<ImageBrush>(()=>RoomTexture(true));
@@ -549,7 +560,7 @@ namespace VoiceRoom {
         var brush=new ImageBrush(tile){TileMode=TileMode.Tile,ViewportUnits=BrushMappingMode.Absolute,Viewport=new Rect(0,0,size,size)};
         brush.Freeze();return brush;
     }
-    static ImageBrush MetalGrain(){
+    static ImageBrush MetalGrain(bool silver=false){
         const int width=256,height=64;
         var random=new Random(247);
         var pixels=new byte[width*height*4];
@@ -557,9 +568,9 @@ namespace VoiceRoom {
             double streak=0;
             for(int x=0;x<width;x++){
                 streak=.88*streak+random.NextDouble()-.5;
-                double grain=streak*14+(random.NextDouble()-.5)*11;
+                double grain=streak*(silver?21:14)+(random.NextDouble()-.5)*(silver?9:11);
                 int i=(y*width+x)*4;
-                pixels[i+3]=(byte)Math.Min(24,Math.Abs(grain));
+                pixels[i+3]=(byte)Math.Min(silver?37:24,Math.Abs(grain));
                 if(grain>0)pixels[i]=pixels[i+1]=pixels[i+2]=pixels[i+3];
             }
         }
@@ -596,27 +607,35 @@ namespace VoiceRoom {
         highlight.GradientStops.Add(new GradientStop(Color.FromArgb(0,panel.R,panel.G,panel.B),1));
         highlight.Freeze();
         next["SlButtonHighlight"]=highlight;
-        // A slightly deeper reflection separates the recent project rows from white.
-        var recent=highlight;
-        if(look.Item.Name=="Mono White"){
-            recent=highlight.Clone();
-            var recentShade=Blend(panel,Colors.Black,.10);
-            foreach(var stop in recent.GradientStops)
-                stop.Color=Color.FromArgb(stop.Color.A,recentShade.R,recentShade.G,recentShade.B);
-            recent.Freeze();
-        }
-        next["SlRecentHighlight"]=recent;
+        string basis;
+        var bases=Preferences.Data.ThemeBases;
+        string theme=bases!=null&&bases.TryGetValue(look.Item.Name,out basis)?basis:look.Item.Name;
+        // Mono White keeps its silver finish through brightness edits, including
+        // named copies. Crossing the pale-face cutoff used to drop the shading.
+        bool silver=theme=="Mono White";
         // Leave room for both light and dark grain on very pale button faces.
         var metal=highlight;
-        if(ThemePalette.Luminance(look.Colors["Control"])>.84&&ThemePalette.Luminance(panel)>.84){
+        if(silver||(ThemePalette.Luminance(look.Colors["Control"])>.84&&ThemePalette.Luminance(panel)>.84)){
             metal=highlight.Clone();
-            var shadeColor=Blend(panel,Colors.Black,.125);
+            var shadeColor=silver?Blend(Blend(panel,look.Colors["Control"],.65),Colors.Black,.145):Blend(panel,Colors.Black,.125);
             byte[] strength={182,163,152};
             for(int i=0;i<strength.Length;i++)
                 metal.GradientStops[i].Color=Color.FromArgb(strength[i],shadeColor.R,shadeColor.G,shadeColor.B);
             metal.Freeze();
         }
         next["SlRaisedHighlight"]=metal;
+        next["SlRecentHighlight"]=silver?metal:highlight;
+        // The switch has two more reflections than a regular button. Give the
+        // grain a darker silver base without changing the shared control color.
+        var selector=highlight;
+        if(silver){
+            selector=metal.Clone();
+            var satin=Blend(look.Colors["Control"],Colors.Black,.19);
+            selector.GradientStops[0].Color=satin;
+            selector.GradientStops[1].Color=satin;
+            selector.Freeze();
+        }
+        next["SlSelectorHighlight"]=selector;
         // Limit the reflected light on the lower lip against dark panels.
         var rim=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(0,1)};
         rim.GradientStops.Add(new GradientStop(Color.FromArgb(0x34,0,0,0),0));
@@ -636,6 +655,7 @@ namespace VoiceRoom {
         var drop=new System.Windows.Media.Effects.DropShadowEffect{Color=Colors.Black,Direction=270,ShadowDepth=2.5,BlurRadius=5,Opacity=depth/100.0};
         drop.Freeze();next["SlHandleEffect"]=drop;
         var shine=look.Colors["TabHighlight"];
+        if(silver)shine=Blend(shine,Colors.Black,.12);
         // Attenuate the reflection even for saved Mono Black palettes with a white highlight.
         if(look.Item.Name=="Mono Black")shine=Blend(shine,Colors.Black,.34);
         Func<byte,Color> tabTint=a=>Color.FromArgb(a,shine.R,shine.G,shine.B);
@@ -660,15 +680,13 @@ namespace VoiceRoom {
         bevel.GradientStops.Add(new GradientStop(tabTint((byte)(32*lift)),.94));
         bevel.GradientStops.Add(new GradientStop(tabTint((byte)(124*lift)),1));
         bevel.Freeze();next["SlSelectorBevel"]=bevel;
-        string basis;
-        var bases=Preferences.Data.ThemeBases;
-        string theme=bases!=null&&bases.TryGetValue(look.Item.Name,out basis)?basis:look.Item.Name;
         bool room=IsRoom(theme);
         next["SlMakerPaper"]=room?next["SlRecordPaper"]:PaletteItem.Solid(Color.FromRgb(255,146,118));
         next["SlMakerMark"]=room?next["SlRecordLogo"]:PaletteItem.Solid(Color.FromRgb(53,30,45));
         next["SlAssignMe"]=next[theme=="Listening Room"?"SlSheetMe":"SlUiAccentText"];
         next["SlAssignSecond"]=next[theme=="Listening Room"?"SlSheetSecond":"SlUiSecond"];
-        next["SlBrushedMetal"]=room?leather.Value:brushedMetal;
+        next["SlBrushedMetal"]=room?leather.Value:
+            silver?silverMetal:brushedMetal;
         next["SlSelectorFace"]=theme=="Listening Room"?next["SlText"]:next["SlControl"];
         next["SlWindowSurface"]=next["SlCanvas"];
         if(room){

@@ -19,8 +19,9 @@ namespace VoiceRoom {
  // (version 4, error correction Q, rows MSB first, quiet zone drawn below).
  internal static class VideoBrand {
     internal const int HoldSeconds=7,FadeFrames=24;
-    internal static double Fade(int frame){
-        double t=frame/(double)(FadeFrames+1);
+    internal static int FadeFramesAt(int fps){return FadeFrames*fps/30;}
+    internal static double Fade(int frame,int count=FadeFrames){
+        double t=frame/(double)(count+1);
         return t*t*(3-2*t);
     }
     internal const string Site="antonbwxp-blip.github.io/Singlight/";
@@ -154,6 +155,7 @@ namespace VoiceRoom {
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Parts.xaml"))View=(Grid)XamlReader.Load(stream);
         View.SizeChanged+=delegate{Resize();};
         timer.Tick+=delegate{PlaybackTick();};saveLater.Tick+=delegate{saveLater.Stop();Save();};
+        UI<System.Windows.Controls.Primitives.ToggleButton>("LiveLoop").IsChecked=Preferences.Data.RepeatLive;
         Pick("Songs").ItemsSource=titles;
         Pick("Songs").SelectionChanged+=delegate{if(!updating&&Pick("Songs").SelectedIndex>=0)SelectSong(Pick("Songs").SelectedIndex);};
         Pick("Mode").ItemsSource=Pick("FinalMode").ItemsSource=PartRequest.LiveModes;
@@ -403,8 +405,18 @@ namespace VoiceRoom {
             FontWeight=FontWeights.SemiBold,Width=104});
         var picker=new ComboBox{ItemsSource=new[]{VideoResolution.HD,VideoResolution.FullHD,VideoResolution.UHD},
             SelectedItem=height==720?VideoResolution.HD:height==2160?VideoResolution.UHD:VideoResolution.FullHD,Height=35,
-            ToolTip="All sizes export at 30 fps. 720p is fastest. 4K takes longer and usually creates a larger file."};
+            ToolTip="720p is fastest. 4K takes longer and usually creates a larger file."};
         System.Windows.Automation.AutomationProperties.SetName(picker,"Resolution");
+        row.Children.Add(picker);body.Children.Add(row);
+        return picker;
+    }
+    internal static ComboBox VideoRatePicker(StackPanel body,int fps=30){
+        var row=new DockPanel{Margin=new Thickness(0,14,0,0)};
+        row.Children.Add(new TextBlock{Text="Frame rate",VerticalAlignment=VerticalAlignment.Center,
+            FontWeight=FontWeights.SemiBold,Width=104});
+        var picker=new ComboBox{ItemsSource=new[]{"30 fps","60 fps"},SelectedIndex=fps==60?1:0,Height=35,
+            ToolTip="60 fps makes motion smoother. It renders twice as many frames and can take longer, especially at 4K."};
+        System.Windows.Automation.AutomationProperties.SetName(picker,"Frame rate");
         row.Children.Add(picker);body.Children.Add(row);
         return picker;
     }
@@ -559,11 +571,11 @@ namespace VoiceRoom {
         actions.Children.Add(next);frame.Children.Add(actions);
         return dialog.ShowDialog()==true;
     }
-    int ChooseVideoAudio(PartRequest request,out VideoResolution resolution,out VideoStyle style,out bool branded,out int key,bool movie=false){
+    int ChooseVideoAudio(PartRequest request,out VideoResolution resolution,out VideoStyle style,out bool branded,out int key,out int fps,bool movie=false){
         bool available=movie?Have&&!dirty&&result!=null&&result.Mix!=null:CanUseVideoRecording();
         var prefs=Preferences.Data;
         int choice=VideoSound(movie?prefs.ExportMovieSound:prefs.ExportVideoSound,movie,available,request.FinalMode);
-        ComboBox picker=null,size=null;
+        ComboBox picker=null,size=null,rate=null;
         CheckBox branding=null;
         VideoKeyPreview preview=null;
         bool ok=ShowVideoOptions(body=>{
@@ -599,14 +611,16 @@ namespace VoiceRoom {
             }
             preview=new VideoKeyPreview(this,request,movie,choice,body);
             size=VideoResolutionPicker(body,prefs.ExportVideoHeight);
+            rate=VideoRatePicker(body,prefs.ExportVideoFps);
             branding=VideoBrandingPicker(body);
         },()=>preview.Rendering?"Finishing the recorded mix…":choice==RecordedMode&&!(movie?available:CanUseVideoRecording())?"This recording is no longer available. Choose another track.":null);
         preview.Dispose();key=preview.Target;
         style=(VideoStyle)Math.Max(0,picker.SelectedIndex);
         resolution=(VideoResolution)size.SelectedItem;
+        fps=rate.SelectedIndex==1?60:30;
         branded=branding.IsChecked==true;
         if(ok){
-            prefs.ExportVideoStyle=(int)style;prefs.ExportVideoHeight=resolution.Height;
+            prefs.ExportVideoStyle=(int)style;prefs.ExportVideoHeight=resolution.Height;prefs.ExportVideoFps=fps;
             if(movie)prefs.ExportMovieSound=choice;else prefs.ExportVideoSound=choice;
             prefs.HideVideoBranding=!branded;
             prefs.RememberVideoKey(request.Song.Folder,key,sessionKey);
@@ -690,8 +704,8 @@ namespace VoiceRoom {
             foreach(var word in score.Words){word.Start+=3;word.End+=3;}
             request=new PartRequest{Song=project,Score=score,Audio=new PartAudio{Music=back},FinalMode=3};
         }
-        VideoResolution resolution;VideoStyle style;bool branded;
-        int mode=ChooseVideoAudio(request,out resolution,out style,out branded,out exportKey,movie);
+        VideoResolution resolution;VideoStyle style;bool branded;int fps;
+        int mode=ChooseVideoAudio(request,out resolution,out style,out branded,out exportKey,out fps,movie);
         if(mode<0||project!=songProject||(!movie&&request!=recordParts))return;
         string soundtrack=movie&&mode==3?"Karaoke audio":AudioLabel(mode);
         int shift=VideoShift(exportKey,sessionKey,movie,mode);
@@ -709,7 +723,7 @@ namespace VoiceRoom {
             Say("Choose an MP4 filename.");return;
         }
         bool replace=File.Exists(path);
-        var dialog=new ExportProgress(Win,visual+" · "+soundtrack+" · "+quality+" · 30 fps");
+        var dialog=new ExportProgress(Win,visual+" · "+soundtrack+" · "+quality+" · "+fps+" fps");
         using(var stop=new CancellationTokenSource()){
             bool done=false;
             dialog.CancelButton.Click+=delegate{dialog.Close();};
@@ -719,7 +733,7 @@ namespace VoiceRoom {
                     var take=mode==RecordedMode?(movie?result:await VideoRecording()):null;
                     stop.Token.ThrowIfCancellationRequested();
                     await LiveLyricsPane.ExportLive(project,request.Score.Copy(),request.Audio,mode,zoom,path,replace,stop.Token,
-                        dialog.Report,take,mode==RecordedMode?request.FinalMode:mode,resolution,style,branded,dialog.StartEncoder,keyShift:shift);
+                        dialog.Report,take,mode==RecordedMode?request.FinalMode:mode,resolution,style,branded,dialog.StartEncoder,keyShift:shift,fps:fps);
                     Preferences.Data.VideoFolder=Path.GetDirectoryName(path);
                     Preferences.Save();
                     Say("Video saved to "+path);
@@ -736,20 +750,20 @@ namespace VoiceRoom {
  internal sealed partial class LiveLyricsPane {
     // A listed codec can still have no device, no free session or no UHD
     // support. Ask the bundled FFmpeg to encode at the actual output size.
-    internal static string[] HardwareChoices(int height){
-        string rate=height>=2160?"45M":height>=1080?"16M":"8M";
-        string buffer=height>=2160?"90M":height>=1080?"32M":"16M";
+    internal static string[] HardwareChoices(int height,int fps=30){
+        int mbps=(height>=2160?45:height>=1080?16:8)*fps/30;
+        string rate=mbps+"M",buffer=(2*mbps)+"M";
         return new[]{
             "h264_nvenc -preset p5 -tune hq -rc vbr -cq 17 -b:v 0 -maxrate "+rate+" -bufsize "+buffer,
             "h264_qsv -preset medium -global_quality 17",
             "h264_amf -quality quality -rc cqp -qp_i 17 -qp_p 18"
         };
     }
-    internal static string ProbeVideo(int width,int height,CancellationToken token){
-        foreach(var codec in HardwareChoices(height)){
+    internal static string ProbeVideo(int width,int height,CancellationToken token,int fps=30){
+        foreach(var codec in HardwareChoices(height,fps)){
             token.ThrowIfCancellationRequested();
             var args="-hide_banner -nostdin -v error -f lavfi -i color=black:s="+width+"x"+height+
-                ":r=30,format=bgra -frames:v 2 -c:v "+codec+" -pix_fmt yuv420p -f null -";
+                ":r="+fps+",format=bgra -frames:v 2 -c:v "+codec+" -pix_fmt yuv420p -f null -";
             var info=new System.Diagnostics.ProcessStartInfo(Audio.Ffmpeg,args){
                 UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};
             try{
@@ -781,14 +795,15 @@ namespace VoiceRoom {
         readonly LyricStage screen;
         readonly FrameworkElement composition;
         readonly OutputWindow spectrum;
-        readonly byte[] samples=new byte[Audio.Rate/30*4];
+        readonly byte[] samples;
         readonly int origin;
         internal readonly int Dpi;
-        internal MovieStage(Project song,Arrangement score,int mode,int zoom,VideoStyle style,bool branded,int density,Rect rect,int origin){
+        internal MovieStage(Project song,Arrangement score,int mode,int zoom,VideoStyle style,bool branded,int density,Rect rect,int origin,int step,ReferenceSound guide=null){
             this.origin=origin;
+            samples=new byte[step*4];
             Dpi=96*density;
             spectrum=new OutputWindow(2,origin*2);
-            screen=new LyricStage{LiveControls=true,CornerRadius=new CornerRadius(0)};
+            screen=new LyricStage{LiveControls=true,VocalGuide=guide,CornerRadius=new CornerRadius(0)};
             screen.PrepareExport(style,density);screen.Artwork(song,640*density);screen.SetScale(zoom);screen.Reset(score,mode);
             composition=screen;
             if(branded){
@@ -817,8 +832,7 @@ namespace VoiceRoom {
         internal MovieWorkerFailure(Exception cause):base("Parallel rendering failed",cause){}
     }
     static byte[] RenderMovie(Func<MovieStage> create,int workers,string raw,int frames,int width,int height,
-        Stream output,CancellationToken token,Action<int> progress){
-        const int step=Audio.Rate/30;
+        Stream output,CancellationToken token,Action<int> progress,int step){
         var pool=new List<MovieWorker>();
         bool stopping=false;
         try{
@@ -886,9 +900,10 @@ namespace VoiceRoom {
     }
     internal static async Task ExportLive(Project song,Arrangement score,PartAudio source,int mode,int zoom,
         string path,bool replace,CancellationToken token,Action<double> progress,Result take=null,int? visualMode=null,Studio.VideoResolution resolution=null,VideoStyle style=VideoStyle.Karaoke,bool branded=false,Action<string> encoderChanged=null,
-        Func<int,int,CancellationToken,string> probe=null,int keyShift=0){
+        Func<int,int,CancellationToken,string> probe=null,int keyShift=0,int fps=30){
         const int RecordedMode=Studio.RecordedMode;
-        const int fps=30,step=Audio.Rate/fps;
+        if(fps!=30&&fps!=60)throw new ArgumentOutOfRangeException("fps");
+        int step=Audio.Rate/fps,fadeFrames=VideoBrand.FadeFramesAt(fps);
         resolution=resolution??Studio.VideoResolution.FullHD;
         int width=resolution.Width,height=resolution.Height;
         // Rasterize the same 1080p composition at double density for UHD.
@@ -906,7 +921,7 @@ namespace VoiceRoom {
         // Preview and export use the same shift relative to this soundtrack.
         string filter=SongKey.Filter(keyShift);
         if(filter.Length!=0)filter+="apad=whole_len="+frames+",atrim=end_sample="+frames+",";
-        if(branded)filter+="apad=pad_len="+(Audio.Rate*VideoBrand.HoldSeconds+step*VideoBrand.FadeFrames)+",";
+        if(branded)filter+="apad=pad_len="+(Audio.Rate*VideoBrand.HoldSeconds+step*fadeFrames)+",";
         string audioArgs=filter.Length==0?"":" -af "+Singlight.Studio.Q(filter.TrimEnd(','));
         string raw=Path.GetTempFileName();
         string video=Path.Combine(Path.GetDirectoryName(path),Guid.NewGuid().ToString("N")+".mp4");
@@ -925,7 +940,7 @@ namespace VoiceRoom {
                 }
             },token);
             token.ThrowIfCancellationRequested();
-            string hardware=await Task.Run(()=>(probe??ProbeVideo)(width,height,token),token);
+            string hardware=await Task.Run(()=>probe==null?ProbeVideo(width,height,token,fps):probe(width,height,token),token);
             var cpu="libx264 -preset veryfast -crf 17"+(density==2?" -threads:v "+Math.Min(8,Environment.ProcessorCount):"");
             double highest=0;
             Action<double> report=value=>progress(highest=Math.Max(highest,value));
@@ -938,11 +953,11 @@ namespace VoiceRoom {
               bool encoderFailed=false;
               try{
                 var rect=new Rect(0,0,width/density,height/density);
-                Func<MovieStage> create=()=>new MovieStage(song,score,visualMode??(recorded==null?mode:0),zoom,style,branded,density,rect,origin);
+                Func<MovieStage> create=()=>new MovieStage(song,score,visualMode??(recorded==null?mode:0),zoom,style,branded,density,rect,origin,step,source.Shape);
                 var stage=workers>1?null:create();
                 var frame=workers>1&&!branded?null:new System.Windows.Media.Imaging.RenderTargetBitmap(width,height,96*density,96*density,PixelFormats.Pbgra32);
                 byte[] pixels=workers>1?null:new byte[width*height*4];
-                string args="-nostdin -hide_banner -loglevel error -f rawvideo -pix_fmt bgra -s "+width+"x"+height+" -framerate 30 -i pipe:0 "+
+                string args="-nostdin -hide_banner -loglevel error -f rawvideo -pix_fmt bgra -s "+width+"x"+height+" -framerate "+fps+" -i pipe:0 "+
                     "-f s16le -ar 48000 -ac 2 -i "+Singlight.Studio.Q(raw)+
                     (branded?" -vf tpad=stop_mode=clone:stop="+(fps*VideoBrand.HoldSeconds-1):"")+audioArgs+
                     " -c:v "+(hardware??cpu)+
@@ -956,10 +971,10 @@ namespace VoiceRoom {
                     using(token.Register(()=>{try{if(!enc.HasExited)enc.Kill();}catch(InvalidOperationException){}})){
                         try{
                             var output=enc.StandardInput.BaseStream;
-                            double totalFrames=Math.Ceiling(frames/(double)step)+(branded?VideoBrand.FadeFrames+1:0);
+                            double totalFrames=Math.Ceiling(frames/(double)step)+(branded?fadeFrames+1:0);
                             if(workers>1){
                                 IProgress<int> updates=new Progress<int>(index=>report(index/totalFrames));
-                                pixels=await Task.Run(()=>RenderMovie(create,workers,raw,frames,width,height,output,token,updates.Report),token);
+                                pixels=await Task.Run(()=>RenderMovie(create,workers,raw,frames,width,height,output,token,updates.Report,step),token);
                             }else for(int pos=0;pos<frames;pos+=step){
                                 token.ThrowIfCancellationRequested();
                                 stage.Advance(pcm,pos,frame);
@@ -984,21 +999,21 @@ namespace VoiceRoom {
                                 var art=card.Drawing;
                                 var blend=new DrawingVisual();
                                 var midnight=new SolidColorBrush(Color.FromRgb(29,17,37));
-                                for(int i=1;i<=VideoBrand.FadeFrames;i++){
+                                for(int i=1;i<=fadeFrames;i++){
                                     token.ThrowIfCancellationRequested();
                                     using(var dc=blend.RenderOpen()){
                                         // Dip through the card's background color so the two
                                         // sets of text never compete with one another.
                                         dc.DrawRectangle(midnight,null,rect);
-                                        if(i<=VideoBrand.FadeFrames/2){
-                                            dc.PushOpacity(1-VideoBrand.Fade(i*2));dc.DrawImage(last,rect);dc.Pop();
+                                        if(i<=fadeFrames/2){
+                                            dc.PushOpacity(1-VideoBrand.Fade(i*2,fadeFrames));dc.DrawImage(last,rect);dc.Pop();
                                         }else{
-                                            dc.PushOpacity(VideoBrand.Fade(i*2-VideoBrand.FadeFrames));dc.DrawDrawing(art);dc.Pop();
+                                            dc.PushOpacity(VideoBrand.Fade(i*2-fadeFrames,fadeFrames));dc.DrawDrawing(art);dc.Pop();
                                         }
                                     }
                                     frame.Clear();frame.Render(blend);frame.CopyPixels(pixels,width*4,0);
                                     await output.WriteAsync(pixels,0,pixels.Length,token);
-                                    report((totalFrames-VideoBrand.FadeFrames-1+i)/totalFrames);
+                                    report((totalFrames-fadeFrames-1+i)/totalFrames);
                                     await Dispatcher.Yield(DispatcherPriority.Background);
                                 }
                                 token.ThrowIfCancellationRequested();
@@ -1059,10 +1074,27 @@ namespace VoiceRoom {
         try{
             if(new FileInfo(path).Length>32000000)return;
             var p=Project.Open(path);if(p.VideoOnly&&!explicitOpen)return;
-            AppendSong(path,p.Title+"   /   "+p.Artist);
+            AppendSong(path,p.DisplayName+"   /   "+p.Artist);
         }catch(Exception){}
     }
     internal HashSet<string> KnownSongs(){return new HashSet<string>(files,StringComparer.OrdinalIgnoreCase);}
+    internal void ProjectRenamed(string path,Project saved){
+        int id=files.FindIndex(f=>SongKey.SameFile(f,path));
+        if(id<0)return;
+        if(id==index&&project!=null)project.ProjectName=saved.ProjectName;
+        string old=songNames[id],name=saved.DisplayName+"   /   "+saved.Artist;
+        songNames[id]=name;
+        var compare=StringComparer.OrdinalIgnoreCase;
+        foreach(var group in Enumerable.Range(0,files.Count).Where(i=>compare.Equals(songNames[i],old)||
+            compare.Equals(songNames[i],name)).GroupBy(i=>songNames[i],compare)){
+            bool versions=group.Count()>1;
+            foreach(int i in group)titles[i]=songNames[i]+(versions?"   /   "+SongKey.VersionName(files[i],File.GetLastWriteTimeUtc(files[i])):"");
+        }
+        var picker=Pick("Songs");bool prior=updating;
+        updating=true;
+        try{picker.Items.Refresh();picker.SelectedIndex=index;}
+        finally{updating=prior;}
+    }
     internal void FinishSongList(){
         Pick("Songs").Items.Refresh();
         if(shown&&index<0&&files.Count>0)Pick("Songs").SelectedIndex=0;

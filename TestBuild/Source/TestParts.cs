@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -32,7 +32,88 @@ namespace VoiceRoom {
         Must(!OnsetNet.Improves(new OnsetNet.State(),w),"no weights accepted without validation");
         Console.WriteLine("PASS neural timing boundaries, evidence, edit and validation guards");
     }
+    static void RepeatedWordChecks(){
+        var p=new Project{Duration=16};
+        var e=new double[800];
+        var rng=new Random(327);
+        for(int k=0;k<100;k++)e[50+k]=e[300+k]=e[550+k]=.05+.14*rng.NextDouble();
+        for(int i=0;i<3;i++){
+            double a=1+i*5;
+            p.Lines.Add(new Line(a,a+2,"if you can hear me"){
+                Marks=i==0?new[]{0,.07,.16,.24,.60}:new[]{0,.07,.34,.56,.60},EstimatedMarks=true,
+                Releases=i==0?null:new[]{.07,.34,.56,.60,1.0}});
+        }
+        var hits=new[]{new VocalAlignment.Peak{Letter='H',Time=6.54,Confidence=.9}};
+        var row=p.Lines[1];var ct=CancellationToken.None;
+        row.Check="Edited";
+        Must(VocalAlignment.CheckVocalEdges(p,e,hits,ct)==0,"manual repeated pair");
+        row.Check="Aligned";row.Releases[2]=.42;
+        Must(VocalAlignment.CheckVocalEdges(p,e,hits,ct)==0,"protected rest");
+        row.Releases[2]=.56;
+        Must(VocalAlignment.CheckVocalEdges(p,e,hits,ct)==1&&Math.Abs(row.Marks[3]-.23)<.001&&
+             Math.Abs(row.Marks[2]-.16)<.001&&p.Lines[2].Marks[3]==.56&&
+             VocalAlignment.CheckVocalEdges(p,e,hits,ct)==0,"repeat pair requires a local attack and is stable");
+        p.Lines.Clear();
+        for(int i=0;i<3;i++){
+            double a=1+i*5,b=i==1?a+.5:a;
+            p.Lines.Add(new Line(a-1,b,"tell you"){EstimatedMarks=true,Marks=new[]{0,.60/(b-a+1)}});
+            p.Lines.Add(new Line(b,a+2,"how it ends"){EstimatedMarks=true,Marks=new[]{0,(a+.7-b)/(a+2-b),(a+1.3-b)/(a+2-b)}});
+        }
+        p.ParagraphTimes=new[]{6.5};
+        Must(VocalAlignment.CheckVocalEdges(p,e,hits,ct)==0,"keep existing consonant");
+        hits[0].Time=6.08;
+        Must(VocalAlignment.CheckVocalEdges(p,e,hits,ct)==1&&p.Lines[2].B==6&&p.Lines[3].A==6&&
+            p.ParagraphTimes[0]==6&&Math.Abs(p.Lines[2].Marks[1]-.60)<.001&&
+            VocalAlignment.CheckVocalEdges(p,e,hits,ct)==0,"pickup repair keeps adjoining words and paragraph aligned");
+        Console.WriteLine("PASS repeated word timing, local evidence, manual edits, rests and pickups");
+    }
+    static void AfterBreakChecks(){
+        var p=new Project{Duration=12,ParagraphTimes=new[]{6.4}};
+        p.Lines.Add(new Line(1,5.4,"you and me"));
+        var l=new Line(6.4,8.4,"slow down now"){Marks=new[]{0,.15,.45},EstimatedMarks=true};
+        p.Lines.Add(l);
+        var levels=Enumerable.Repeat(.10,600).ToArray();
+        var hits=new[]{new VocalAlignment.Peak{Letter='S',Time=6.04,Confidence=.75},
+            new VocalAlignment.Peak{Letter='L',Time=6.12,Confidence=.7},
+            new VocalAlignment.Peak{Letter='W',Time=6.57,Confidence=.8},
+            new VocalAlignment.Peak{Letter='D',Time=6.77,Confidence=.8}};
+        Func<int> check=()=>VocalAlignment.CheckVocalEdges(p,levels,hits,CancellationToken.None);
+        Must(check()==0,"no attack after break");
+        levels[298]=levels[299]=.03;
+        l.Check="Edited";Must(check()==0,"keep edited entrance");
+        l.Check="Aligned";p.LyricSource="Imported LRC";Must(check()==0,"keep supplied timestamps");
+        p.LyricSource=null;hits[3].Letter='X';Must(check()==0,"require second word");
+        hits[3].Letter='D';hits[1].Letter='X';Must(check()==0,"ignore unrelated attack");
+        hits[1].Letter='L';
+        Must(check()==1&&l.A==6&&p.ParagraphTimes[0]==6&&Math.Abs(l.A+l.Marks[1]*(l.B-l.A)-6.7)<.00001&&
+            Math.Abs(l.A+l.Marks[2]*(l.B-l.A)-7.3)<.00001&&check()==0,"stable first word after break");
+        Console.WriteLine("PASS post-break pickup, paragraph, later cues and protected timing");
+    }
+    static void FalseStartChecks(){
+        var p=new Project{Duration=16,ParagraphTimes=new[]{5.0}};
+        p.Lines.Add(new Line(1,3,"let me go again"){EstimatedMarks=true,Marks=new[]{0,.15,.4,.64}});
+        var row=new Line(5,8,"let me go"){EstimatedMarks=true,Marks=new[]{0,.5,2.0/3}};
+        p.Lines.Add(row);
+        var levels=Enumerable.Repeat(.1,800).ToArray();
+        levels[308]=levels[309]=.012;
+        var hits=new[]{new VocalAlignment.Peak{Time=6.41,Letter='T',Confidence=.62},
+                       new VocalAlignment.Peak{Time=6.53,Letter='|',Confidence=.91}};
+        Func<int> check=()=>VocalAlignment.CheckVocalEdges(p,levels,hits,CancellationToken.None);
+        Must(check()==0,"a single repeat is insufficient");
+        p.Lines.Add(new Line(10,12,"let me go"){EstimatedMarks=true,Marks=new[]{0,.17,.42}});
+        row.Check="Edited";Must(check()==0,"keep manual start");
+        row.Check="Aligned";row.Releases=new[]{.20,.65,1};Must(check()==0,"keep genuine rest");
+        row.Releases=null;levels[309]=.10;Must(check()==0,"protect held opening");
+        levels[309]=.012;hits[0].Letter='P';Must(check()==0,"require ending sound");
+        hits[0].Letter='T';
+        Must(check()==1&&row.A==6.2&&p.ParagraphTimes[0]==6.2&&Math.Abs(row.A+row.Marks[1]*(row.B-row.A)-6.5)<.00001&&
+             Math.Abs(row.A+row.Marks[2]*(row.B-row.A)-7)<.00001&&check()==0,"skip echo and keep later words anchored");
+        Console.WriteLine("PASS repeated opening across different line breaks, held note and edit protection");
+    }
     static void RepeatChecks(){
+        RepeatedWordChecks();
+        AfterBreakChecks();
+        FalseStartChecks();
         var test=new Project{Duration=15,LyricSource="Aligned"};
         foreach(int first in new[]{1,5,9}){
             test.Lines.Add(new Line(first,first+3,"the day is here now"){
@@ -637,6 +718,29 @@ namespace VoiceRoom {
         Directory.Delete(dir,false);
         Console.WriteLine("PASS project take persistence, lossless reload, edits, isolation and removal");
     }
+    static void ProjectNameChecks(){
+        string root=Path.Combine(Path.GetTempPath(),"SinglightName-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try{
+            var song=new Project{Folder=root,Duration=16,Title="Original",Artist="Artist",Hash="id",AudioStem="Stem"};
+            song.Lines.Add(new Line{A=1.23456789012345,B=2.7,Text="Test",Marks=new[]{0.0,.4825678234667824}});
+            string file=song.PathFor("Song.singlight"),other=Path.Combine(root,"Song (2).singlight");
+            string raw=Singlight.Studio.Json().Serialize(song);
+            File.WriteAllText(file,raw);File.WriteAllText(other,raw);
+            File.WriteAllBytes(song.PathFor("Instrumental.mp3"),new byte[]{1,2,3});
+            Project.RenameProject(other,"Original","  Mix / ניסיון  ");
+            var read=Project.Open(other);
+            Must(read.DisplayName=="Mix / ניסיון"&&read.Title=="Original"&&read.Artist=="Artist"&&read.ProjectCopy==2&&
+                File.ReadAllText(file)==raw&&read.Lines[0].Marks.SequenceEqual(song.Lines[0].Marks)&&read.Lines[0].A==song.Lines[0].A,
+                "project alias and sibling isolation");
+            bool rejected=false;
+            try{Project.RenameProject(other,"Original","Stale");}catch(IOException){rejected=true;}
+            Must(rejected,"stale rename");
+            Project.RenameProject(other,read.DisplayName,"  ");
+            Must(Project.Open(other).DisplayName=="Original","reset display name");
+            Console.WriteLine("PASS project rename, reset, exact cues and sibling isolation");
+        }finally{Directory.Delete(root,true);}
+    }
     static void CoverChecks(){
         string root=Path.Combine(Path.GetTempPath(),"SinglightArt-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -678,6 +782,15 @@ namespace VoiceRoom {
         }finally{Directory.Delete(root,true);}
     }
     static void ThemeChecks(){
+        var serializer=Singlight.Studio.Json();
+        var oldWorkspace=serializer.Deserialize<Preferences>("{}");
+        Must(oldWorkspace.LastStudioPage==-1&&!oldWorkspace.RepeatRecord&&!oldWorkspace.RepeatLive,"legacy launch defaults");
+        for(int page=0;page<4;page++){
+            var saved=new Preferences{LastStudioPage=page,LastStudioProject="Song.singlight",RepeatRecord=(page&1)!=0,RepeatLive=(page&2)!=0};
+            var read=serializer.Deserialize<Preferences>(serializer.Serialize(saved));
+            Must(read.LastStudioPage==page&&read.LastStudioProject==saved.LastStudioProject&&read.RepeatRecord==saved.RepeatRecord&&read.RepeatLive==saved.RepeatLive,"restore workspace and independent repeat preferences");
+        }
+        Console.WriteLine("PASS workspace and Repeat preferences");
         var scenePrefs=new Preferences{MusicBackground="Echo Rings"};
         Must(scenePrefs.Appearance=="Mono White"&&!scenePrefs.RoomShow,"new installation theme");
         for(int i=1;i<ConcertScene.Names.Length;i++){
@@ -692,6 +805,21 @@ namespace VoiceRoom {
                 &&scenePrefs.Appearance==name,"match scene "+name);
         }
         Must(StudioColors.All.Select(x=>x.Colors["Vinyl"]).Distinct().Count()==StudioColors.All.Length,"distinct vinyl colors");
+        var tuningSample=new Preferences();
+        var whiteLook=StudioColors.All.Single(x=>x.Item.Name=="Mono White");
+        var blackLook=StudioColors.All.Single(x=>x.Item.Name=="Mono Black");
+        tuningSample.ThemeColors["Mono White"]=ThemePalette.Map(ThemePalette.Read(whiteLook));
+        tuningSample.ThemeTuning["Mono Black"]=new ThemeEditor.Tuning{
+            Sliders=new[]{77.0,-22,35,45,55,40,-12},
+            Sources=ThemePalette.Map(ThemePalette.Read(blackLook)),
+            LocalEdits=new Dictionary<string,double[]>{{"ButtonText",new[]{11.0,0,0,0,0,0,0}}}};
+        var restoredTuning=serializer.Deserialize<Preferences>(serializer.Serialize(tuningSample));
+        Must(!restoredTuning.ThemeTuning.ContainsKey("Mono White")&&
+            restoredTuning.ThemeTuning["Mono Black"].Sliders.SequenceEqual(tuningSample.ThemeTuning["Mono Black"].Sliders)&&
+            restoredTuning.ThemeTuning["Mono Black"].LocalEdits["ButtonText"][0]==11&&
+            ThemePalette.Decode(restoredTuning.ThemeTuning["Mono Black"].Sources).SequenceEqual(ThemePalette.Read(blackLook))&&
+            ThemePalette.Decode(restoredTuning.ThemeColors["Mono White"]).SequenceEqual(ThemePalette.Read(whiteLook)),"theme-specific adjustments and color anchors");
+        Console.WriteLine("PASS separate saved theme adjustments");
         var neutralTones=new ThemeEditor.Ranges();
         var highlights=new ThemeEditor.Ranges{Highlights=-21};
         Must(highlights.Apply(.42,neutralTones)<.41&&highlights.Apply(.07,neutralTones)==.07&&
@@ -1004,7 +1132,7 @@ namespace VoiceRoom {
         Must(x.SequenceEqual(original),"zero breath mix");
         BreathFilter.Apply(x,envelope,45);
         Must(Math.Abs(x[28800]/original[28800]-.484)<.01&&x.Skip(36480).SequenceEqual(original.Skip(36480)),"inhale, soft note, short consonant and sibilant");
-        var cfg=new Settings{Fx=Effects.Preset(0),Reduction=0,Tune=0,Trim=false};
+        var cfg=new Settings{Fx=Effects.Preset(0),Reduction=0,Trim=false};
         cfg.Fx.Reverb=cfg.Fx.Width=cfg.Fx.Echo=cfg.Fx.AutoEq=cfg.Fx.SmartEq=cfg.Fx.Adapt=0;
         var wet=Master.Render(original,null,cfg,n=>{});
         cfg.Fx.Breath=0;
@@ -1154,6 +1282,7 @@ namespace VoiceRoom {
         UpdateChecks();
         ThemeChecks();
         StoredTakeChecks();
+        ProjectNameChecks();
         var flatEq=Singlight.Studio.Json().Deserialize<Effects>("{\"AutoEq\":65}");
         foreach(int hz in new[]{60,1000,14000}){
             var signal=Enumerable.Range(0,48000).Select(i=>(float)(.1*Math.Sin(2*Math.PI*hz*i/48000))).ToArray();
@@ -1388,6 +1517,32 @@ namespace VoiceRoom {
     }
  }
  internal sealed partial class LyricStage {
+    static void CheckDeckStrip(){
+        var strip=new Television.Spectrogram();
+        var levels=new double[RecordSpectrum.Bands];
+        Func<int[]> frame=()=>{
+            var visual=new DrawingVisual();
+            using(var dc=visual.RenderOpen())strip.Draw(dc,false);
+            var bmp=new RenderTargetBitmap(240,748,96,96,PixelFormats.Pbgra32);
+            bmp.Render(visual);
+            var pixels=new int[162*22];
+            bmp.CopyPixels(new Int32Rect(71,721,162,22),pixels,162*4,0);return pixels;
+        };
+        strip.Step(0,levels);
+        var dark=frame();
+        for(int i=3;i<9;i++)levels[i]=1;
+        for(int i=0;i<12;i++)strip.Step(1.0/32,levels);
+        var bass=frame();
+        strip.Step(0,levels);
+        PartChecks.Must(bass.SequenceEqual(frame())&&!dark.SequenceEqual(bass),"spectrogram pause and bass");
+        Array.Clear(levels,0,levels.Length);
+        for(int i=0;i<12;i++)strip.Step(1.0/32,levels);
+        var shifted=frame();
+        PartChecks.Must(!bass.SequenceEqual(shifted)&&!dark.SequenceEqual(shifted),"scroll spectrum history");
+        strip.Step(-1,levels);
+        PartChecks.Must(dark.SequenceEqual(frame()),"seek resets spectrum history");
+        Console.WriteLine("PASS scrolling VCR spectrogram, pause and seek");
+    }
     static void CheckPunctuation(){
         foreach(bool lit in new[]{false,true})foreach(bool rtl in new[]{false,true}){
             var stage=new LyricStage{effects=lit};
@@ -1627,13 +1782,16 @@ namespace VoiceRoom {
         Console.WriteLine("PASS summer film scenes, cache rollover, seek and loop");
         var panel=new StackPanel();
         var size=Studio.VideoResolutionPicker(panel);
-        var opts=new Preferences{ExportVideoHeight=2160,ExportVideoStyle=1,ExportVideoSound=4,
+        var opts=new Preferences{ExportVideoHeight=2160,ExportVideoFps=60,ExportVideoStyle=1,ExportVideoSound=4,
             ExportMovieSound=3,VideoFolder=Environment.CurrentDirectory,HideVideoBranding=true};
         opts.RememberVideoKey("example",-2,0);
         var json=Singlight.Studio.Json();
         var saved=json.Deserialize<Preferences>(json.Serialize(opts));
         PartChecks.Must(saved.VideoKey("example",1)==-2&&saved.VideoKey("other",1)==1&&
             saved.VideoDestination("fallback")==Environment.CurrentDirectory&&saved.HideVideoBranding&&
+            Studio.VideoRatePicker(panel,saved.ExportVideoFps).SelectedIndex==1&&
+            Studio.VideoRatePicker(panel,new Preferences().ExportVideoFps).SelectedIndex==0&&
+            Studio.VideoRatePicker(panel,99).SelectedIndex==0&&
             Studio.VideoStylePicker(panel,saved.ExportVideoStyle).SelectedIndex==1&&
             Studio.VideoResolutionPicker(panel,saved.ExportVideoHeight).SelectedItem==Studio.VideoResolution.UHD&&
             Studio.VideoSound(saved.ExportVideoSound,false,true,1)==4&&Studio.VideoSound(saved.ExportVideoSound,false,false,1)==1&&
@@ -1703,8 +1861,8 @@ namespace VoiceRoom {
             tvStage.Measure(screen.Size);tvStage.Arrange(screen);
             tvStage.Paint(97);tvStage.PreviewPalette();tvStage.ThemeChanged();tvStage.UpdateLayout();
             var texture=tvStage.tape.Texture;
-            PartChecks.Must(tvStage.lyricBlock.Effect==tubeFocus&&tvStage.band.Effect==fineFocus&&
-                tvStage.lyrics.Opacity==.86&&
+            PartChecks.Must(tvStage.lyricBlock.Effect is TapeInk&&tvStage.band.Effect==fineFocus&&
+                tvStage.lyrics.Opacity==.83&&
                 (tvStage.outerGlow?tvStage.lyrics.Effect==null:tvStage.lyrics.Effect!=null),"soft TV text without stacking word glow");
             PartChecks.Must(tvStage.active.Line.OpacityMask==null&&tvStage.holder.OpacityMask==texture&&
                 tvStage.band.OpacityMask==texture&&texture.ImageSource.IsFrozen,"TV texture shared across lyrics, countdown and singers without cutting glyphs");
@@ -1724,8 +1882,9 @@ namespace VoiceRoom {
                 PartChecks.Must(TvText(VisualTreeHelper.GetDrawing(captions)).Contains(value),"TV playback clock "+value);
             }
             Console.WriteLine("PASS TV counter advances independently, pauses and seeks after theme edits");
+            CheckDeckStrip();
             tvStage.SetScale(50);
-            PartChecks.Must(tvStage.lyricBlock.Effect==fineFocus&&fineFocus.Radius<tubeFocus.Radius,"narrower TV focus on small type");
+            PartChecks.Must(tvStage.lyricBlock.Effect==tvStage.tubeInk&&tvStage.tubeInk.Focus<1,"narrower TV focus on small type");
             Preferences.Data.Appearance="Mono White";
             tvStage.ThemeChanged();
             PartChecks.Must(tvStage.holder.OpacityMask==null&&tvStage.band.OpacityMask==null&&captions.Visibility==Visibility.Collapsed,"studio text has no tape texture or TV clock");
@@ -2130,7 +2289,119 @@ namespace VoiceRoom {
         }
         Console.WriteLine("PASS duet lyric filtering, six mixes, shared rows, cues, seeking, style and solo");
     }
+    static ReferenceSound CheckVocalCue(){
+        var json=Singlight.Studio.Json();
+        PartChecks.Must(new Preferences().VocalCueBeta&&json.Deserialize<Preferences>("{}").VocalCueBeta,"vocal cue on by default for new and older settings");
+        var disabled=json.Deserialize<Preferences>("{\"VocalCueBeta\":false}");
+        PartChecks.Must(!disabled.VocalCueBeta&&!json.Deserialize<Preferences>(json.Serialize(disabled)).VocalCueBeta,"saved vocal cue opt-out survives reload");
+        int rate=Audio.Rate;
+        var data=new float[rate*2*6];
+        for(int i=rate;i<rate*5;i++){
+            double t=i/(double)rate;
+            double wave=Math.Sin(2*Math.PI*(t<4?180:2400)*t);
+            data[i*2]=data[i*2+1]=(float)(wave*(t<2?.024:t<3?.09:.15));
+        }
+        data[rate]=data[rate+1]=1;
+        var guide=new ReferenceSound(new PartAudio{Music=new float[data.Length],Lead=data,Backing=new float[data.Length]},CancellationToken.None);
+        double soft=guide.VocalIntensity(1.5),strong=guide.VocalIntensity(4.5);
+        PartChecks.Must(soft<-.75&&strong>.75&&guide.VocalIntensity(3.5)<strong-.3,"delivery uses both level and presence");
+        PartChecks.Must(guide.VocalIntensity(.5)==0&&guide.VocalIntensity(5.5)==0&&guide.VocalIntensity(-1)==0&&guide.VocalIntensity(6)==0,"rests and short clicks have no delivery cue");
+        PartChecks.Must(guide.VocalIntensity(1.5)==soft&&Math.Abs(guide.VocalIntensity(3.999)-guide.VocalIntensity(4.001))<.05,"seekable smoothed delivery");
+        PartChecks.Must(guide.VocalTexture(.5)==0&&guide.VocalTexture(1.5)==0&&guide.VocalTexture(4.5)<.05,"clean bright sustained note and clicks do not trigger chaos");
+        for(int i=1;i<180;i++)PartChecks.Must(Math.Abs(guide.VocalTexture(i/30.0)-guide.VocalTexture((i-1)/30.0))<.15,"continuous strands across video frames");
+        return guide;
+    }
+    static ReferenceSound CheckQuietRasp(){
+        // Matched quiet vowels under the same loud reference. Only the
+        // second one has sustained irregular upper partials.
+        int rate=Audio.Rate;
+        var data=new float[rate*2*6];
+        var rand=new Random(63);
+        double phase=0;
+        for(int i=0;i<data.Length/2;i++){
+            double t=i/(double)rate;
+            bool rasp=(t>=2&&t<3)||(t>=3.99&&t<4.01);
+            phase+=2*Math.PI*(1800+(rasp?(rand.NextDouble()-.5)*5300:0))/rate;
+            double vowel=.43*Math.Sin(2*Math.PI*200*t)+.90*Math.Sin(phase);
+            double sample=t<1||t>=5?.16*Math.Sin(2*Math.PI*200*t):.048*vowel;
+            data[i*2]=data[i*2+1]=(float)sample;
+        }
+        var guide=new ReferenceSound(new PartAudio{Music=new float[data.Length],Lead=data,Backing=new float[data.Length]},CancellationToken.None);
+        PartChecks.Must(guide.VocalTexture(1.5)<.1&&guide.VocalTexture(2.5)>.80&&guide.VocalTexture(4)<.1,"quiet rasp, clean sustain and short consonant");
+        double middle=guide.VocalTexture(2);
+        PartChecks.Must(middle>.12&&middle<guide.VocalTexture(2.5)&&guide.VocalTexture(2)==middle,"partial texture is reproducible on seek");
+        for(int i=1;i<180;i++)PartChecks.Must(Math.Abs(guide.VocalTexture(i/30.0)-guide.VocalTexture((i-1)/30.0))<.065,"sustained rasp eases into and out of view");
+        return guide;
+    }
+    static void CheckCleanAccents(){
+        // A clean singer can hit the same bright accent every two seconds.
+        // That should affect bounce height without repeatedly going chaotic.
+        int rate=Audio.Rate;
+        var data=new float[rate*2*7];
+        for(int i=0;i<rate*7;i++){
+            double t=i/(double)rate;
+            bool accent=t%2>=1&&t%2<1.28;
+            data[i*2]=data[i*2+1]=(float)((accent?.16:.08)*Math.Sin(2*Math.PI*(accent?1800:200)*t));
+        }
+        var guide=new ReferenceSound(new PartAudio{Music=new float[data.Length],Lead=data,Backing=new float[data.Length]},CancellationToken.None);
+        PartChecks.Must(guide.VocalIntensity(1.14)>.5,"bright accent drives bounce");
+        for(int frame=1;frame<210;frame++){
+            double t=frame/30.0,amount=guide.VocalTexture(t);
+            PartChecks.Must(amount<.05&&Math.Abs(amount-guide.VocalTexture(t-1.0/30))<.04,"clean accents stay subtle");
+        }
+    }
+    static void CheckCueTremor(){
+        double peak=0;
+        const double radius=1.11; // Small cue at 60 percent
+        for(int frame=0;frame<60;frame++){
+            double t=frame/60.0;
+            var strong=CueLight.Tremor(t,.9,.57,.8,radius);
+            peak=Math.Max(peak,Math.Abs(strong.X));
+            PartChecks.Must(strong==CueLight.Tremor(t,.9,.57,.8,radius)&&
+                Math.Abs(strong.X)<=1.31*radius&&Math.Abs(strong.Y)<radius,"bounded repeatable vibration");
+            PartChecks.Must(CueLight.Tremor(t,1,.96,0,radius).Length==0&&
+                CueLight.Tremor(t,1,.11,1,radius).Length==0&&
+                CueLight.Tremor(t,.05,.50,1,radius).Length<=strong.Length,"steady landings and clean notes");
+            PartChecks.Must(CueLight.Tremor(t,-.6,.96,.8,radius)==CueLight.Tremor(t,1,.96,.8,radius),"quiet heavy rasp retains tremor");
+        }
+        PartChecks.Must(peak>radius,"small cue visibly vibrates on powerful rough notes");
+    }
+    static void CheckWordTremor(ReferenceSound guide){
+        bool old=Preferences.Data.VocalCueBeta;
+        try{
+            Preferences.Data.VocalCueBeta=true;
+            var size=new Size(1440,810);
+            foreach(var text in new[]{"First light fades","אחת שתיים שלוש"}){
+                var score=Arrangement.Create(new Project{Duration=6,Lines=new List<Line>{new Line(1,4,text)}});
+                var stage=new LyricStage{VocalGuide=guide,RecordViewer=true};
+                stage.Reset(score,0);stage.Measure(size);stage.Arrange(new Rect(size));
+                bool moved=false;
+                for(int frame=66;frame<84;frame++){
+                    stage.Paint(frame/30.0);stage.UpdateLayout();
+                    var row=stage.active;
+                    for(int j=0;j<row.Words.Length;j++){
+                        var effects=row.Words[j].TextEffects;
+                        if(effects==null||effects.Count==0)continue;
+                        var m=effects[0].Transform.Value;
+                        PartChecks.Must(row.First+j==stage.inkWord&&Math.Abs(m.OffsetX)<.740&&Math.Abs(m.OffsetY)<.407,"only the sung word vibrates within the travel limit");
+                        moved|=!m.IsIdentity;
+                    }
+                }
+                PartChecks.Must(moved==SystemParameters.ClientAreaAnimation,"word follows vocal tremor and reduced motion");
+                stage.Paint(1.4);stage.UpdateLayout();
+                PartChecks.Must(stage.active.Words.All(w=>w.TextEffects==null||w.TextEffects.Count==0),"word settles on seek to a clean vocal");
+                stage.Paint(2.43);stage.UpdateLayout();
+                Preferences.Data.VocalCueBeta=false;stage.RefreshCueBall();
+                PartChecks.Must(stage.active.Words.All(w=>w.TextEffects==null||w.TextEffects.Count==0),"disabling vocal cues also stops word movement");
+                Preferences.Data.VocalCueBeta=true;
+            }
+        }finally{Preferences.Data.VocalCueBeta=old;}
+    }
     static void CheckCueLight(){
+        CheckCueTremor();
+        CheckCleanAccents();
+        CheckWordTremor(CheckQuietRasp());
+        CheckVocalCue();
         var stage=new LyricStage();
         var song=Arrangement.Create(new Project{Duration=30,Lines=new List<Line>{
             new Line(7,10,"First light"),new Line(16,19,"שָׁלוֹם עוֹלָם"),
@@ -2395,7 +2666,13 @@ namespace VoiceRoom {
  internal sealed partial class LiveLyricsPane {
     LiveLyricsPane(){}
     internal static void CheckMovieWorkers(){
-        const int step=Audio.Rate/30,width=640,height=360,frames=step*9+1;
+        CheckMovieWorkersAt(30);
+        CheckMovieWorkersAt(60);
+    }
+    static void CheckMovieWorkersAt(int fps){
+        int fade=VideoBrand.FadeFramesAt(fps);
+        PartChecks.Must(fade*5==4*fps&&VideoBrand.Fade(fade,fade)>.99,"constant outro duration");
+        int step=Audio.Rate/fps,width=640,height=360,frames=step*9+1;
         string raw=Path.GetTempFileName();
         var previous=Preferences.Data.Appearance;
         try{
@@ -2405,13 +2682,13 @@ namespace VoiceRoom {
             var score=new Arrangement{Words=new[]{new PartWord{Text="Move",Start=0,End=.13},new PartWord{Text="now",Start=.13,End=.35,Row=1}}};
             Func<MovieStage> create=null;
             foreach(int density in new[]{1,2}){
-                create=()=>new MovieStage(song,score,3,100,VideoStyle.Karaoke,false,density,new Rect(0,0,width/density,height/density),0);
+                create=()=>new MovieStage(song,score,3,100,VideoStyle.Karaoke,false,density,new Rect(0,0,width/density,height/density),0,step);
                 var stage=create();
                 var frame=new RenderTargetBitmap(width,height,96*density,96*density,PixelFormats.Pbgra32);
                 var pixels=new byte[width*height*4];
                 using(var stream=new MemoryStream())
                 using(var pcm=File.OpenRead(raw)){
-                    var last=RenderMovie(create,3,raw,frames,width,height,stream,CancellationToken.None,i=>{});
+                    var last=RenderMovie(create,3,raw,frames,width,height,stream,CancellationToken.None,i=>{},step);
                     for(int pos=0;pos<frames;pos+=step){
                         stage.Advance(pcm,pos,frame);
                         frame.CopyPixels(pixels,width*4,0);
@@ -2424,12 +2701,12 @@ namespace VoiceRoom {
             }
             using(var stop=new CancellationTokenSource()){
                 try{
-                    RenderMovie(create,2,raw,frames,width,height,Stream.Null,stop.Token,i=>stop.Cancel());
+                    RenderMovie(create,2,raw,frames,width,height,Stream.Null,stop.Token,i=>stop.Cancel(),step);
                     throw new Exception("Missed movie cancellation");
                 }catch(OperationCanceledException){PartChecks.Must(stop.IsCancellationRequested,"cancelled movie");}
             }
             try{
-                RenderMovie(()=>{throw new InvalidOperationException();},2,raw,frames,width,height,Stream.Null,CancellationToken.None,i=>{});
+                RenderMovie(()=>{throw new InvalidOperationException();},2,raw,frames,width,height,Stream.Null,CancellationToken.None,i=>{},step);
                 throw new Exception("Missed worker error");
             }catch(MovieWorkerFailure failure){PartChecks.Must(failure.InnerException is InvalidOperationException,"worker exception propagated");}
             var eta=new Studio.ExportEstimate();
@@ -2437,7 +2714,7 @@ namespace VoiceRoom {
                 eta.Update(.125,35)=="About 2m 55s left"&&eta.Update(.13,35.5)=="About 2m 55s left"&&
                 eta.Update(.99,208)=="About 2s left"&&eta.Update(1,210)=="","video time remaining");
             Console.WriteLine("PASS video export estimate excludes startup and clears on completion");
-            Console.WriteLine("PASS parallel UHD frame order, cancellation and worker failure");
+            Console.WriteLine("PASS parallel UHD frame order, cancellation and worker failure at "+fps+" fps");
         }finally{Preferences.Data.Appearance=previous;File.Delete(raw);}
     }
     internal static void CheckSheetFill(){

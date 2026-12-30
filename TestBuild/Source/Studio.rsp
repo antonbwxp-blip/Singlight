@@ -8,6 +8,7 @@
 /resource:ListeningDay.jpg,ListeningDay.jpg
 /resource:ListeningDayTV.jpg,ListeningDayTV.jpg
 /resource:Yesterday.bin,Yesterday.bin
+/resource:TapeInk.ps,TapeInk.ps
 /resource:Studio.xaml,Studio.xaml
 /resource:Room.ico,Room.ico
 /win32icon:Room.ico
@@ -109,7 +110,6 @@ RepetitionAudio.cs
 RecordingMatch.cs
 SessionTools.cs
 MusicalKey.cs
-VoiceRepair.cs
 SingerCredits.cs
 WordCheck.cs
 ChorusTiming.cs

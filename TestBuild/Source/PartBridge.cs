@@ -175,10 +175,34 @@ namespace VoiceRoom {
         CoverScreen(full);
         LayoutWorkspace();
     }
-    internal void ShowPlayerOnStart(){
+    // Called only after close has been accepted, just before StoreSettings.
+    void RememberWorkspace(){
+        var prefs=Preferences.Data;
+        prefs.LastStudioPage=pages.SelectedIndex;
+        prefs.LastStudioProject=OnLive&&livePane!=null?livePane.CurrentFile:
+            OnRecord&&songProject!=null&&!String.IsNullOrEmpty(songProject.Folder)?songProject.PathFor("Song.singlight"):null;
+        prefs.RepeatRecord=Get<System.Windows.Controls.Primitives.ToggleButton>("TrackLoop").IsChecked==true;
+        // The editor is created lazily. Leave its preference alone if it was never opened.
+        if(livePane!=null)prefs.RepeatLive=((System.Windows.Controls.Primitives.ToggleButton)livePane.View.FindName("LiveLoop")).IsChecked==true;
+    }
+    internal void ShowPlayerOnStart(bool forceLive=false){
         Win.Loaded+=delegate{
             Win.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
-                if(!Locked&&pages.SelectedIndex==0&&maker.Song==null&&!maker.Busy&&(Preferences.Data.RecentVideos??new string[0]).Any(File.Exists))OpenParts(null);
+                if(!Win.IsLoaded||Locked||pages.SelectedIndex!=0||maker.Song!=null||maker.Busy||pageDrag!=null)return;
+                var prefs=Preferences.Data;
+                int page=forceLive?2:prefs.LastStudioPage;
+                if(page<0||page>=pages.Items.Count){
+                    // Preserve the prior launch behavior until the first normal exit.
+                    if(!(prefs.RecentVideos??new string[0]).Any(File.Exists))return;
+                    page=2;
+                }
+                if(page==0)return;
+                string file=prefs.LastStudioProject;
+                if(!File.Exists(file)||!file.EndsWith(".singlight",StringComparison.OrdinalIgnoreCase))file=null;
+                if(page==2)pendingSong=file;
+                SelectSeatedPage(page);
+                PositionPageSelector(false);
+                if(OnRecord&&file!=null)OpenSession(file);
             }));
         };
     }
@@ -352,7 +376,7 @@ namespace VoiceRoom {
         if(save&&!Preferences.Save())Say("Could not save the recording lyric size. It will last for this session.");
     }
     void UseParts(PartRequest r,int key){
-        recordParts=r;recordDisplay=new LyricStage{RecordViewer=true};
+        recordParts=r;recordDisplay=new LyricStage{RecordViewer=true,VocalGuide=r.Audio==null?null:r.Audio.Shape};
         recordDisplay.BindPlayback(()=>Slide(Recording?"Monitor":"PreviewVolume"),delegate{
             if(!OnRecord||Locked||ToolsOpen||scrubbingTrack||!HasTrack)return;
             if(!ToggleEditedTake())ToggleTrackPreview();

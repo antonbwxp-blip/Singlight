@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Threading;
 namespace VoiceRoom {
@@ -623,6 +623,23 @@ namespace VoiceRoom {
         Console.WriteLine("PASS sustained harmonies and live pitch guide");
     }
     static void InstrumentalChecks(){
+        foreach(int hz in new[]{30,60,120,144}){
+            var meter=new Studio.InputDisplay();
+            meter.Peak(.1);
+            for(int i=0;i<hz;i++){
+                double last=meter.Db;meter.Frame(1.0/hz);
+                Check(meter.Db>=last&&meter.Db<=-20,"monotone meter attack");
+                if(i==0)Check(meter.Db< -30,"meter avoids immediate jump");
+            }
+            Check(Math.Abs(meter.Db+20)<.05,"meter steady level");
+            meter.Peak(.99);meter.Peak(0);
+            Check(meter.Hot,"instant warning");
+            for(int i=0;i<hz/10;i++)meter.Frame(1.0/hz);
+            Check(meter.Hot&&meter.Db> -17,"brief peak stays visible");
+            for(int i=0;i<hz*2;i++)meter.Frame(1.0/hz);
+            Check(!meter.Hot&&meter.Db==-60,"meter clears on silence");
+        }
+        Console.WriteLine("PASS microphone meter attack, release and warning at 30/60/120/144 Hz");
         double visual=0;
         int steps=0;
         for(int k=1;k<=120;k++){
@@ -708,7 +725,7 @@ namespace VoiceRoom {
         var raw=(float[])x.Clone();
         VocalMaster.Apply(x,plan,0);
         Check(x.SequenceEqual(raw),"zero learned master");
-        var cfg=new Settings{Trim=false,Reduction=0,Tune=0,Fx=new Effects{MicrophoneOn=false}};
+        var cfg=new Settings{Trim=false,Reduction=0,Fx=new Effects{MicrophoneOn=false}};
         var before=Master.Render(x,null,cfg,n=>{});
         Check(before.Learned==null,"learned master must be opt-in");
         cfg.Fx.LearnedMaster=100;
@@ -813,6 +830,7 @@ namespace VoiceRoom {
         Console.WriteLine("PASS second singer detection, backing mix and non-destructive lead-only project");
     }
     internal static void Run(){
+
         BackingChecks();
         var keys=new Preferences();
         string aKey=System.IO.Path.GetFullPath("Song A.singlight"),bKey=aKey+"2";
@@ -942,16 +960,13 @@ namespace VoiceRoom {
         other.Key=0;other.File="wrong";
         Check(TakeComp.Combine(current,new[]{other},a,notes).Replaced==0,"cross-song isolation");
         Console.WriteLine("PASS role swap, selection, timing, overlap protection and reversible same-key phrase selection");
-        var settings=new Settings{Guide=notes,SongGuide=notes,Shape=reference.Shape,Parts=plan,Trim=false,Reduction=0,AutoTiming=false};
-        settings.Fx.ExperimentalOn=true;settings.Fx.Rebuild=100;settings.Fx.Blend=0;
+        var settings=new Settings{SongGuide=notes,Shape=reference.Shape,Parts=plan,Trim=false,Reduction=0,AutoTiming=false};
+        settings.Fx.Blend=0;
         var raw=(float[])first.Clone();var music=reference.Music;
-        settings.Tune=0;var plain=Master.Render(raw,music,settings,n=>{});
-        settings.Tune=100;var tuned=Master.Render(raw,music,settings,n=>{});
-        Check(Difference(plain.Vocal,tuned.Vocal)>.001,"pitch masked by legacy repair");
-        settings.Fx.Follow=85;var follow=Master.Render(raw,music,settings,n=>{});
-        Check(Difference(follow.Vocal,tuned.Vocal)>.002&&first.SequenceEqual(raw),"reference dynamics");
+        var plain=Master.Render(raw,music,settings,n=>{});
+        Check(first.SequenceEqual(raw),"unchanged input");
         settings.Fx.Blend=92;var match=Master.Render(raw,music,settings,n=>{});
-        Check(match.Vocal.SequenceEqual(follow.Vocal)&&Difference(match.Mix,follow.Mix)>.001,"match only in Mix");
+        Check(match.Vocal.SequenceEqual(plain.Vocal)&&Difference(match.Mix,plain.Mix)>.001,"match only in Mix");
         var feed=new LiveFeed(raw,music,match,true,r);
         var block=feed.Process(r,settings,match);feed.Close();
         Check(block.Channels==2&&block.Start==r,"reference live feed");
@@ -959,16 +974,15 @@ namespace VoiceRoom {
         Check(Master.Render(raw,music,settings,n=>{}).Vocal.SequenceEqual(raw),"dry path");
         settings.Bypass=false;settings.Fx.Wet=0;
         Check(Master.Render(raw,music,settings,n=>{}).Vocal.SequenceEqual(raw),"zero wet");
-        settings.Fx.Wet=100;settings.Shape=null;settings.SongGuide=settings.Guide=null;
+        settings.Fx.Wet=100;settings.Shape=null;settings.SongGuide=null;
         var missing=Master.Render(raw,music,settings,n=>{});
-        settings.Fx.Follow=0;
+
         Check(missing.Mix.SequenceEqual(Master.Render(raw,music,settings,n=>{}).Mix),"no reference");
-        settings.Shape=reference.Shape;settings.Fx.Follow=100;settings.SongGuide=settings.Guide=notes;
+        settings.Shape=reference.Shape;settings.SongGuide=notes;
         var silent=Master.Render(new float[raw.Length],music,settings,n=>{});
         Check(silent.Vocal.All(x=>x==0),"reference leaked into silence");
         settings.Fx.GlobalMix();
-        Check(settings.Fx.Fix==100&&settings.Fx.Rebuild==0&&settings.Fx.Follow==100,"legacy settings");
-        Console.WriteLine("PASS pitch independence, reference, mix routing, live preview, silence, missing reference, dry and old presets");
+        Console.WriteLine("PASS mix routing, live preview, silence, missing reference, dry and old presets");
     }
  }
 }

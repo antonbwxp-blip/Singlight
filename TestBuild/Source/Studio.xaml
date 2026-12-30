@@ -405,6 +405,20 @@
     <GradientStop Color="{DynamicResource SlPickerLowColor}" Offset=".85"/>
     <GradientStop Color="{DynamicResource SlPickerLipColor}" Offset="1"/>
    </LinearGradientBrush>
+   <ControlTemplate x:Key="RenameField" TargetType="TextBox">
+    <Grid SnapsToDevicePixels="True" Background="Transparent">
+     <Border CornerRadius="8" Background="{StaticResource SwitchRim}" Opacity=".45"/>
+     <Border x:Name="Well" Margin="2" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource SlEdge}" Background="{DynamicResource SlTray}">
+      <Border Background="{StaticResource PickerShade}" CornerRadius="5"/>
+     </Border>
+     <ScrollViewer x:Name="PART_ContentHost" Margin="13,4" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+    </Grid>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsKeyboardFocusWithin" Value="True">
+      <Setter TargetName="Well" Property="BorderBrush" Value="{DynamicResource SlHandle}"/>
+     </Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate>
    <Style TargetType="ComboBox">
     <Setter Property="Height" Value="35"/>
     <Setter Property="MaxDropDownHeight" Value="360"/>
@@ -637,7 +651,7 @@
           </Border>
           <Border CornerRadius="5" Margin="0,0,0,3" Background="{DynamicResource SlSelectorFace}"/>
           <Grid Margin="0,0,0,3">
-          <Border CornerRadius="5" Background="{DynamicResource SlButtonHighlight}"/>
+          <Border CornerRadius="5" Background="{DynamicResource SlSelectorHighlight}"/>
           <Border CornerRadius="5" Background="{DynamicResource SlSelectorPolish}" BorderBrush="{DynamicResource SlSelectorGlint}" BorderThickness="0,1,0,0"/>
           <Border CornerRadius="5" Background="{DynamicResource SlBrushedMetal}" IsHitTestVisible="False"/>
           <Border CornerRadius="5" Background="{DynamicResource SlSelectorSheen}"/>
@@ -824,7 +838,7 @@
        <Grid Height="24" ToolTip="Microphone input level. Choose your input device in Settings." AutomationProperties.Name="Microphone level">
         <Grid Margin="0,0,82,0">
          <Border Height="10" CornerRadius="5" Background="{StaticResource SwitchRim}" Opacity=".55"/>
-         <Border Background="{DynamicResource SlTrack}" Height="8" CornerRadius="4"><Border x:Name="Meter" Background="{DynamicResource SlAccent}" Width="0" HorizontalAlignment="Left" CornerRadius="4"/></Border>
+         <Border Background="{DynamicResource SlTrack}" Height="8" CornerRadius="4"><Border x:Name="Meter" Background="{DynamicResource SlAccent}" Clip="M0,0" SnapsToDevicePixels="False" CornerRadius="4"/></Border>
          <Border Height="8" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource SlSliderShadowEdge}" Background="{DynamicResource SlSliderShadowWell}" Opacity=".8" IsHitTestVisible="False"/>
         </Grid>
         <TextBlock x:Name="MeterText" HorizontalAlignment="Right" Style="{StaticResource dim}" FontFamily="Consolas" Text="— dB"/>
@@ -1096,7 +1110,7 @@
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <StackPanel>
        <Grid Height="34"><TextBlock Text="Vocal studio" FontWeight="SemiBold" FontSize="18" VerticalAlignment="Center"/>
-               <CheckBox HorizontalAlignment="Right" x:Name="Filters" Foreground="{DynamicResource SlUiAccentText}" VerticalAlignment="Center" VerticalContentAlignment="Center" IsChecked="True" ToolTip="Turn off all vocal processing, including pitch correction. Trim is independent.">Vocal filters</CheckBox>
+               <CheckBox HorizontalAlignment="Right" x:Name="Filters" Foreground="{DynamicResource SlUiAccentText}" VerticalAlignment="Center" VerticalContentAlignment="Center" IsChecked="True" ToolTip="Turn off all vocal processing. Trim is independent.">Vocal filters</CheckBox>
        </Grid>
        <CheckBox x:Name="MuteBetweenLyrics" Margin="0,7,0,1" VerticalContentAlignment="Center" Foreground="{DynamicResource SlUiText}" ToolTipService.ShowOnDisabled="True" ToolTip="Fade the mic in before each phrase and out after the last note. Keep it open through short pauses. Music and the original take stay intact.">Mute mic between lyrics</CheckBox>
        <DockPanel x:Name="PresetRow" Margin="0,12,0,8">
@@ -1129,12 +1143,6 @@
         </Grid>
         </StackPanel>
         <StackPanel x:Name="RackRows"/>
-        <Grid x:Name="TuneRow" Height="42">
-                <TextBlock x:Name="PitchLabel" Text="Tune"/>
-       <ComboBox x:Name="PitchMode" Visibility="Collapsed" Width="136" HorizontalAlignment="Left" Height="30" ToolTip="Tune to song follows stable notes in the original vocal. Tune to notes uses the nearest semitone."/>
-       <Slider Margin="149,0,57,0" x:Name="Tune" Minimum="0" Maximum="100" Value="60" ToolTip="Gently guide steady sung notes toward the nearest semitone. Set to 0 to leave pitch alone."/>
-       <TextBlock HorizontalAlignment="Right" x:Name="TuneText" Text="60%" Foreground="{DynamicResource SlUiSecond}"/>
-        </Grid>
         </StackPanel>
        </StackPanel>
       </ScrollViewer>
@@ -1428,6 +1436,7 @@
      </DockPanel>
      <CheckBox x:Name="ShowCueBall" Margin="0,12,0,0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlUiAccentText}" ToolTip="Follow the fill with a bouncing ball in Live lyrics and Record.">Show cue ball</CheckBox>
      <StackPanel x:Name="BallOptions" Margin="23,6,0,0">
+      <CheckBox x:Name="FollowVocalIntensity" Margin="0,3,0,8" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="14" ToolTip="Follows the original singer, even over the instrumental. A soft, low bounce suggests gentle singing. A higher bounce suggests more power. Jagged strands indicate a raspy vocal. Also applies to karaoke videos.">Follow vocal intensity</CheckBox>
       <DockPanel>
        <TextBlock Text="Ball size" FontSize="14" VerticalAlignment="Center"/>
        <Grid Width="22" Margin="6,0,4,0">

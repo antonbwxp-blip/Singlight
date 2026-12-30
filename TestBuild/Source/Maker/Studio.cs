@@ -27,6 +27,27 @@ namespace Singlight {
  }
  public class Project {
   public string Title,Artist,Original,Hash,Theme;
+  // The source title identifies audio stems, song metadata and lyric lookups.
+  public string ProjectName;
+  internal string DisplayName{get{return String.IsNullOrWhiteSpace(ProjectName)?Title??"Untitled":ProjectName;}}
+  internal static Project RenameProject(string file,string expected,string name){
+   name=(name??"").Trim();
+   if(name.Length>160||name.Any(Char.IsControl))throw new ArgumentException("Use a single line of up to 160 characters.");
+   string raw=File.ReadAllText(file);
+   var json=Studio.Json();
+   var song=json.Deserialize<Project>(raw);
+   if(song.DisplayName!=expected)throw new IOException("The project name changed. Reopen the menu and try again.");
+   string alias=name.Length==0||name==song.Title?null:name;
+   if(song.ProjectName==alias)return song;
+   // Preserve unknown metadata and never re-save the audio, lyrics or a sibling version.
+   var fields=json.Deserialize<Dictionary<string,object>>(raw);
+   fields["ProjectName"]=alias;
+   string saved=json.Serialize(fields);
+   if(File.ReadAllText(file)!=raw)throw new IOException("The project changed. Please try again.");
+   SafeFiles.Write(file,saved);
+   song.ProjectName=alias;
+   return song;
+  }
   public List<Line> Draft;
   public string LyricSource;
   public string[] DetectedLanguages;

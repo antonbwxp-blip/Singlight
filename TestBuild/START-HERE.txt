@@ -1,10 +1,16 @@
-Singlight Studio 3.1.476 TEST
-
-In Live lyrics, choose Keep second singer to make a new project with their vocals in the instrumental and only your words on screen. Your original project and takes stay untouched. Paste a color palette in Customize to try a new look. Listening Room now has softer TV lettering and a clock that follows playback. New installations start in Mono White.
+Singlight Studio 3.1.500 TEST
 
 The Live lyrics editor includes six offline typefaces. Font credits and licenses are in Source\LyricFontLicenses.txt.
 
+In Live lyrics, choose Keep second singer to make a new project with their vocals in the instrumental and only your words on screen. Your original project and takes stay untouched. Paste a color palette in Customize to try a new look. Listening Room now has softer TV lettering and a clock that follows playback. New installations start in Mono White.
+
 In Vocal studio, open Microphone & EQ to adjust Bass, Mid and Treble. Right-click a slider to restore its value from the selected preset. Use the three dots beside a take to rename it. Leave the name blank to restore its original label.
+
+The cue ball softens on quiet vocals and vibrates on rougher notes. The active word moves slightly during intense singing. Switch off Follow vocal intensity in Lyric graphics for a steady bounce.
+
+Singlight remembers your last tab and the Repeat switches in Record and Live lyrics separately. Playback stays paused on launch. To rename a project, open its menu in Recent projects or Projects.
+
+In Settings, open Customize to adjust brightness, contrast, whites, highlights, blacks, shadows and saturation for the selected theme. Confirm saves these adjustments with that theme. Right-click a slider to reset it.
 
 New installations use Mono White. In Settings, choose a color scheme from the three Mono themes, Listening Room, Listening Room Night and more. Existing saved themes stay selected.
 
@@ -86,7 +92,7 @@ A small, windowless Singlight process watches for unexpected exits and closes wi
 
 Singer changes save immediately. If Windows has the arrangement file open, Singlight saves a .next copy and checks it when reopening the song. Keep the Arrangements folder with this portable installation.
 
-Extract the entire ZIP and open SinglightStudio.exe. Keep the engine and DLLs together. This local build is unsigned. Windows may show an unknown publisher warning. No certificate installation is required.
+Extract the entire ZIP and open SinglightStudio.exe. Keep the engine and DLLs together. This build is self-signed. Windows may show an unknown publisher warning. No certificate installation is required.
 
 The app color scheme in Settings also applies to Live lyrics videos.
 
@@ -107,7 +113,7 @@ Choose a song beside the Live lyrics font menu or press Ctrl+O to open a Song.si
 
 In Create karaoke, use Choose audio or drop an MP3 or WAV file. Singlight separates the audio directly from the selected recording and keeps your source file intact. Projects use MP3 tracks for playback.
 
-In Record, click Create video beside Save mix and choose Original mix, Recorded mix, Instrumental, A cappella or My arrangement. The soundtrack choice leaves your preview and visible lyrics unchanged. A selected solo voice is also available. Recorded mix uses this song’s current session mix, with its own start time and trim. The other choices export the full song. Resolution defaults to Full HD (1080p). Choose HD (720p) for a faster export or 4K UHD (3840 x 2160) for more detail. All three options save an MP4 at 30 fps. 4K takes longer and usually creates a larger file. Singlight checks for a compatible NVIDIA, Intel or AMD video encoder and uses the CPU if needed.
+In Record, click Create video beside Save mix and choose Original mix, Recorded mix, Instrumental, A cappella or My arrangement. The soundtrack choice leaves your preview and visible lyrics unchanged. A selected solo voice is also available. Recorded mix uses this song’s current session mix, with its own start time and trim. The other choices export the full song. Resolution defaults to Full HD (1080p). Choose HD (720p) for a faster export or 4K UHD (3840 x 2160) for more detail. All three resolutions support 30 fps (default) or 60 fps for smoother motion. Singlight remembers your frame rate. Choosing 60 fps doubles the frames to render and can increase export time and file size. 4K takes longer and usually creates a larger file. Singlight checks for a compatible NVIDIA, Intel or AMD video encoder and uses the CPU if needed.
 
 Online lyric matching and duet detection run automatically. Singlight uses the recorded vocals for lyric timing. It corrects a consistent offset when several vocal entries agree and preserves manual editor timing. In Settings, Project ready sound controls the chime for completed exports.
 
@@ -150,11 +156,9 @@ Record another performance in the same Live lyrics project and key. With Best ta
 Singlight saves takes in the project’s Takes folder. Reopen the song to review them in your chosen key. Export a separate copy before deleting a take or project. If you record outside a project or see an auto-save warning, export before closing.
 
 Vocal filters
-Vocal repair combines the two older repair controls. Pitch and noise reduction remain independent. The microphone section offers automatic input adaptation and clip repair. Echo time and reverb decay become available when you turn up their effects.
+The microphone section offers automatic input adaptation and clip repair. Echo time and reverb decay become available when you turn up their effects.
 
 AI mastering in Vocal studio > Tone & dynamics is optional. Raise it from zero and choose Mastered or Mix. Try 50% and listen at the same volume. A local model trained on isolated vocals estimates small tone adjustments and softens unusually strong notes for each take. It skips unclear or very short material. It works offline without Smart AI calibration. Save your preset to keep the amount. Original stays dry.
-
-Reference · beta starts at zero. Try 30% on a Live lyrics project. It gently follows the original dynamics, tone and isolated phrase entries. Tune to song also uses the original melody. Set pitch correction to zero to keep your own pitch. No reference audio is copied into your vocal. A project with only a melody guide can offer pitch and timing help only.
 
 Vocal blend works on Mix. With Live lyrics it also checks the original song’s bass, brightness and loudness. Smart double in Space & colour adds width to sustained and layered passages. Original always stays dry.
 

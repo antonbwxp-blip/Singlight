@@ -9,11 +9,6 @@ using Engine=Singlight.Studio;
 namespace VoiceRoom {
  static class StudioTests {
   static void Ensure(bool ok,string name){if(!ok)throw new Exception(name);}
-  static double Frequency(float[] x){
-    int count=0,first=-1,last=-1;
-    for(int j=12000;j<x.Length-12000;j++)if(x[j-1]<=0&&x[j]>0){if(first<0)first=j;last=j;count++;}
-    return 48000.0*(count-1)/(last-first);
-  }
   static void TestRepair(){
     if(File.Exists("description-test.json")&&File.Exists("proto-test.json")){
         var track=Engine.Json().Deserialize<Project>(File.ReadAllText("proto-test.json"));
@@ -243,26 +238,22 @@ namespace VoiceRoom {
     }
     Ensure(Master.GuideShift(voice,guide,0)==-3840,"Guide alignment");
     Ensure(Master.GuideShift(voice,new byte[250],0)==0,"Silent reference");
-    var cfg=new Settings{Study=new Performance{Guided=true,SteadyOffset=true,EntryMs=80},AutoTiming=true,Trim=false,Reduction=0,Tune=0,Guide=guide};
+    var cfg=new Settings{Study=new Performance{Guided=true,SteadyOffset=true,EntryMs=80},AutoTiming=true,Trim=false,Reduction=0,SongGuide=guide};
     var normal=Master.Render(voice,track,cfg,n=>{});
     cfg.Fx.Blend=90;
     var blended=Master.Render(voice,track,cfg,n=>{});
     Ensure(!normal.Mix.SequenceEqual(blended.Mix)&&normal.Vocal.SequenceEqual(blended.Vocal),"Blend routing");
-    cfg.Fx.Fix=100;
-    Ensure(Master.Render(voice,track,cfg,n=>{}).Vocal.SequenceEqual(normal.Vocal),"Repair stays off until Experimental is enabled");
-    cfg.Fx.ExperimentalOn=true;
-    var rescue=Master.Render(voice,track,cfg,n=>{});
-    Ensure(rescue.Shift==-3840&&rescue.Mix.All(v=>Math.Abs(v)<=1)&&!rescue.Vocal.SequenceEqual(normal.Vocal),"Fixer");
+    Ensure(blended.Shift==-3840&&blended.Mix.All(v=>Math.Abs(v)<=1),"automatic timing");
     cfg.Bypass=true;
     Ensure(Master.Render(voice,track,cfg,n=>{}).Vocal.SequenceEqual(voice),"Global bypass");
     cfg.Voice=0;
     var muted=Master.Render(voice,track,cfg,n=>{});
     Ensure(muted.Mix.SequenceEqual(Master.Render(new float[voice.Length],track,cfg,n=>{}).Mix),"Voice mute");
-    cfg.Bypass=false;cfg.Fx.Fix=cfg.Fx.Blend=0;cfg.Fx.AirWet=0;cfg.Fx.Air=6;
+    cfg.Bypass=false;cfg.Fx.Blend=0;cfg.Fx.AirWet=0;cfg.Fx.Air=6;
     var dry=Master.Render(voice,null,cfg,n=>{});
     cfg.Fx.Air=0;
     Ensure(dry.Vocal.SequenceEqual(Master.Render(voice,null,cfg,n=>{}).Vocal),"Zero wet EQ");
-    Console.WriteLine("PASS reference timing, missing reference, AI Voice Fixer, Vocal Blend, wet controls, vocal fader and bypass");
+    Console.WriteLine("PASS reference timing, missing reference, Vocal Blend, wet controls, vocal fader and bypass");
   }
   public static void Run(){
     TestStudioRack();
@@ -303,24 +294,7 @@ namespace VoiceRoom {
     Ensure(HumPage.Clean("The Band")&&!HumPage.Clean("bad\nname"),"Screened metadata");
     Console.WriteLine("PASS melody clip, duration and site restriction");
     var rng=new Random(0);
-    foreach(double hz in new double[]{108,214.8,225,432,447}){
-        double target=440*Math.Pow(2,Math.Round(12*Math.Log(hz/440,2))/12);
-        var x=new float[2*48000];
-        for(int j=0;j<x.Length;j++){double u=2*Math.PI*hz*j/48000;x[j]=(float)(.15*Math.Sin(u)+.04*Math.Sin(2*u));}
-        var enabled=(float[])x.Clone();Pitch.Correct(enabled,.6);
-        var dry=Master.Render(x,null,new Settings{Bypass=true,Trim=false},n=>{});
-        Ensure(dry.Vocal.SequenceEqual(x)&&dry.VocalChannels==1,"Filters off");
-        double f=Frequency(enabled);Pitch.Correct(x,1);
-        Console.WriteLine("Pitch {0:F2} -> {1:F2} (60%) -> {2:F2} (100%), target {3:F2}",hz,f,Frequency(x),target);
-        Ensure(Math.Abs(f-target)<.57*Math.Abs(hz-target)&&Math.Abs(Frequency(x)-target)<.6,"Tuning");
-    }
     var noise=Enumerable.Range(0,48000).Select(i=>(float)(rng.NextDouble()-.5)).ToArray();
-    var missed=Enumerable.Range(0,96000).Select(i=>(float)(.1*Math.Sin(2*Math.PI*i*208/48000))).ToArray();
-    var notes=Enumerable.Repeat((byte)((57-28)*4),100).ToArray();
-    Pitch.Correct(missed,.8,notes);
-    Console.WriteLine("Song guide: 208 Hz to {0:F2} Hz, goal 220 Hz",Frequency(missed));
-    Ensure(Math.Abs(Frequency(missed)-220)<3,"Song guide correction");
-    var copy=(float[])noise.Clone();Pitch.Correct(copy,1);Ensure(noise.SequenceEqual(copy),"Unvoiced audio");
     var bytes=new byte[32];Audio.Pack(noise,0,bytes,0);Ensure(bytes.All(b=>b==0),"Mute");
     Audio.Pack(noise,0,bytes,.5f);Ensure(Math.Abs(BitConverter.ToInt16(bytes,0)-16383.5*noise[0])<1,"Preview gain");
     var a=TrackLink.Parse("https://open.spotify.com/intl-de/track/4uLU6hMCjMI75M1A2tKUQC?si=test");
