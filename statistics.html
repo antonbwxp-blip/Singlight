@@ -39,7 +39,7 @@
 <body><nav><a class="brand" href="./"><img src="studio.ico" alt="">Singlight Studio</a><a href="./">Back to home</a></nav>
 <main><h1>Site statistics</h1><p>Viewing this page leaves the counters unchanged.</p>
 <div class="grid" aria-live="polite"><article class="card"><h3>Site page views</h3><strong class="mint" id="view-count" data-readonly>Loading...</strong><p>Homepage and guide loads since December 17, 2026. Repeat visits and tests can count more than once.</p></article>
-<article class="card"><h3>GitHub ZIP requests</h3><strong class="violet" id="download-count">Loading...</strong><p>Includes repeat downloads, updates, automated builds and release checks. The build system downloads an older Windows ZIP for its runtime. These requests cannot tell us how many people installed Singlight.</p></article></div>
+<article class="card"><h3>Website ZIP downloads</h3><strong class="violet" id="download-count">Loading...</strong><p>From 3.1.505 onward, GitHub counts requests for the website ZIP separately. App updates and build checks are excluded. Repeat requests and bots can count, so this number can differ from installations.</p></article></div>
 <section class="card" id="testing">
 <h2>Exclude your own visits</h2>
 <p>Use this when checking the site. This browser will skip page loads, link clicks and country lookups on Singlight. GitHub counts ZIP requests independently, so avoid downloading the file during checks.</p>
@@ -61,14 +61,14 @@
 <details id="privacy"><summary>How traffic is counted</summary>
 <p>Totals cover the homepage, guides and About page, including the video and illustrated tutorials since December 23. Multiple events can come from the same visitor. The exclusion switch stores one preference in this browser, with no visitor ID. Browsers can hide the referring site. Untagged links from different posts on the same site usually look alike.</p>
 <p><a href="https://country.is/" rel="noreferrer">Country.is</a> receives the connection IP to estimate a country. Singlight uses only the country code. <a href="https://v2.jasoncameron.dev/abacus/" rel="noreferrer">Abacus</a> receives separate counter requests for predefined countries, sources and links. Like other web services, these providers see the requesting IP. Singlight stores public totals without IP addresses, full referring URLs, cookies or visitor IDs.</p>
-<p>New counts skip browsers that signal Do Not Track or Global Privacy Control, excluded browsers and recognized automated checks. Some automated traffic can still appear. Existing page views and GitHub downloads have different coverage. Blockers and delays can cause gaps.</p></details>
+<p>New counts skip browsers that signal Do Not Track or Global Privacy Control, excluded browsers and recognized automated checks. Some automated traffic can still appear. Earlier ZIP totals mixed updates with downloads and are excluded from this chart. Blockers and delays can cause gaps.</p></details>
 </section>
 <section class="card" id="growth"><h2>Growth over time</h2>
 <p id="period">Loading daily totals…</p>
-<div><span class="mint">● Page views</span>　<span class="violet">● GitHub ZIP requests</span></div>
+<div><span class="mint">● Page views</span>　<span class="violet">● Website ZIP downloads</span></div>
 <div id="plot"></div>
-<details hidden><summary>Daily totals</summary><table><thead><tr><th>Date (UTC)</th><th>Views</th><th>ZIP requests</th></tr></thead><tbody></tbody></table></details>
+<details hidden><summary>Daily totals</summary><table><thead><tr><th>Date (UTC)</th><th>Views</th><th>Website ZIP downloads</th></tr></thead><tbody></tbody></table></details>
 </section>
 <p>Counts are approximate. Browser restrictions, automated traffic and reporting delays can affect them.</p>
 <div class="actions"><a href="https://github.com/antonbwxp-blip/Singlight/releases">GitHub releases</a><a href="https://abacus.jasoncameron.dev/get/antonbwxp-blip.github.io/singlightviews">Raw page-view count</a></div></main>
-<script src="stats.js?v=4" defer></script><script type="module" src="audience.mjs?v=4"></script></body></html>
+<script src="stats.js?v=5" defer></script><script type="module" src="audience.mjs?v=4"></script></body></html>

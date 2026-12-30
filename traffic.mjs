@@ -48,7 +48,7 @@ export function destination(url){
     if(!path||path==='/')return 'github';
     if(path==='/releases')return 'releases';
     if(/^\/releases\/tag\/v\d/.test(path))return 'release';
-    if(/^\/releases\/download\/v[\d.]+\/Singlight-Studio-[\d.]+-Windows-x64\.zip$/.test(path))return 'windows';
+    if(/^\/releases\/download\/v[\d.]+\/Singlight-Studio-[\d.]+-Web-Windows-x64\.zip$/.test(path))return 'windows';
     if(/^\/releases\/download\/v[\d.]+\/Singlight-Studio-[\d.]+-Source\.zip$/.test(path))return 'source';
   }
   if(url.origin!==site||!url.pathname.startsWith('/Singlight/'))return;

@@ -3,7 +3,7 @@ import {classify,destination,measure,counter,countries,countable} from '../traff
 import {readFile} from 'node:fs/promises';
 const root='https://antonbwxp-blip.github.io/Singlight/';
 const page=new URL(root);
-const app='https://github.com/antonbwxp-blip/Singlight/releases/download/v3.1.11/Singlight-Studio-3.1.11-Windows-x64.zip';
+const app='https://github.com/antonbwxp-blip/Singlight/releases/download/v3.1.11/Singlight-Studio-3.1.11-Web-Windows-x64.zip';
 const ref='https://l.facebook.com/redirect?private-data';
 assert.equal(classify(page,ref),'facebook');
 assert.equal(classify(new URL(root+'?src=fb04'),ref),'fb04');
@@ -17,7 +17,8 @@ assert.equal(classify(page,'https://github.com/antonbwxp-blip/'),'github');
 assert.equal(classify(page,'https://www.linkedin.com/'),'linkedin');
 assert.equal(classify(page,'https://youtu.be/abc'),'youtube');
 assert.equal(destination(new URL(app)),'windows');
-assert.equal(destination(new URL(app.replace('Windows-x64','Source'))),'source');
+assert.equal(destination(new URL(app.replace('-Web-', '-'))),undefined);
+assert.equal(destination(new URL(app.replace('Web-Windows-x64','Source'))),'source');
 assert.equal(destination(new URL(app.replace('github.com','example.com'))),undefined);
 assert.equal(destination(new URL('https://www.linkedin.com/in/anton-rogachevski-79a778129/')),'linkedin');
 assert.equal(destination(new URL(root+'#learn')),'lesson');

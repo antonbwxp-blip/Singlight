@@ -37,9 +37,9 @@ jobs:
           except Exception:
               print('::warning::No page view sample today')
           releases=json.loads(gh('releases?per_page=100','--paginate','--slurp'))
-          totals=[a['download_count'] for page in releases for r in page if not r['draft'] for a in r['assets'] if re.fullmatch(r'Singlight-Studio-[0-9.]+-Windows-x64\.zip',a['name'])]
+          totals=[a['download_count'] for page in releases for r in page if not r['draft'] and not r['prerelease'] for a in r['assets'] if re.fullmatch(r'Singlight-Studio-[0-9.]+-Web-Windows-x64\.zip',a['name'])]
           if not totals: raise ValueError('Missing releases')
-          row['downloads']=sum(totals)
+          row['webDownloads']=sum(totals)
           rows.append(row)
           content=base64.b64encode((json.dumps(rows,indent=2)+'\n').encode()).decode()
           if content!=''.join(doc['content'].split()):
