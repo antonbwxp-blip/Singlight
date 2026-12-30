@@ -1,7 +1,7 @@
 {
-  "version": "3.1.52",
-  "run": "50869185641",
-  "sha": "25f686280a7b76a43bcec596a8470d74a7602524",
-  "digest": "sha256:bc9cf1962c9efadacf7c22760a427d4e937388493642cb3421eb4dbb75ec14ae",
-  "notes": "Changing the singing key now gives held notes and drum hits separate treatment to reduce wobble and keep the beat steady. Allow a few seconds for the change. In Vocal studio, turn on Mute mic between lyrics to quiet the gaps while the music plays. Best take combines stronger phrases from the same song and key. Uncheck it to hear your selected recording alone. Use the Takes list to replay a take, remove one or clear the list. Exported files stay on disk. Record and Live lyrics now remember their listening volumes separately. Export the takes you want to keep before closing Singlight."
+  "version": "3.1.505",
+  "run": "52690276408",
+  "sha": "03a37d5536f200095907ca2e49969bb27b045681",
+  "digest": "sha256:a5e06ef8218a009a49cc17d1c631911f023b03d99f9fc4d8e0afcf86d4cdd385",
+  "notes": "Match FX is now in Vocal studio under Essentials. It follows changes in the original singer\u2019s stereo width, reverb and echoes, then applies them to your voice. Mastered keeps the full take. Trimming affects only Mix, and key suggestions now give quieter low notes more weight."
 }

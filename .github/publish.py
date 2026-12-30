@@ -58,6 +58,7 @@ if pinned:
 tag = 'v'+version
 prefix = 'Singlight-Studio-'+version
 binary = Path(prefix+'-Windows-x64.zip')
+web = Path(prefix+'-Web-Windows-x64.zip')
 source = Path(prefix+'-Source.zip')
 with binary.open('wb') as out:
     subprocess.run(['gh','api',root+'actions/artifacts/'+str(asset['id'])+'/zip'],stdout=out,check=True)
@@ -87,7 +88,8 @@ with zipfile.ZipFile(binary) as z, zipfile.ZipFile(source,'w',zipfile.ZIP_DEFLAT
 page = Path('index.html').read_text()
 old = re.search(r'"softwareVersion":"(\d+\.\d+\.\d+)"',page)[1]
 check(tuple(map(int,version.split('.'))) >= tuple(map(int,old.split('.'))), 'Refusing a downgrade')
-page = page.replace(old,version)
+# Keep the original name for installed updaters and automated verification.
+page = page.replace(old,version).replace(binary.name, web.name)
 tutorial = re.sub(r'Windows · Singlight [0-9.]+','Windows · Singlight '+version,Path('tutorial.html').read_text())
 check('Windows · Singlight '+version in tutorial, 'Missing tutorial version')
 page = re.sub(r'Windows x64 · [\d.]+ MiB',f'Windows x64 · {binary.stat().st_size/1048576:.1f} MiB',page)
@@ -98,9 +100,9 @@ if notes:
 guide = guide.replace('\r\n','\n').replace(version+' TEST',version,1)
 guide = guide.replace('\n\n','\n\nSelf-signed Windows build. Windows may show an unknown publisher warning. The ZIP retains TEST labels.\n\n',1)
 guide = re.sub(r'If you downloaded the Start EXE.*?For the ZIP, extract','Extract',guide,flags=re.S)
-for file in (binary,source):
+for file in (web,source):
     check(f'/releases/download/{tag}/{file}' in page,'Missing download link')
-    print(file,digest(file))
+    print(file,digest(binary if file==web else file))
 check('unknown publisher' in page and 'Self-signed' in page, 'Missing signing notice')
 with open(os.environ['GITHUB_OUTPUT'],'a') as output:
     print('run='+rid,file=output)
@@ -137,6 +139,16 @@ for f in (binary,source):
     check(item['digest']==digest(f),'Release checksum mismatch')
     subprocess.run(['curl','-fsSL','--retry','4','--retry-all-errors','-o','public.zip',item['browser_download_url']],check=True)
     check(digest('public.zip')==digest(f),'Public download mismatch')
+# GitHub records downloads per asset. Check the website copy by metadata
+# so release verification never increments the website download counter.
+if not any(a['name']==web.name for a in latest['assets']):
+    web.hardlink_to(binary)
+    gh('release','upload',tag,str(web))
+uploaded = api('releases/'+str(latest['id']))['assets']
+item, = [a for a in uploaded if a['name']==web.name]
+check(item['state']=='uploaded' and item['digest']==asset['digest'] and
+      item['size']==binary.stat().st_size and item['browser_download_url'] in page,
+      'Website download mismatch')
 base = os.environ['GITHUB_SHA']
 tree = api('git/commits/'+base)['tree']['sha']
 entries = [dict(path=name,mode='100644',type='blob',content=body) for name,body in [('index.html',page),('tutorial.html',tutorial),('studio-guide.txt',guide)]]
@@ -151,8 +163,8 @@ site = api('pages')['html_url'].rstrip('/')+'/'
 for delay in (5,10,15,20,30,45,60,90):
     time.sleep(delay)
     response = subprocess.run(['curl','-fsSL','--max-time','20',site+'?build='+commit+'&attempt='+str(delay)],capture_output=True)
-    if response.returncode == 0 and f'/releases/download/{tag}/{binary}' in response.stdout.decode('utf-8',errors='replace'):
+    if response.returncode == 0 and f'/releases/download/{tag}/{web}' in response.stdout.decode('utf-8',errors='replace'):
         break
 else:
     raise SystemExit('Public download link has not appeared on Pages. Retry this job to check deployment.')
-print('Verified website and both public downloads:',site)
+print('Verified website links, website asset checksum and both public downloads:',site)
