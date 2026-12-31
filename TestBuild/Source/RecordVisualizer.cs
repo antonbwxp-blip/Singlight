@@ -95,11 +95,21 @@ namespace VoiceRoom {
  // The stage and MP4 encoder both supply an audio clock. No animation timer
  // or independent microphone feed is needed, including while recording.
  internal sealed class MusicBackdrop : FrameworkElement {
-    internal static readonly string[] Styles={"Off","Silk Waves","Starfield","Echo Rings","Northern Lights","Fireflies","Pulse Bars","Running Road","Shooting Stars"};
+    internal const string EchoRings="Echo Rings";
+    internal static readonly string[] Styles={"Off","Silk Waves","Starfield",EchoRings,"Northern Lights","Fireflies","Pulse Bars","Running Road","Shooting Stars"};
     const int Waves=1,Field=2,Rings=4,Northern=8,Flies=16,Bars=32,Road=64,Meteors=128,Landscape=256;
     int sceneId,density;
     double bass;
     ConcertScene scene;
+#if PARTCHECK
+    internal Vector EyeShift{get{return scene.EyeShift;}}
+    internal double EyeGlow{get{return scene.EyeGlow;}}
+#endif
+    internal bool IsHellscape{get{return sceneId==ConcertScene.Hellscape;}}
+    internal void SetEye(Vector offset,double glow){
+        if(!IsHellscape||scene.EyeShift==offset&&scene.EyeGlow==glow)return;
+        scene.EyeShift=offset;scene.EyeGlow=glow;InvalidateVisual();
+    }
     const double RingStrength=.40;
     internal static int Parse(string names){
         int mask=0;

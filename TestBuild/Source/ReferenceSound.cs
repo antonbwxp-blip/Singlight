@@ -341,6 +341,27 @@ namespace VoiceRoom {
         double character=EaseCue((raspy/(double)Math.Max(50,active)-.06)/.09);
         // Blend phrase-level evidence with sustained local rasp. Use the song
         // clock for both ramps, so scrubbing and parallel exports agree.
+        // A distorted vocal can resolve into a very regular, loud vowel.
+        // Its fundamental masks the grit for a few cycles. Only carry an
+        // established rasp across a continuous, strong note, never a rest.
+        var carry=new float[Level.Length];
+        double history=0,held=0;
+        int sinceRasp=0;
+        for(int k=0;k<Level.Length;k++){
+            double level=Level[k]/typical;
+            double bite=edges[k]/Math.Max(.001,Level[k]);
+            double support=EaseCue((level-.21)/.40)*EaseCue((bite-.29)/.15);
+            double roughTail=EaseCue((level-.19)/.28)*rough[k];
+            double sustain=Math.Max(support,roughTail);
+            history+=(raspLevel[k]-history)*.083;
+            if(level<.11)history*=.45;
+            sinceRasp=raspLevel[k]>.4||roughTail>.45?0:sinceRasp+1;
+            // A pitched continuation can bridge at most half a second
+            // before release, even if the following clean note is loud.
+            if(sinceRasp>25)sustain=0;
+            held=Math.Max(EaseCue((history-.43)/.32),held*(.885+.111*sustain));
+            carry[k]=(float)(held*.96);
+        }
         var phrase=rough;
         Array.Copy(raspLevel,phrase,phrase.Length);
         SmoothCue(phrase,edges,88);
@@ -353,7 +374,7 @@ namespace VoiceRoom {
             double strength=power[k]*(.8*context+.60*character*(1-context));
             // A single bright accent (even one second) cannot establish a belt.
             double sustained=.72*EaseCue((belt[k]-.47)/.29);
-            texture[k]=(float)Math.Max(sustained,Math.Max(strength,.96*local));
+            texture[k]=(float)Math.Max(carry[k],Math.Max(sustained,Math.Max(strength,.96*local)));
         }
         SmoothCue(texture,edges,28);
         SmoothCue(delivery,edges,12);

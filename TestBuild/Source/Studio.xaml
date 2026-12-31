@@ -1431,6 +1431,11 @@
       <Button x:Name="ResetPosition" DockPanel.Dock="Right" Width="48" Height="28" FontSize="13" Padding="0" Margin="8,0,0,0" Foreground="{DynamicResource SlUiAccentText}" Background="{DynamicResource SlTray}" ToolTip="Reset vertical position to 50%" AutomationProperties.Name="Reset vertical position"/>
       <Slider x:Name="LyricPosition" Minimum="5" Maximum="95" Value="50" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="5" AutomationProperties.Name="Vertical lyric position in percent"/>
      </DockPanel>
+     <DockPanel Margin="0,10,0,0" ToolTip="Set the gap between lyric lines in the preview and video. Right-click to restore 100%.">
+      <TextBlock Text="Line spacing" VerticalAlignment="Center" FontSize="14" Margin="0,0,12,0"/>
+      <Button x:Name="ResetLineSpacing" DockPanel.Dock="Right" Width="48" Height="28" FontSize="13" Padding="0" Margin="8,0,0,0" Foreground="{DynamicResource SlUiAccentText}" Background="{DynamicResource SlTray}" ToolTip="Reset line spacing to 100%" AutomationProperties.Name="Reset lyric line spacing"/>
+      <Slider x:Name="LineSpacing" Minimum="60" Maximum="140" Value="100" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="5" AutomationProperties.Name="Lyric line spacing in percent"/>
+     </DockPanel>
      <CheckBox x:Name="OuterGlow" Margin="0,12,0,0" HorizontalAlignment="Left" VerticalContentAlignment="Center" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlUiAccentText}" ToolTip="Light follows the sung words, pulses with the music and fades behind the fill.">Outer glow</CheckBox>
      <DockPanel x:Name="OutlineOptions" Margin="0,10,0,0" ToolTip="Adjust the black outline around each letter in Live lyrics and Record. Simple keeps the text plain.">
       <TextBlock Text="Letter outline" VerticalAlignment="Center" FontSize="14" Margin="0,0,12,0"/>
@@ -1443,6 +1448,7 @@
       <DockPanel>
        <TextBlock Text="Ball size" FontSize="14" VerticalAlignment="Center"/>
        <Grid Width="22" Margin="6,0,4,0">
+        <Image x:Name="PentagramSample" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"/>
         <Border x:Name="BallSample" Background="{DynamicResource SlAccent}" CornerRadius="12" VerticalAlignment="Center" HorizontalAlignment="Center">
          <Ellipse>
           <Ellipse.Fill>

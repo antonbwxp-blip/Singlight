@@ -1,8 +1,8 @@
-Singlight Studio 3.1.523 TEST
+Singlight Studio 3.1.529 TEST
 
-Dark Red now has a Hellscape show with moving lava, drifting embers and glowing lyrics. Switch it off in Lyric graphics to bring back the record. Try Artist Colors under Settings > Color scheme > Experimental to match the studio to each song's artwork. Starfield has softer trails, and you can now adjust how far and how fast the record and lyrics shake.
+Choose Dark Red for Hellscape, where a glowing pentagram spins as it bounces over the words and a tower's eye reacts to intense vocals. In Record, open Lyric graphics to adjust line spacing, shake speed and movement, or switch off Hellscape to bring back the record. Artist Colors is now an official theme that matches the studio to each song's artwork.
 
-The Live lyrics editor includes six offline typefaces. Font credits and licenses are in Source\LyricFontLicenses.txt.
+The Live lyrics editor includes offline typefaces. Font credits and licenses are in Source\LyricFontLicenses.txt.
 
 In Live lyrics, choose Keep second singer to make a new project with their vocals in the instrumental and only your words on screen. Your original project and takes stay untouched. Paste a color palette in Customize to try a new look. Listening Room now has softer TV lettering and a clock that follows playback. New installations start in Mono White.
 

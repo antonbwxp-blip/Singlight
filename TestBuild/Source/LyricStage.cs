@@ -25,6 +25,7 @@ namespace VoiceRoom {
                 new System.Windows.Media.FontFamily(System.IO.Packaging.PackUriHelper.Create(new Uri("application:///")),"./lyricfonts/#"+name);
         }
         internal FontWeight At(int size){
+            if(Name=="Grenze Gotisch")return FontWeights.SemiBold;
             if(size>=lightAt)return FontWeights.Light;
             return size<=20?Weight:FontWeights.Normal;
         }
@@ -55,12 +56,14 @@ namespace VoiceRoom {
         if(string.IsNullOrWhiteSpace(key))return null;
         return All.FirstOrDefault(f=>string.Equals(key,f.Key,StringComparison.OrdinalIgnoreCase));
     }
-    internal static LyricFontChoice Current{get{return Resolve(Preferences.Data.LyricFont);}}
+    internal static LyricFontChoice Current{get{return Resolve(Preferences.Data.ActiveLyricFont);}}
     static LyricFontChoice[] Build(){
         var list=new System.Collections.Generic.List<LyricFontChoice>();
         list.Add(new LyricFontChoice{Name="Use song font",Example=""});
         foreach(var f in SheetTypeface.All.Where(x=>x.Name!="Match Record"))
             list.Add(new LyricFontChoice{Name=f.Name,Face=f.Face,Bundled=f,Example="Sing  שיר"});
+        var gothic=new SheetTypeface("Grenze Gotisch",1.12,.23);
+        list.Add(new LyricFontChoice{Name=gothic.Name,Face=gothic.Face,Bundled=gothic,Example="Sing"});
         int next=list.Count;
         foreach(var family in System.Windows.Media.Fonts.SystemFontFamilies.OrderBy(x=>x.Source,StringComparer.CurrentCultureIgnoreCase)){
             var name=family.Source;
@@ -511,10 +514,57 @@ namespace VoiceRoom {
             reversed=rtl!=(FlowDirection==FlowDirection.RightToLeft);
             InvalidateVisual();
         }
+        // Lava has one light source across all singers. Paint its blurred
+        // glyph mask in one pass, so two translucent edges never meet at a
+        // word boundary. The leading edge travels through half the space
+        // on either side, even if the next word has a different duration.
+        bool DrawLava(DrawingContext dc){
+            var boxes=row.Boxes;
+            var current=boxes[index];
+            if(reversed||current.IsEmpty||current.Width<=0)return false;
+            // Mixed-direction runs may be disjoint. Retain per-word lighting
+            // for those runs rather than illuminating unsung text.
+            for(int i=1;i<boxes.Length;i++){
+                if(boxes[i].IsEmpty||boxes[i-1].IsEmpty)return false;
+                if(Math.Abs(boxes[i].Top-boxes[i-1].Top)<1&&boxes[i].Left<boxes[i-1].Left)return false;
+            }
+            double start=current.Left,stop=current.Right;
+            if(index>0&&Math.Abs(boxes[index-1].Top-current.Top)<1)
+                start=(start+boxes[index-1].Right)*.5;
+            if(index+1<boxes.Length&&Math.Abs(boxes[index+1].Top-current.Top)<1)
+                stop=(stop+boxes[index+1].Left)*.5;
+            else stop+=margin;
+            double front=start+(stop-start)*fraction;
+            double pulse=.5+.5*Math.Cos(clock*4.1-front*.018);
+            double brightness=stage.outerGlow?.90*(stage.paperInk?.40:1)*(.63+.32*pulse+.54*power):stage.paperInk?.17:.48;
+            brightness*=1-Fade((clock-stage.display.Words[row.Last].End)/.32);
+            if(index==0)brightness*=Fade(fraction*12);
+            beam.StartPoint=new Point(front-margin*(2.7+power*2.2),0);
+            beam.EndPoint=new Point(front+margin*.65,0);
+            var c=embers.Color;
+            baseLight.Color=Color.FromArgb(180,c.R,c.G,c.B);
+            peak.Color=Color.FromRgb(255,85,12);
+            end.Color=Color.FromArgb(0,c.R,c.G,c.B);
+            beam.Opacity=Math.Min(1,brightness);
+            double top=area.Top,bottom=area.Bottom;
+            // On wrapped exports divide only in the empty interline space.
+            for(int i=0;i<boxes.Length;i++){
+                if(boxes[i].Top<current.Top-1)top=(boxes[i].Bottom+current.Top)*.5;
+                if(boxes[i].Top>current.Top+1){bottom=(current.Bottom+boxes[i].Top)*.5;break;}
+            }
+            if(top>area.Top){
+                dc.PushOpacity(Math.Min(1,brightness*.70));
+                dc.DrawRectangle(embers,null,new Rect(area.X,area.Y,area.Width,top-area.Y));
+                dc.Pop();
+            }
+            dc.DrawRectangle(beam,null,new Rect(area.X,top,area.Width,bottom-top));
+            return true;
+        }
         protected override void OnRender(DrawingContext dc){
             if(index<0)return;
             dc.PushOpacityMask(mask);
             bool lava=stage.effect=="Lava";
+            if(lava&&DrawLava(dc)){dc.Pop();return;}
             for(int i=0;i<=index;i++){
                 var box=row.Boxes[i];
                 if(box.IsEmpty||box.Width<=0)continue;
@@ -621,11 +671,40 @@ namespace VoiceRoom {
             if(Halo!=null)Halo.Opacity=Line.Opacity;
         }
     }
+    // One unfilled, continuous stroke leaves the five crossings visible.
+    internal static DrawingImage Pentagram(Color ink){
+        var star=new StreamGeometry();
+        using(var path=star.Open()){
+            for(int i=0;i<5;i++){
+                double angle=Math.PI*(.5+.8*i);
+                var p=new Point(Math.Cos(angle),Math.Sin(angle));
+                if(i==0)path.BeginFigure(p,false,true);
+                else path.LineTo(p,true,false);
+            }
+        }
+        var art=new DrawingGroup();
+        using(var dc=art.Open()){
+            var glow=new RadialGradientBrush();
+            glow.GradientStops.Add(new GradientStop(Color.FromArgb(148,255,58,0),0));
+            glow.GradientStops.Add(new GradientStop(Color.FromArgb(85,255,44,0),.64));
+            glow.GradientStops.Add(new GradientStop(Color.FromArgb(0,255,36,0),1));
+            dc.DrawEllipse(glow,null,new Point(),1.50,1.50);
+            var rim=new SolidColorBrush(Blend(ink,Color.FromRgb(255,87,17),.76));
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(211,32,1,0)),new Pen(rim,.092),new Point(),1.04,1.04);
+            var hot=new LinearGradientBrush(Blend(ink,Color.FromRgb(255,216,111),.85),rim.Color,90);
+            dc.DrawGeometry(null,new Pen(new SolidColorBrush(Color.FromArgb(108,255,48,0)),.31){LineJoin=PenLineJoin.Round},star);
+            dc.DrawGeometry(null,new Pen(hot,.148){LineJoin=PenLineJoin.Round},star);
+        }
+        var image=new DrawingImage(art);
+        image.Freeze();
+        return image;
+    }
     // The overlay follows the actual typeset runs, including RTL, word wrap,
     // and the carousel's current scale. It never contributes to line layout.
     sealed class CueLight:FrameworkElement {
         readonly LyricStage stage;
         Brush tint,glass,mist,softShadow;
+        DrawingImage pentagram;
         Pen filament,reflection,halo;
         // Two broken filaments wind around the core. The bends travel along
         // the wire independently of the tips. No random jumps between frames.
@@ -679,6 +758,7 @@ namespace VoiceRoom {
             if(tint==ink&&tintColor==ink.Color&&reflectionColor==StudioColors.StageLight)return;
             reflectionColor=StudioColors.StageLight;
             tintColor=ink.Color;
+            pentagram=null;
             tint=ink;var c=ink.Color;
             var ball=new RadialGradientBrush{GradientOrigin=new Point(.30,.23),Center=new Point(.47,.42),RadiusX=.58,RadiusY=.58};
             ball.GradientStops.Add(new GradientStop(reflectionColor,0));
@@ -714,6 +794,33 @@ namespace VoiceRoom {
         }
         void DrawBall(DrawingContext dc,Point center,double rx,double ry,double soft,double strands,double time){
             if(rx<=0||ry<=0)return;
+            if(stage.backdrop.IsHellscape){
+                if(pentagram==null)pentagram=Pentagram(tintColor);
+                // Leave room for the open star at small sizes. Anchor its lower
+                // rim to the same moving contact point as the round cue.
+                double scaleFactor=2.48+.95*Fade((1-Preferences.Data.CueBallPercent*.01)/.5);
+                double x=rx*scaleFactor,y=ry*scaleFactor;
+                center.Y+=ry-y*1.08;
+                if(strands>0){
+                    PrepareExpression();
+                    double reach=1+.55*Fade(strands/.86);
+                    dc.PushOpacity(Fade(strands/.64));
+                    dc.PushTransform(new MatrixTransform(x*reach,0,0,y*reach,center.X,center.Y));
+                    foreach(var strand in Filament.At(time))strand.Draw(dc,filament,reflection,halo,mist);
+                    dc.Pop();dc.Pop();
+                }
+                dc.PushOpacity(1-.38*soft);
+                // One turn per eight seconds of song time. Rotate before
+                // applying the landing squash so the rim never wobbles.
+                var pose=Matrix.Identity;
+                pose.Rotate((time%8)*45);
+                pose.Scale(x,y);
+                pose.Translate(center.X,center.Y);
+                dc.PushTransform(new MatrixTransform(pose));
+                dc.DrawImage(pentagram,new Rect(-1.5,-1.5,3,3));
+                dc.Pop();dc.Pop();
+                return;
+            }
             if(soft==0&&strands==0){dc.DrawEllipse(glass,null,center,rx,ry);return;}
             PrepareExpression();
             // The strands emerge from the glass. Increase their reach at
@@ -759,8 +866,11 @@ namespace VoiceRoom {
         }
         // Power reinforces a rough vocal, but even a loud clean note cannot
         // trigger vibration by itself. Anchor the cue on the glyph at contact.
+        internal static double ShakeEnergy(double intensity,double strands){
+            return Fade((strands+.23*Math.Max(0,intensity)-.46)/.37);
+        }
         internal static Vector Tremor(double now,double intensity,double strands,double flight,double radius){
-            double energy=Fade((strands+.23*Math.Max(0,intensity)-.46)/.37);
+            double energy=ShakeEnergy(intensity,strands);
             if(energy==0||flight<=0||radius<=0)return new Vector();
             double amplitude=energy*Fade(flight/.35)*Math.Min(2.35,radius*1.30);
             // All three layers sample the same song clock. Only the vibration rate changes.
@@ -932,6 +1042,7 @@ namespace VoiceRoom {
     FontFamily family;
     double progress=-1;
     readonly LinearGradientBrush bg=new LinearGradientBrush();
+    readonly TranslateTransform lyricOffset=new TranslateTransform();
     readonly Viewbox holder=new Viewbox{Stretch=Stretch.Uniform,StretchDirection=StretchDirection.Both};
     readonly Grid body=new Grid();
     // Keep the original photo shared by the preview and parallel UHD renderers.
@@ -1999,7 +2110,7 @@ namespace VoiceRoom {
         lightCue=new CueLight(this);
         layers.Children.Add(lyrics);layers.Children.Add(lightCue);
         lyricBlock.Children.Add(countSlot);lyricBlock.Children.Add(layers);
-        holder.Child=lyricBlock;Background=bg;
+        holder.Child=lyricBlock;holder.RenderTransform=lyricOffset;Background=bg;
         body.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         body.RowDefinitions.Add(new RowDefinition());
         band.ColumnDefinitions.Add(new ColumnDefinition());
@@ -2058,7 +2169,7 @@ namespace VoiceRoom {
         if(score!=null&&tv.Visibility!=Visibility.Visible&&band.Visibility==Visibility.Visible&&cover.RenderSize.Height>0){
             // Measure the lyric block after the Viewbox has scaled and centered
             // the text. Moving only the drawing keeps the lyric layout unchanged.
-            double cue=style==VideoStyle.NoLyrics?body.RenderSize.Height:lyricBlock.TranslatePoint(new Point(),body).Y;
+            double cue=style==VideoStyle.NoLyrics?body.RenderSize.Height:lyricBlock.TranslatePoint(new Point(),body).Y-lyricOffset.Y;
             double diameter=cover.RenderSize.Height;
             double center=band.Margin.Top+diameter/2;
             double safeTop=LiveControls&&body.RenderSize.Width<1050?57:0;
@@ -2075,6 +2186,18 @@ namespace VoiceRoom {
             lyricUnit=unit;
             if(unit>.0001){
                 double limit=body.ActualHeight;
+                // Translate after the Viewbox has fit the text. Both zoom and
+                // the background anchor stay fixed while the slider moves.
+                origin-=lyricOffset.Y;
+                double shift=0;
+                if(tv.Visibility!=Visibility.Visible&&style!=VideoStyle.NoLyrics){
+                    double down=Math.Max(0,limit-origin-lyrics.Height*unit);
+                    double up=Math.Max(0,origin-(Karaoke?62:0)*unit);
+                    double fraction=Math.Max(-1,Math.Min(1,(score.Height-50)/45));
+                    shift=fraction*(fraction<0?Math.Min(up,limit*.44):down);
+                }
+                lyricOffset.Y=shift;
+                origin+=shift;
                 if(tv.Visibility==Visibility.Visible){
                     // Clip incoming lines at the glass, even during a rapid seek.
                     var screen=Television.Frame(body.ActualWidth,body.ActualHeight,tv.Export);
@@ -2094,7 +2217,15 @@ namespace VoiceRoom {
         }
         return result;
     }
-    internal void RepositionLyrics(){Place();}
+    internal void RepositionLyrics(){
+        if(tv.Visibility==Visibility.Visible)Place();
+        InvalidateArrange();
+    }
+    internal void RefreshLineSpacing(){
+        if(active==null||progress<0)return;
+        PositionRows();
+        lightCue.InvalidateVisual();
+    }
     void Place(){
         if(score==null)return;
         double w=ActualWidth,h=ActualHeight;
@@ -2137,10 +2268,9 @@ namespace VoiceRoom {
         double available=w;
         if(duet)side=Math.Min(side,Math.Max(64,Math.Floor((available-152)/1.26)));
         double slack=Math.Max(0,space-side*1.32-w*.33-2*extraHeight*available/WidthUnits);
-        double shift=(score.Height-50)*Math.Max(0,h-150)/100;
-        double top=buttons+side*.137+slack*.34+Math.Max(0,shift);
+        double top=buttons+side*.137+slack*.34;
         double gap=Math.Max(12,side*.14)+slack*.09;
-        double bottom=Math.Max(6,h*.014)+slack*.57+Math.Max(0,-shift);
+        double bottom=Math.Max(6,h*.014)+slack*.57;
         double limit=Math.Max(0,(h-top-gap-bottom)*.53);
         side=Math.Floor(Math.Min(side,limit));
         band.Visibility=side>=62?Visibility.Visible:Visibility.Collapsed;
@@ -2323,6 +2453,7 @@ namespace VoiceRoom {
         DeckOff();
         StopMotion();
         MoveRecord(new Vector());
+        backdrop.SetEye(new Vector(),0);
         score=a;previous=-1;runs=null;
         var option=FillOptions.FirstOrDefault(o=>o.Name==Preferences.Data.ActiveEffect)??FillOptions[1];
         effect=option.Name;
@@ -2499,13 +2630,15 @@ namespace VoiceRoom {
         Color label=themed||StudioColors.Customized("RecordPaper")?StudioColors.Get("RecordPaper").Color:
             StudioColors.LabelPaper(glow,secondInk.Color,paper);
         Color logo=themed||StudioColors.Customized("RecordLogo")?StudioColors.Get("RecordLogo").Color:StudioColors.LabelLogo(label);
-        cover.Palette(glow,secondInk.Color,paper,preview,label,logo,StudioColors.Get("Vinyl").Color);
+        // The second singer may need an additional cue color on monochrome artwork.
+        var reflection=Preferences.Data.ThemeBasis==ArtistColors.Name?StudioColors.Get("Second").Color:secondInk.Color;
+        cover.Palette(glow,reflection,paper,preview,label,logo,StudioColors.Get("Vinyl").Color);
         lightCue.InvalidateVisual();
         string[] shades=new[]{"","4C2B42 302237 654738","1B3146 182031 244466","1A1B27 1C1E29 151620","244E50 202A43 453568"}[Math.Max(0,Math.Min(4,a.Color))].Split(' ');
         string[] palette={"AccentWash","Panel","SecondWash"};
         bg.GradientStops.Clear();
         for(int i=0;i<3;i++)bg.GradientStops.Add(new GradientStop(scene>0?ConcertScene.Tone(scene,3):themed?StudioColors.Get(palette[i]).Color:(Color)ColorConverter.ConvertFromString("#"+shades[i]),i*.5));
-        backdrop.Configure(Preferences.Data.ActiveOverlays(),glow,secondInk.Color,paper,bg,preview,scene,sceneDensity);
+        backdrop.Configure(Preferences.Data.ActiveOverlays(),glow,reflection,paper,bg,preview,scene,sceneDensity);
     }
     // Measure rests on the complete score. Filtering out the other singer
     // must not turn a sung verse into an instrumental break.
@@ -2758,6 +2891,7 @@ namespace VoiceRoom {
         double distance=(x<1?ramp*x*x*x*(1-.5*x):edge-.5*ramp)/(1-ramp);
         return t<.5?distance:1-distance;
     }
+    bool RiseFromFloor{get{return RecordViewer&&backdrop.IsHellscape&&style==VideoStyle.Karaoke;}}
     void Scroll(double seconds){
         double t=1;
         if(finished!=null){
@@ -2767,6 +2901,9 @@ namespace VoiceRoom {
             t=Glide((seconds-began)/span);
         }else if(StartsSection(left)){
             t=Glide((seconds-revealAt[left])/(fadeLead[left]==LongLead?1.4:.65));
+        }else if(left==0&&RiseFromFloor&&display.Words[0].Start>=.35){
+            // Even a short intro can have an entrance. Never delay the first word.
+            t=Glide(seconds/Math.Min(.82,display.Words[0].Start));
         }
         double tail=0;
         if(coming==null){
@@ -2788,11 +2925,17 @@ namespace VoiceRoom {
     }
     void PositionRows(){
         double t=progress;
+        // Move the row centers, never the font or its measured wrapping.
+        // Keep the lower row on screen even in very wide previews.
+        double spacing=.65*(Math.Max(60,Math.Min(140,Preferences.Data.LineSpacingPercent))-100);
+        double lower=Math.Min(spacing*.5,Math.Max(0,stageBottom-lyrics.Height));
+        double upper=lower-spacing;
         if(style==VideoStyle.Lyrics){
             // Audience videos have no word fill. Move the two rows together at
             // constant type size so the preview becomes the lead without a
             // jump in position, text hinting or scale at the row boundary.
-            const double leadY=67,step=65,preview=.58;
+            const double preview=.58;
+            double leadY=67+upper,step=65+spacing;
             double entry=finished==null?16:step;
             double light=WaitingOpacity+(1-WaitingOpacity)*readiness;
             if(leaving!=null)leaving.Position(0,0,0);
@@ -2805,8 +2948,8 @@ namespace VoiceRoom {
         bool first=finished==null,second=!first&&leaving==null;
         // On Record, the next phrase slides into focus at the same size.
         // Otherwise a new line break can make a larger setting look smaller.
-        double center=90+extraHeight*.5,opening=62+extraHeight*.5;
-        double start=(second?127:155)+1.5*extraHeight;
+        double center=90+extraHeight*.5+upper,opening=62+extraHeight*.5+upper;
+        double start=(second?127:155)+1.5*extraHeight+lower;
         double history=.61*54/(54+extraHeight);
         double previewScale=RecordViewer?1:.68;
         // In Record and karaoke exports a sung phrase recedes during the handoff.
@@ -2837,14 +2980,17 @@ namespace VoiceRoom {
                 finished.Position(y+(artworkEdge-y)*depart,(1-(1-history)*t)*(1-depart),1-.24*t);
             }
         }
-        double focus=first?opening+16*(1-t):start+(center-start)*t;
+        // The first two lines enter together, including after an instrumental.
+        double travel=first&&RiseFromFloor?Math.Max(0,stageBottom+4+active.ContentHeight*active.Zoom*.5-opening):16;
+        double focus=first?opening+travel*(1-t):start+(center-start)*t;
         double brightness=WaitingOpacity+(1-WaitingOpacity)*readiness;
         active.Position(focus+(artworkEdge-focus)*outro,(previewScale*(1-t)+t)*(1-outro),.67+.33*t,brightness);
         if(coming!=null){
             // Begin with the entire measured row below the stage. The stage
             // clip reveals real glyphs, including wrapped and RTL previews.
             double entry=Math.Max(start+54,stageBottom+2+coming.Line.DesiredSize.Height*coming.Zoom*previewScale*.5);
-            double target=(first?127:155)+1.5*extraHeight;
+            double target=(first?127:155)+1.5*extraHeight+lower;
+            if(first&&RiseFromFloor)entry=Math.Max(entry,target+travel);
             // Match the first frame of a short rest so the preview never flashes
             // bright and then dims again as it moves into the singing position.
             double preview=fadeLead[coming.First]>0?WaitingOpacity:.67;
@@ -2942,7 +3088,8 @@ namespace VoiceRoom {
             LightBand(0);
             FlowInk(before?current.Start:current.End,0,sweep.StartPoint.X==1);
         }
-        Vector artworkShake=new Vector();
+        Vector artworkShake=new Vector(),eyeShift=new Vector();
+        double eyeGlow=0;
         if(before||after)active.RestWord();
         else{
             // Only the active word changes. The audio position gives the same
@@ -2963,7 +3110,12 @@ namespace VoiceRoom {
                     double intensity=VocalGuide.VocalIntensity(seconds+.06);
                     double travel=edgeFade*(DefaultShakeAmount*movement)*Math.Min(.568974,active.Line.FontSize*.0192717);
                     tremor=CueLight.Tremor(seconds,intensity,strength,arc,1)*travel;
-                    artworkShake=CueLight.Tremor(seconds*ArtworkShakeRatio,intensity,strength,arc,1)*travel;
+                    if(backdrop.IsHellscape){
+                        // Reuse the exact word displacement, including the current
+                        // line's zoom. Only the luminous halo gets extra emphasis.
+                        eyeShift=tremor*(lyricUnit*active.Transform.Matrix.M11);
+                        eyeGlow=edgeFade*CueLight.ShakeEnergy(intensity,strength);
+                    }else artworkShake=CueLight.Tremor(seconds*ArtworkShakeRatio,intensity,strength,arc,1)*travel;
                 }
                 active.MoveWord(id-left,tremor);
             }else active.RestWord();
@@ -2990,6 +3142,7 @@ namespace VoiceRoom {
             pending.Offset=Math.Min(1,rim.Offset+(band?border*.44:.009));
         }
         MoveRecord(artworkShake);
+        backdrop.SetEye(eyeShift,eyeGlow);
         if(showBall||starry)lightCue.InvalidateVisual();
     }
  }

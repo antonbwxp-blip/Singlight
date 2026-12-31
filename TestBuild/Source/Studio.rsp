@@ -11,6 +11,8 @@
 /resource:TapeInk.ps,TapeInk.ps
 /resource:Studio.xaml,Studio.xaml
 /resource:Room.ico,Room.ico
+/resource:Claw.cur,Claw.cur
+/resource:ClawLink.cur,ClawLink.cur
 /win32icon:Room.ico
 /r:PresentationCore.dll
 /r:WindowsBase.dll

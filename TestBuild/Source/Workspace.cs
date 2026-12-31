@@ -11,6 +11,45 @@ using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace VoiceRoom {
+ // A routed query lets editing, resizing, dragging and the colour picker
+ // keep their own cursors. Never change the desktop or Mouse.OverrideCursor.
+ internal static class HellscapeCursor {
+    static Cursor pointer,link;
+    static bool installed,enabled,failed;
+    static Cursor Load(string name){
+        using(var stream=typeof(HellscapeCursor).Assembly.GetManifestResourceStream(name))
+            return new Cursor(stream,true);
+    }
+    internal static void Refresh(){
+        bool on=Preferences.Data.Hellscape&&!SystemParameters.HighContrast;
+        if(on==enabled||failed)return;
+        if(on&&!installed){
+            try{
+                pointer=Load("Claw.cur");
+                link=Load("ClawLink.cur");
+            }catch(Exception ex){
+                if(ex is OutOfMemoryException)throw;
+                if(pointer!=null)pointer.Dispose();
+                failed=true;
+                System.Diagnostics.Trace.WriteLine("Using standard cursors: "+ex.Message);
+                return;
+            }
+            var handler=new QueryCursorEventHandler(Query);
+            foreach(var type in new[]{typeof(Window),typeof(Popup),typeof(ContextMenu)})
+                EventManager.RegisterClassHandler(type,Mouse.QueryCursorEvent,handler,true);
+            installed=true;
+        }
+        enabled=on;
+        Mouse.UpdateCursor();
+    }
+    static void Query(object sender,QueryCursorEventArgs e){
+        if(!enabled||Mouse.OverrideCursor!=null)return;
+        if(e.Cursor==Cursors.Hand)e.Cursor=link;
+        else if(e.Cursor==Cursors.Arrow||e.Cursor==null)e.Cursor=pointer;
+        else return;
+        e.Handled=true;
+    }
+ }
  internal sealed class Snapshot {
     public Effects Fx;
     public int Noise=68,Voice=100,Music=65,Delay;
@@ -108,8 +147,16 @@ namespace VoiceRoom {
     public int CueBallPercent=100,LetterOutlinePercent=100;
     // New preference keys keep the previous local tuning from being applied twice.
     public int ShakeAmountPercent=100,ShakeRatePercent=100;
+    public int LineSpacingPercent=100;
     public bool OuterGlow;
     public string LyricFont="";
+    // An empty selection means use the song font. Only an unset preference
+    // inherits the current font or the default for the Hellscape show.
+    public string HellscapeFont;
+    internal string ActiveLyricFont{
+        get{return Hellscape?(HellscapeFont??(string.IsNullOrEmpty(LyricFont)?"Grenze Gotisch":LyricFont)):LyricFont;}
+        set{if(Hellscape)HellscapeFont=value;else LyricFont=value;}
+    }
     public string LyricEffect="Liquid Light";
     public string MusicBackground="Silk Waves";
     public List<string> DisabledShows=new List<string>();
@@ -142,11 +189,17 @@ namespace VoiceRoom {
     // Only explicit selections travel between scenes. Each signature effect
     // starts enabled on its own scene until the user switches it off there.
     internal string ActiveOverlays(){
+        // Keep the shared selection intact while the tower is on screen.
+        if(Hellscape)return (MusicBackdrop.Parse(MusicBackground)&MusicBackdrop.Parse(MusicBackdrop.EchoRings))!=0?MusicBackdrop.EchoRings:"Off";
         if(ConcertScene.Names[ActiveScene]=="Neon Road"&&!HideSceneRoad)return MusicBackground+"|Running Road";
         if(ConcertScene.Names[ActiveScene]=="Meteor Orbit"&&!HideOrbitStars)return MusicBackground+"|Shooting Stars";
         return MusicBackground;
     }
     internal void ChangeOverlay(string name,bool enabled){
+        if(Hellscape){
+            if(name==null&&!enabled)name=MusicBackdrop.EchoRings;
+            if(name!=MusicBackdrop.EchoRings)return;
+        }
         if(ConcertScene.Names[ActiveScene]=="Neon Road"&&(name==null||name=="Running Road"))HideSceneRoad=!enabled;
         if(ConcertScene.Names[ActiveScene]=="Meteor Orbit"&&(name==null||name=="Shooting Stars"))HideOrbitStars=!enabled;
         int mask=name==null?0:MusicBackdrop.Parse(MusicBackground);
@@ -273,8 +326,8 @@ namespace VoiceRoom {
         font.SelectedItem=LyricFontChoice.Current??LyricFontChoice.All[0];
         font.SelectionChanged+=delegate{
             var choice=font.SelectedItem as LyricFontChoice;
-            if(choice==null)return;
-            Preferences.Data.LyricFont=choice.Key;
+            if(choice==null||choice==(LyricFontChoice.Current??LyricFontChoice.All[0]))return;
+            Preferences.Data.ActiveLyricFont=choice.Key;
             redraw();
             if(!Preferences.Save())Say("Lyric font changed for this session only.");
         };
@@ -289,7 +342,7 @@ namespace VoiceRoom {
         popup.PlacementTarget=anchor;
         popup.IsOpen=true;
     }
-    void BindShake(string name,int saved,Action<int> store){
+    void BindGraphicPercent(string name,int saved,Action<int> store,Action<LyricStage> refresh){
         var slider=Slide(name);
         var reset=Btn("Reset"+name);
         slider.Value=Math.Max(slider.Minimum,Math.Min(slider.Maximum,saved));
@@ -298,7 +351,7 @@ namespace VoiceRoom {
             int percent=(int)Math.Round(slider.Value);
             store(percent);
             reset.Content=percent+"%";
-            if(recordDisplay!=null)recordDisplay.RefreshShake();
+            if(recordDisplay!=null)refresh(recordDisplay);
             persist.Stop();persist.Start();
         };
         reset.Click+=delegate{slider.Value=100;};
@@ -324,7 +377,13 @@ namespace VoiceRoom {
         };
         Action describe=delegate{
             int selected=MusicBackdrop.Parse(Preferences.Data.ActiveOverlays());
-            for(int i=0;i<layers.Count;i++)layers[i].IsChecked=(selected&(1<<i))!=0;
+            bool hellscape=Preferences.Data.Hellscape;
+            for(int i=0;i<layers.Count;i++){
+                var layer=layers[i];
+                layer.Visibility=hellscape&&(string)layer.Content!=MusicBackdrop.EchoRings?Visibility.Collapsed:Visibility.Visible;
+                layer.IsChecked=(selected&(1<<i))!=0;
+            }
+            clear.ToolTip=hellscape?"Turn off Echo Rings and keep Hellscape.":"Clear optional overlays and keep the theme show.";
             int n=layers.Count(c=>c.IsChecked==true);
             Label("LayerCount").Text=n==0?"Off":n==1?"1 active":n+" active";
             clear.IsEnabled=n>0;
@@ -343,8 +402,9 @@ namespace VoiceRoom {
         var effect=Pick("LyricEffect");
         var ball=Get<CheckBox>("ShowCueBall");
         var delivery=Get<CheckBox>("FollowVocalIntensity");
-        BindShake("RecordMovement",Preferences.Data.ShakeAmountPercent,p=>Preferences.Data.ShakeAmountPercent=p);
-        BindShake("ShakeSpeed",Preferences.Data.ShakeRatePercent,p=>Preferences.Data.ShakeRatePercent=p);
+        BindGraphicPercent("RecordMovement",Preferences.Data.ShakeAmountPercent,p=>Preferences.Data.ShakeAmountPercent=p,s=>s.RefreshShake());
+        BindGraphicPercent("ShakeSpeed",Preferences.Data.ShakeRatePercent,p=>Preferences.Data.ShakeRatePercent=p,s=>s.RefreshShake());
+        BindGraphicPercent("LineSpacing",Preferences.Data.LineSpacingPercent,p=>Preferences.Data.LineSpacingPercent=p,s=>s.RefreshLineSpacing());
         delivery.IsChecked=Preferences.Data.VocalCueBeta;
         delivery.Click+=delegate{
             Preferences.Data.VocalCueBeta=delivery.IsChecked==true;
@@ -365,12 +425,14 @@ namespace VoiceRoom {
         var sizeSlider=Slide("BallSize");
         var resetSize=Btn("DefaultBallSize");
         var sample=Get<Border>("BallSample");
+        var starSample=Get<Image>("PentagramSample");
         sizeSlider.Value=Preferences.Data.CueBallPercent;
         Action showSize=delegate{
             int percent=(int)Math.Round(sizeSlider.Value);
             Preferences.Data.CueBallPercent=percent;
             resetSize.Content=percent+"%";
             sample.Width=sample.Height=12*percent/100.0;
+            starSample.Width=starSample.Height=16*percent/100.0;
         };
         showSize();
         sizeSlider.ValueChanged+=delegate{
@@ -421,17 +483,22 @@ namespace VoiceRoom {
         foreach(var choice in layers)choice.Click+=delegate{applyBackground(choice);};
         clear.Click+=delegate{applyBackground(null);};
         refreshThemeShow=delegate{
+            HellscapeCursor.Refresh();
             var prefs=Preferences.Data;
             bool active=prefs.ActiveScene!=0;
             show.IsEnabled=prefs.ThemeScene!=0||prefs.RoomTheme;
             show.IsChecked=active||prefs.RoomShow;
             show.Content=prefs.ThemeScene==ConcertScene.Hellscape?"Hellscape":"Theme show";
+            if(prefs.Hellscape)starSample.Source=LyricStage.Pentagram(StudioColors.Snapshot("RecordMe").Color);
+            starSample.Visibility=prefs.Hellscape?Visibility.Visible:Visibility.Collapsed;
+            sample.Visibility=prefs.Hellscape?Visibility.Collapsed:Visibility.Visible;
             sceneArt.Visibility=prefs.Hellscape?Visibility.Collapsed:Visibility.Visible;
+            if(font.ItemsSource!=null)font.SelectedItem=LyricFontChoice.Current??LyricFontChoice.All[0];
             film.Visibility=prefs.RoomShow&&!prefs.HideRoomTV?Visibility.Visible:Visibility.Collapsed;
             film.IsChecked=!prefs.HideSummerFilm;
             sceneArt.Content=prefs.RoomShow?"VCR television":artworkTitle;
             sceneArt.ToolTip=prefs.RoomShow?"Show the lyrics on a vintage TV beside the turntable. Turn off to put them on the walnut cabinet.":artworkHelp;
-            show.ToolTip=prefs.ThemeScene==ConcertScene.Hellscape?"Drifting embers, glowing lava rivers and Lava lyrics. Turn off to restore the studio record.":prefs.RoomTheme?"Show the listening room. Turn off for the studio record and song image.":show.IsEnabled?"Use the "+prefs.Appearance+" show with "+ConcertScene.LyricEffect(prefs.ThemeScene)+" lyrics.":"Choose an animated color scheme in Settings, such as Neon Road.";
+            show.ToolTip=prefs.ThemeScene==ConcertScene.Hellscape?"A black tower above rivers of lava, drifting embers and glowing lyrics. Turn off to restore the studio record.":prefs.RoomTheme?"Show the listening room. Turn off for the studio record and song image.":show.IsEnabled?"Use the "+prefs.Appearance+" show with "+ConcertScene.LyricEffect(prefs.ThemeScene)+" lyrics.":"Choose an animated color scheme in Settings, such as Neon Road.";
             sceneArt.IsChecked=prefs.RoomShow?!prefs.HideRoomTV:active?prefs.SceneArtwork:!prefs.HideStudioArtwork;
             syncingEffect=true;
             try{
@@ -482,6 +549,7 @@ namespace VoiceRoom {
         PartRequest editing=null;
         double originalHeight=50;
         center.Click+=delegate{position.Value=50;};
+        position.PreviewMouseRightButtonDown+=(sender,e)=>{e.Handled=true;position.Value=50;};
         position.ValueChanged+=delegate{
             center.Content=Math.Round(position.Value)+"%";
             if(editing==null||editing!=recordParts)return;

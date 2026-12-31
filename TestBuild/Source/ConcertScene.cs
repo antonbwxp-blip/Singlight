@@ -33,6 +33,8 @@ namespace VoiceRoom {
     [ThreadStatic] static bool unavailable;
     readonly int scene;
     internal Color OverlayA,OverlayB;
+    internal Vector EyeShift;
+    internal double EyeGlow;
     readonly byte[] bands=new byte[RecordSpectrum.Bands];
     readonly Pen line,orbit;
     readonly Brush cue;
@@ -51,6 +53,8 @@ namespace VoiceRoom {
         // Fit the celestial disc to the record slot, including tall split views.
         double unit=radius>0?Math.Min(radius/.147,Math.Min(h*1.54,w*1.73)):Math.Min(h,w*1.6);
         unit=Math.Max(1,unit);
+        // Anchor the valley independently of record size and lyric position.
+        if(scene==Hellscape){unit=h;y=h*.302;}
         if(!unavailable&&!forceFallback){
             try{
                 if(renderer==null)renderer=new SceneGL();
@@ -60,7 +64,7 @@ namespace VoiceRoom {
                     // The shader always outputs alpha 1. UHD pixels are already premultiplied.
                     bitmap=new WriteableBitmap(width,height,96,96,density==2?PixelFormats.Pbgra32:PixelFormats.Bgra32,null);
                 for(int i=0;i<bands.Length;i++)bands[i]=(byte)(255*Math.Max(0,Math.Min(1,spectrum[i])));
-                renderer.Draw(scene,bitmap,(float)(y*scale),(float)(unit*scale),(float)seconds,(float)bass,(float)power,bands,road,meteors,OverlayA,OverlayB);
+                renderer.Draw(scene,bitmap,(float)(y*scale),(float)(unit*scale),(float)seconds,(float)bass,(float)power,bands,road,meteors,OverlayA,OverlayB,EyeShift/unit,EyeGlow);
                 dc.DrawImage(bitmap,new Rect(0,0,w,h));
                 if(scene==Hellscape)Embers(dc,w,h,y,unit,seconds,power);
                 return;
@@ -74,22 +78,23 @@ namespace VoiceRoom {
             }
         }
         bitmap=null;
-        if(still==null){
-            using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Concert.bin"))
-            using(var data=new BinaryReader(stream)){
-                for(int i=1;i<scene;i++)stream.Seek(data.ReadInt32(),SeekOrigin.Current);
-                using(var source=new MemoryStream(data.ReadBytes(data.ReadInt32()))){
-                    still=BitmapFrame.Create(source,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);still.Freeze();
-                }
-            }
-        }
+        if(still==null)still=ReadArt(scene);
         // No GL driver (e.g. Remote Desktop). Preserve the scene, animate
         // the spectrum, orbit and lights with ordinary WPF drawing calls.
         double widthArt=unit*16/9,top=y-unit*.264;
-        var rect=new Rect((w-widthArt)*.5,top,widthArt,unit);
+        var rect=scene==Hellscape?new Rect(0,0,w,h):new Rect((w-widthArt)*.5,top,widthArt,unit);
         var paint=new ImageBrush(still){Viewport=rect,ViewportUnits=BrushMappingMode.Absolute,TileMode=TileMode.FlipXY};
         dc.DrawRectangle(paint,null,new Rect(0,0,w,h));
         if(scene==Hellscape){
+            // The software fallback uses the same eye center as the shader.
+            var eye=new Point(w*.5,h*.289)+EyeShift;
+            if(EyeShift.LengthSquared>0){
+                dc.PushClip(new EllipseGeometry(eye,.046*unit,.026*unit));
+                dc.PushTransform(new TranslateTransform(EyeShift.X,EyeShift.Y));
+                dc.DrawRectangle(paint,null,new Rect(0,0,w,h));
+                dc.Pop();dc.Pop();
+            }
+            if(EyeGlow>0)dc.DrawEllipse(sparks[(int)Math.Round(20*EyeGlow)],null,eye,.085*unit,.061*unit);
             Embers(dc,w,h,y,unit,seconds,power);
             return;
         }
@@ -105,6 +110,17 @@ namespace VoiceRoom {
         }
     }
 
+    // Concert.bin contains the scene stills followed by the unlit fortress.
+    static BitmapSource ReadArt(int index){
+        using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Concert.bin"))
+        using(var data=new BinaryReader(stream)){
+            for(int i=1;i<index;i++)stream.Seek(data.ReadInt32(),SeekOrigin.Current);
+            using(var source=new MemoryStream(data.ReadBytes(data.ReadInt32()))){
+                var image=BitmapFrame.Create(source,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
+                image.Freeze();return image;
+            }
+        }
+    }
     // OpenGL 3.3 via the Windows display driver. No runtime download or
     // external GL package. All names and resources belong to this context.
     static readonly Brush[] sparks=SparkBrushes();
@@ -182,7 +198,7 @@ namespace VoiceRoom {
         }
         const uint Tex=0x0DE1,Unit=0x84C0,FB=0x8D40,Red=0x1903,RGBA=0x1908,Byte=0x1401;
         IntPtr hwnd,dc,ctx;
-        uint output,noise,spectrum,frame;
+        uint output,noise,spectrum,frame,fortress;
         int width,height,lastScene;
         readonly uint[] programs=new uint[Names.Length];
         Id active,use;
@@ -190,7 +206,7 @@ namespace VoiceRoom {
         FloatUniform value;
         Box box;
         RGB rgb;
-        int clock,low,loud,layout,roadFlag,meteorFlag,firstTint,secondTint;
+        int clock,low,loud,layout,roadFlag,meteorFlag,firstTint,secondTint,eyeUniform;
         internal SceneGL(){
             var old=wglGetCurrentContext();var prior=wglGetCurrentDC();
             try{
@@ -244,7 +260,20 @@ namespace VoiceRoom {
             use(p);
             var sample=Load<IntUniform>("Uniform1i");sample(get(p,"tex0"),0);sample(get(p,"sp"),1);
             rgb=Load<RGB>("Uniform3f");
-            firstTint=get(p,"overlayA");secondTint=get(p,"overlayB");
+            if(n==Hellscape){
+                if(fortress==0){
+                    var art=new FormatConvertedBitmap(ReadArt(Hellscape+1),PixelFormats.Bgra32,null,0);
+                    int w=art.PixelWidth,h=art.PixelHeight;
+                    var data=new byte[4*w*h];
+                    art.CopyPixels(data,w*4,0);
+                    fortress=Texture(3,w,h,RGBA,null);
+                    glTexSubImage2D(Tex,0,0,0,w,h,0x80E1,Byte,data);
+                    glTexParameteri(Tex,0x2802,0x812F);
+                    glTexParameteri(Tex,0x2803,0x812F);
+                }
+                sample(get(p,"fortress"),3);
+            }
+            eyeUniform=get(p,"eyeState");firstTint=get(p,"overlayA");secondTint=get(p,"overlayB");
             var names=new[]{"a","b","ink","sky"};
             for(int i=0;i<4;i++){
                 Color c=Tone(n,i);rgb(get(p,names[i]),c.R/255f,c.G/255f,c.B/255f);
@@ -252,7 +281,7 @@ namespace VoiceRoom {
             clock=get(p,"tm");low=get(p,"bass");loud=get(p,"power");layout=get(p,"layoutPx");
             roadFlag=get(p,"showRoad");meteorFlag=get(p,"showMeteors");lastScene=n;
         }
-        internal void Draw(int n,WriteableBitmap target,float cy,float unit,float seconds,float bass,float power,byte[] bands,bool road,bool meteors,Color first,Color second){
+        internal void Draw(int n,WriteableBitmap target,float cy,float unit,float seconds,float bass,float power,byte[] bands,bool road,bool meteors,Color first,Color second,Vector shift,double glow){
             var old=wglGetCurrentContext();var prior=wglGetCurrentDC();
             if(!wglMakeCurrent(dc,ctx))throw new NotSupportedException("Graphics session");
             try{
@@ -266,6 +295,7 @@ namespace VoiceRoom {
                 glTexSubImage2D(Tex,0,0,0,bands.Length,1,Red,Byte,bands);
                 value(clock,seconds);value(low,bass);value(loud,power);box(layout,width,height,cy,unit);
                 value(roadFlag,road?1:0);value(meteorFlag,meteors?1:0);
+                if(n==Hellscape)rgb(eyeUniform,(float)shift.X,(float)shift.Y,(float)glow);
                 if(road||meteors){
                     rgb(firstTint,first.R/255f,first.G/255f,first.B/255f);
                     rgb(secondTint,second.R/255f,second.G/255f,second.B/255f);
@@ -290,7 +320,7 @@ namespace VoiceRoom {
 #define TRACK @N@
 uniform float tm,bass,power,showRoad,showMeteors;
 uniform sampler2D tex0,sp;
-uniform vec3 a,b,ink,sky,overlayA,overlayB;
+uniform vec3 a,b,ink,sky,overlayA,overlayB,eyeState;
 uniform vec4 layoutPx;
 out vec4 frag;
 #define PI 3.14159265
@@ -306,6 +336,77 @@ float stars(vec2 v,float size,float thresh){
  float r=noise(id*7.13+80.);float d=length(point);
  return step(thresh,r)*(.55+.45*sin(70.*r+tm*(.3+r)))*(.62*glow(d,30.)+.80*(1.-smoothstep(.003,.036,d)));
 }
+ #if TRACK==8
+ uniform sampler2D fortress;
+ // The iris sits directly in the carved aperture. Its light falls
+ // off over the surrounding stone independently of the moving pupil.
+ vec3 watchEye(vec2 p,vec3 stone,vec3 fire,vec3 hot,float aa){
+  vec2 delta=eyeState.xy/max(1.,length(eyeState.xy)/.005);
+  vec2 eye=p-delta;
+  float heat=eyeState.z;
+  // Swept corners and unequal upper and lower arcs shape the entire
+  // opening. The spill follows the lids instead of drawing a circular rim.
+  float side=abs(eye.x)/.0285;
+  float span=1.-side*side;
+  float brow=-.004-.0075*span;
+  float lower=-.004+.017*span;
+  float lid=max(brow-eye.y,eye.y-lower);
+  float spill=length(vec2(eye.x*.58,eye.y*1.45));
+  float falloff=glow(max(0.,spill-.013),87.)*(1.-smoothstep(.027,.070,spill));
+  stone+=(fire*.86+hot*.22)*(.30+.72*heat)*falloff;
+  if(lid>aa)return stone;
+  vec2 gaze=eye-vec2(.0034*sin(.47*tm)*sin(.24*tm),.0013*cos(.7*tm));
+  float d=length(gaze),angle=atan(gaze.y,gaze.x);
+  float fiber=noise(vec2(37.*cos(angle),37.*sin(angle))+d*124.);
+  float flame=noise(vec2(13.*cos(angle),13.*sin(angle))+d*88.-tm*.31);
+  float light=.93+.045*sin(tm*1.17)+.11*power+.65*heat;
+  vec3 iris=mix(fire,hot,.27+.64*fiber)*(.62+.61*flame)*light;
+  iris+=vec3(1.,.62,.12)*glow(d-.010,228.)*(.6+.6*fiber+.4*heat);
+  iris*=1.-.38*smoothstep(.012,.030,d);
+  iris*=.63+.37*smoothstep(0.,.0045,eye.y-brow);
+  // A vertical, tapered reptile pupil contracts in bright light.
+  float slit=.0035+.0003*sin(.83*tm)-.0008*heat;
+  float edge=abs(gaze.x)+slit*pow(abs(gaze.y)/.0115,1.55)-slit;
+  iris+=vec3(.79,.39,.045)*glow(edge-.002,490.)*glow(gaze.y,58.);
+  iris=mix(vec3(.024,.002,.004),iris,smoothstep(-aa,aa,edge));
+  iris+=vec3(1.,.83,.51)*glow(length(gaze+vec2(.005,.007)),680.);
+  return mix(iris,stone,smoothstep(-aa,aa,lid));
+ }
+ // Barbed iron tines. The central point is higher than the swept outer pair.
+ float tine(float x,float y,float tip,float width){
+  float below=tip-y;
+  float edge=min(width*2.85,below*.27);
+  float barb=max(x-edge,below-.073-2.*x);
+  return min(barb,max(x-width,.041-below));
+ }
+ vec3 fork(vec3 color,vec2 p,float scale,float slope,float pixel,float side){
+  vec2 q=vec2(p.x,-p.y)/scale;
+  if(q.y<-.10||q.y>1.025)return color;
+  q.x-=slope*q.y;
+  float x=abs(q.x),h=q.y;
+  if(x>.21)return color;
+  float aa=pixel/scale;
+  float stem=max(tine(x,h,1.,.013),-h);
+  float curve=smoothstep(.577,.692,h);
+  float outer=abs(x-(.116*curve+.015*smoothstep(.75,.92,h)));
+  float arms=max(tine(outer,h,.927,.011),.59-h);
+  float d=min(stem,arms);
+  d=min(d,max(x-.022,abs(h-.565)-.024));
+  d=min(d,max(x-.029,abs(h-.529)-.008));
+  d=min(d,max(x-.018,abs(h-.492)-.008));
+  float ash=noise(q*vec2(74.,99.));
+  float lip=.47+.32*side*sign(q.x)+.21*ash;
+  vec3 iron=vec3(.021,.006,.010)+vec3(.56,.085,.017)*lip*glow(d,135.);
+  iron+=vec3(.73,.081,.005)*glow(h-.563,340.)*step(x,.022);
+  color=mix(color,iron,1.-smoothstep(-aa,aa,d));
+  // Set the shaft into broken rock. Keep its base dark against the magma.
+  float chip=.48+.52*noise(vec2(q.x*59.,1.7));
+  float ground=h+.30*x-.043*chip;
+  // Crumble the toe of the mound into the lava without a flat cutoff.
+  float footing=(1.-smoothstep(-aa,aa,ground))*smoothstep(-.093,-.008,h+.022*chip-.12*x);
+  return mix(color,vec3(.035,.007,.008)+vec3(.47,.045,.01)*glow(ground,155.),footing*(1.-smoothstep(.065,.19,x)));
+ }
+ #endif
 void main(){
  float t=tm; vec2 uv=gl_FragCoord.xy/layoutPx.xy;
  vec2 v=vec2(.5+(gl_FragCoord.x-layoutPx.x*.5)/(1.77777778*layoutPx.w),.264+(gl_FragCoord.y-layoutPx.z)/layoutPx.w);
@@ -324,33 +425,38 @@ void main(){
  col+=mix(a,vec3(1),.67)*s*(.43+.47*haze);
  // Layered, audio-reactive night landscapes
  #if TRACK==8
- // Dark Red. Light from the lava catches the undersides of drifting clouds.
- // Keep their profiles fixed in world space while smoke and magma move.
  vec3 coal=vec3(.039,.009,.017),fire=vec3(1.,.109,.012),hot=vec3(1.,.46,.105);
- float smoke=fb(p*vec2(6.,8.)+cloud*3.+vec2(-t*.025,t*.058));
- float ash=fb(p*vec2(21.,32.)+vec2(t*.07,t*.11)+smoke*4.);
- float vapour=.6*smoke+.4*ash;
- float plume=fb(p*vec2(13.,4.)+vec2(.04*t,.18*t)+vapour*2.);
- float horizon=y-.152+.086*(plume-.5);
- float valley=glow(x,2.4);
- float light=glow(horizon,5.)*(.48+.63*valley+.13*power);
- col=coal+fire*(.084+light)*pow(vapour*1.67,2.);
- col+=fire*glow(horizon,13.)*(.38+.25*valley+.11*bass);
- col+=hot*glow(horizon,22.)*(.21+.38*plume)*valley;
- for(int k=0;k<4;k++){
-  float z=float(k);
-  float u=x*(4.+z)+z*31.;
-  float slope=abs(x);
-  float ridge=fb(vec2(u,32.+z))-.5;
-  float spire=abs(noise(vec2(u*4.8,21.+z))-.5);
-  float h=.145+.061*z-slope*(.24+.019*z)+(.13+.19*slope)*ridge-.075*spire;
-  h+=.009*(noise(vec2(u*35.,z))-.5)+.076*glow(x,6.);
-  float d=y-h;
-  vec3 rock=coal*(1.4-.22*z)+fire*(.31-.08*z)*(.58+.54*vapour);
-  float seam=fb(vec2(u*9.+y*19.,y*11.+z*4.));
-  rock+=fire*(.25+.61*glow(d,15.))*pow(seam,4.);
-  rock+=fire*(.17*glow(d,45.)+.39*glow(d,510.))*(.6+.48*ash);
-  col=mix(col,rock,smoothstep(-.0008,.0008,d));
+ // The circular opening is centered at (1088,365) in the 2172x724 plate.
+ // Only widen distant valley walls. The masonry and oculus stay proportional.
+ if(y<.247){
+  float halfWidth=.5*layoutPx.x/layoutPx.w;
+  float wall=abs(x);
+  float u=wall/1.512;
+  if(halfWidth>.74&&wall>.30){
+   float span=halfWidth-.30;
+   float ratio=(.74-.30)/span;
+   float lateral=wall-.30;
+   u=(.30+lateral/(1.+(1./ratio-1.)*lateral/span))/1.512;
+  }
+  vec2 rockUV=vec2(.501+sign(x)*u,(y+.267)/.504);
+  vec3 stone=textureLod(fortress,vec2(rockUV.x,abs(rockUV.y)),0.).rgb;
+  // Continue the sky above the spire without reflecting its tip.
+  if(rockUV.y<.002){
+   vec2 cloudUV=vec2(.457+u,.085+rockUV.y);
+   vec3 top=textureLod(fortress,cloudUV,0.).rgb;
+   stone=mix(stone,top,(1.-smoothstep(.005,.038,u))*(1.-smoothstep(-.008,.002,rockUV.y)));
+  }
+  // Reflected lava, drifting ash and smoke passing the distant cliffs.
+  float smoke=fb(vec2(5.*x-.026*t,9.*y+.041*t)+.43*haze);
+  float hazeLight=(.7+.53*smoke+.095*power);
+  col=stone*mix(vec3(.91,.69,.68),vec3(1.06,.90,.83),smoke);
+  col+=fire*glow(y-.164,13.)*(.14*smoke+.065*power);
+  col+=fire*glow(x,53.)*glow(y-.171,21.)*hazeLight*.46;
+  vec2 socket=vec2(x,y+.0129);
+  float radius=length(socket);
+  if(radius<.15){
+   col=watchEye(socket,col,fire,hot,.7/layoutPx.w);
+  }
  }
  // Broken ribbons of lava flow between plates of cooled rock.
  float bed=y-.178;
@@ -362,7 +468,12 @@ void main(){
   float fissure=abs(fb(ground+drift*2.+crust*.38)-.49);
   float lava=glow(fissure,23.)*smoothstep(.26,.7,drift)*(.57+.35*power);
   vec3 floorCol=coal+fire*(.06+lava*1.32+.34*glow(bed,12.))+hot*lava*lava;
-  col=mix(col,floorCol,smoothstep(0.,.016,bed));
+  // The light from the gate breaks up on the molten surface.
+  float shimmer=noise(vec2(x*22.,bed*210.-t*.32));
+  float path=glow(x+.052*(crust-.5),41.)*glow(bed,12.);
+  floorCol+=(fire+.24*hot)*path*(.25+.56*shimmer+.36*crust)*(.78+.19*power);
+  float join=smoothstep(.002,.058,bed+.016*(crust-.5));
+  col=mix(col,floorCol,join);
  }
  #elif TRACK==2
  float skyline=y-.117;
@@ -449,6 +560,14 @@ void main(){
  #if TRACK==8
  // Preserve the dark lyric area while the lava continues along the edges.
  col*=1.-.91*smoothstep(.16,.37,y)*(1.-smoothstep(.25,.49,abs(uv.x-.5)));
+ // Position foreground props relative to the frame rather than the record
+ // slot. They stay at the margins across compact windows and wide exports.
+ float scale=min(layoutPx.y,layoutPx.x*.61);
+ vec2 frame=layoutPx.xy/scale;
+ float px=.76/scale;
+ col=fork(col,(uv-vec2(.163,.616))*frame,.149,-.17,px,1.);
+ col=fork(col,(uv-vec2(.903,.714))*frame,.302,-.24,px,-1.);
+ col=fork(col,(uv-vec2(.063,.785))*frame,.359,.205,px,1.);
  frag=vec4(col,1.);
  return;
  #endif

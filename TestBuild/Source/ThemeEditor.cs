@@ -313,13 +313,12 @@ namespace VoiceRoom {
             }
         }
     }
-    internal static readonly string[] ThemeGroups={"Official","Special","Light","Dark","Experimental","Custom"};
+    internal static readonly string[] ThemeGroups={"Official","Special","Light","Dark","Custom"};
     internal static string GroupFor(string name){
         switch(name){
-            case "Mono White":case "Mono Black":case "Mono Grey":case "Dark Red":case "Studio":case "Afterglow":case "Listening Room":case StudioColors.NightRoom:return ThemeGroups[0];
+            case "Mono White":case "Mono Black":case "Mono Grey":case "Dark Red":case "Studio":case "Afterglow":case ArtistColors.Name:case "Listening Room":case StudioColors.NightRoom:return ThemeGroups[0];
         }
-        if(name==ArtistColors.Name)return ThemeGroups[4];
-        if(CustomBase(name)!=null)return ThemeGroups[5];
+        if(CustomBase(name)!=null)return ThemeGroups[4];
         if(ConcertScene.Index(name)>0)return ThemeGroups[1];
         // Keep groups stable while a user previews changes to the palette.
         var basis=StudioColors.All.FirstOrDefault(x=>x.Item.Name==name);

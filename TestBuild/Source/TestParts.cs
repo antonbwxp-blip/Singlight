@@ -856,6 +856,14 @@ namespace VoiceRoom {
             Must(Math.Max(ratio,1/ratio)>4.5&&colors["Accent"]!=colors["Second"],"artist contrast");
         }
         Must(ThemePalette.Read(ArtistColors.Load(null,null)).SequenceEqual(ThemePalette.Read(swatch(Colors.Transparent))),"artist reset");
+        var filigree=new byte[320*320*4];
+        for(int i=0;i<320*320;i++){
+            var pixel=i%7==0?Color.FromRgb(201,148,53):Color.FromRgb(19,18,29);
+            filigree[4*i]=pixel.B;filigree[4*i+1]=pixel.G;filigree[4*i+2]=pixel.R;filigree[4*i+3]=255;
+        }
+        var detail=ArtistColors.FromImage(BitmapSource.Create(320,320,96,96,PixelFormats.Bgra32,null,filigree,1280)).Colors;
+        Must(detail["Panel"].B>detail["Panel"].R&&detail["Accent"].R-detail["Accent"].B>130&&
+            detail["UiSecond"].G>detail["UiSecond"].B&&detail["RecordSecond"]!=detail["RecordMe"],"fine accent, dark field, separate singer");
         Console.WriteLine("PASS Artist Colors contrast, hue and fallback");
         var logo=StudioColors.All.Single(x=>x.Item.Name=="Studio").Colors;
         using(var stream=typeof(StudioColors).Assembly.GetManifestResourceStream("Room.ico")){
@@ -919,7 +927,7 @@ namespace VoiceRoom {
             blacks.Apply(0,neutralTones)>.05&&blacks.Apply(.4,neutralTones)==.4&&
             shadowRange.Apply(.3,neutralTones)>.35&&shadowRange.Apply(0,neutralTones)==0&&shadowRange.Apply(1,neutralTones)==1&&
             shadowRange.Apply(.3,shadowRange)==.3,"independent whole theme whites, blacks and shadows");
-        var official=new[]{"Mono White","Mono Black","Mono Grey","Dark Red","Studio","Afterglow","Listening Room","Listening Room Night"};
+        var official=new[]{"Mono White","Mono Black","Mono Grey","Dark Red","Studio","Afterglow",ArtistColors.Name,"Listening Room","Listening Room Night"};
         Must(StudioColors.All.Take(official.Length).Select(x=>x.Item.Name).SequenceEqual(official),"scheme order");
         var grouped=ThemePalette.Schemes().GroupBy(x=>x.Item.ThemeGroup).ToArray();
         var roomPrefs=new Preferences{Appearance="Listening Room"};
@@ -1001,7 +1009,7 @@ namespace VoiceRoom {
         }
         roomPrefs.SetThemeShow(false);Must(!roomPrefs.RoomShow,"room show off");
         roomPrefs.SetThemeShow(true);Must(roomPrefs.RoomShow,"room show on");
-        Must(grouped.Take(4).Select(g=>g.Key).SequenceEqual(new[]{"Official","Special","Light","Dark"})&&grouped[4].Key=="Experimental"&&grouped[4].Single().Item.Name==ArtistColors.Name&&grouped.Skip(5).All(g=>g.Key=="Custom")&&grouped[0].Select(x=>x.Item.Name).SequenceEqual(official)&&grouped[2].First().Item.Name=="Daylight"&&grouped[2].All(x=>ThemePalette.Luminance(x.Colors["Panel"])>.23)&&grouped[3].Any(x=>x.Item.Name=="Mulberry")&&grouped[3].All(x=>ThemePalette.Luminance(x.Colors["Panel"])<=.23)&&ConcertScene.Names.Skip(1).Where(n=>n!="Dark Red").All(n=>grouped[1].Any(x=>x.Item.Name==n)),"grouped color schemes");
+        Must(grouped.Take(4).Select(g=>g.Key).SequenceEqual(new[]{"Official","Special","Light","Dark"})&&grouped.Skip(4).All(g=>g.Key=="Custom")&&grouped[0].Select(x=>x.Item.Name).SequenceEqual(official)&&grouped[2].First().Item.Name=="Daylight"&&grouped[2].All(x=>ThemePalette.Luminance(x.Colors["Panel"])>.23)&&grouped[3].Any(x=>x.Item.Name=="Mulberry")&&grouped[3].All(x=>ThemePalette.Luminance(x.Colors["Panel"])<=.23)&&ConcertScene.Names.Skip(1).Where(n=>n!="Dark Red").All(n=>grouped[1].Any(x=>x.Item.Name==n)),"grouped color schemes");
         var night=new Preferences{Appearance="Listening Room Night"};
         Must(night.RoomShow&&night.NightRoom&&!night.HideRoomTV&&!night.HideSummerFilm,"night room defaults");
         night.SetThemeShow(false);
@@ -1022,6 +1030,26 @@ namespace VoiceRoom {
         scenePrefs.Appearance="Meteor Orbit";
         Must(MusicBackdrop.Parse(scenePrefs.ActiveOverlays())==0,"remember disabled stars");
         Console.WriteLine("PASS scene palettes, theme restoration and independent signature overlays");
+        var hell=new Preferences{Appearance="Dark Red",MusicBackground="Starfield|Echo Rings|Fireflies"};
+        Must(hell.ActiveOverlays()=="Echo Rings","only Echo Rings over the tower");
+        hell.ChangeOverlay(null,false);
+        Must(hell.ActiveOverlays()=="Off"&&hell.Hellscape&&hell.MusicBackground=="Starfield|Fireflies","clear only visible rings");
+        foreach(string overlay in MusicBackdrop.Styles.Skip(1).Where(n=>n!="Echo Rings"))hell.ChangeOverlay(overlay,true);
+        Must(hell.ActiveOverlays()=="Off"&&hell.MusicBackground=="Starfield|Fireflies","reject hidden overlay events");
+        hell.ChangeOverlay("Echo Rings",true);
+        Must(hell.ActiveOverlays()=="Echo Rings","enable rings");
+        hell.SetThemeShow(false);
+        Must(hell.ActiveOverlays()=="Starfield|Echo Rings|Fireflies","restore hidden selections");
+        hell.ChangeOverlay("Pulse Bars",true);
+        hell.SetThemeShow(true);hell.Appearance="Mono White";
+        Must(hell.ActiveOverlays()=="Starfield|Echo Rings|Fireflies|Pulse Bars","switch to unrestricted theme");
+        Console.WriteLine("PASS Hellscape overlay filtering, clear and restoration");
+        foreach(string name in new[]{"Claw.cur","ClawLink.cur"}){
+            using(var stream=typeof(HellscapeCursor).Assembly.GetManifestResourceStream(name))
+            using(var hand=new Cursor(stream,true))
+                Must(hand!=null,"load embedded hand cursor");
+        }
+        Console.WriteLine("PASS native Hellscape cursors");
         var unchanged=new PartRequest{Score=new Arrangement{Words=new[]{new PartWord{Text="test",Start=1,End=2,Role=PartRole.Me}}}};
         var scoreCopy=unchanged.Score.Copy();
         Must(unchanged.MatchesScore(scoreCopy),"reuse identical reloaded score");
@@ -1752,7 +1780,36 @@ namespace VoiceRoom {
             "missing artwork leaves the small printed label and vinyl hit area unchanged");
         Console.WriteLine("PASS spinning record with artwork on and off, pause, seek and restore");
     }
+    static void CheckLyricPlacement(){
+        int spacing=Preferences.Data.LineSpacingPercent;
+        try{
+            var a=Arrangement.Create(new Project{Duration=18,Lines=new List<Line>{
+                new Line(0,6,"Signal"),new Line(6,12,"Signal"),new Line(12,17,"Signal")}});
+            foreach(var size in new[]{new Size(1280,650),new Size(440,580),new Size(1710,620)}){
+                a.Height=50;Preferences.Data.LineSpacingPercent=100;
+                var stage=new LyricStage{RecordViewer=true};
+                stage.Reset(a,3);stage.Paint(2);
+                Action layout=delegate{stage.Measure(size);stage.Arrange(new Rect(size));stage.UpdateLayout();};
+                layout();layout();
+                Func<double> em=()=>stage.active.Line.TranslatePoint(new Point(0,50),stage).Y-stage.active.Line.TranslatePoint(new Point(),stage).Y;
+                Func<Row,double> pos=r=>r.Line.TranslatePoint(new Point(),stage).Y;
+                double height=em(),normal=pos(stage.active),gap=pos(stage.coming)-normal;
+                foreach(int pct in new[]{60,80,140,100}){
+                    Preferences.Data.LineSpacingPercent=pct;stage.RefreshLineSpacing();layout();
+                    double delta=pos(stage.coming)-pos(stage.active)-gap;
+                    PartChecks.Must(Math.Abs(em()-height)<.01&&Math.Abs(delta-.65*(pct-100)*stage.lyricUnit)<.05,"independent lyric row gap");
+                }
+                foreach(int pct in new[]{5,95,50}){
+                    a.Height=pct;stage.RepositionLyrics();layout();
+                    double dy=pos(stage.active)-normal;
+                    PartChecks.Must(Math.Abs(em()-height)<.01&&(pct==50?Math.Abs(dy)<.01:dy*(pct-50)>0),"move lyrics without zoom "+size+" "+pct+" offset "+dy);
+                }
+            }
+        }finally{Preferences.Data.LineSpacingPercent=spacing;}
+        Console.WriteLine("PASS line spacing and independent vertical positioning across three aspect ratios");
+    }
     static void CheckRecordZoom(){
+        CheckLyricPlacement();
         var song=Arrangement.Create(new Project{Duration=40,Lines=new List<Line>{
             new Line(0,5,"A short phrase"),
             new Line(5,21,"A longer line with many words to fit into a narrow recording window"),
@@ -1817,9 +1874,13 @@ namespace VoiceRoom {
             PartChecks.Must(list.Count(f=>f.StartsOtherFonts)<=1&&list.Select(f=>f.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count()==list.Length,"one font divider and no duplicates");
             if(cut>=0){
                 var rest=list.Skip(cut).Select(f=>f.Name);
-                PartChecks.Must(cut>=2&&cut<=7&&rest.SequenceEqual(rest.OrderBy(n=>n,StringComparer.CurrentCultureIgnoreCase)),"alphabetical fonts after recommendations");
+                PartChecks.Must(cut>=2&&cut<=8&&rest.SequenceEqual(rest.OrderBy(n=>n,StringComparer.CurrentCultureIgnoreCase)),"alphabetical fonts after recommendations");
             }
             PartChecks.Must(list.Skip(1).Take(6).Select(f=>f.Key).SequenceEqual(SheetTypeface.All.Take(6).Select(f=>f.Name)),"shared recommended fonts");
+            var gothic=LyricFontChoice.Resolve("Grenze Gotisch");
+            GlyphTypeface glyph;
+            PartChecks.Must(gothic!=null&&new Typeface(gothic.Face,FontStyles.Normal,gothic.Bundled.At(42),FontStretches.Normal).TryGetGlyphTypeface(out glyph)
+                &&glyph.FontUri.Scheme=="pack"&&glyph.Weight==FontWeights.SemiBold&&glyph.CharacterToGlyphMap.ContainsKey('G'),"embedded Gothic display type");
             var score=Arrangement.Create(new Project{Duration=10,Lines=new List<Line>{
                 new Line(1,4,"מתחת לשמים"),new Line(4,7,"After the rain")}});
             score.Font=1;
@@ -2102,6 +2163,11 @@ namespace VoiceRoom {
             carry.Paint(2.99);
             var viewport=carry.litSweep.Viewport;
             carry.Paint(3.01);
+            carry.UpdateLayout();
+            var halo=carry.active.Halo;
+            var glow=VisualTreeHelper.GetDrawing(halo);
+            PartChecks.Must(glow!=null&&glow.Bounds.Width>=carry.active.Line.DesiredSize.Width,
+                "continuous lava light covers word transition");
             var wordInk=carry.active.Words[0].Foreground as DrawingBrush;
             PartChecks.Must(wordInk!=null&&wordInk.ViewportUnits==BrushMappingMode.Absolute&&
                 wordInk.Viewport==viewport,"sung word retains its Lava coordinates");
@@ -2464,6 +2530,14 @@ namespace VoiceRoom {
         double middle=guide.VocalTexture(2);
         PartChecks.Must(middle>.12&&middle<guide.VocalTexture(2.5)&&guide.VocalTexture(2)==middle,"partial texture is reproducible on seek");
         for(int i=1;i<180;i++)PartChecks.Must(Math.Abs(guide.VocalTexture(i/30.0)-guide.VocalTexture((i-1)/30.0))<.065,"sustained rasp eases into and out of view");
+        // A rasp resolves briefly into a strong, pitched vowel, then releases.
+        for(int i=3*rate;i<6*rate;i++){
+            double t=i/(double)rate;
+            float v=t<3.52?(float)(.26*Math.Sin(2*Math.PI*1800*t)):0;
+            data[2*i]=data[2*i+1]=v;
+        }
+        var held=new ReferenceSound(new PartAudio{Music=new float[data.Length],Lead=data,Backing=new float[data.Length]},CancellationToken.None);
+        PartChecks.Must(held.VocalTexture(3.36)>.62&&held.VocalTexture(4.3)<.06,"distortion bridges a pitched vowel, then releases");
         return guide;
     }
     static void CheckCleanAccents(){
@@ -2801,21 +2875,96 @@ namespace VoiceRoom {
         Console.WriteLine("PASS background response, pause, seek and Off");
         var prefs=Preferences.Data;
         string before=prefs.Appearance;
+        bool oldCue=prefs.VocalCueBeta,oldHide=prefs.HideCueBall;
+        int oldMove=prefs.ShakeAmountPercent;
         var disabled=prefs.DisabledShows;
         bool artwork=prefs.SceneArtwork;
         try{
+            var themeFonts=new Preferences{Appearance="Dark Red"};
+            PartChecks.Must(themeFonts.ActiveLyricFont=="Grenze Gotisch","Gothic default for Hellscape");
+            themeFonts.LyricFont="Rubik";
+            PartChecks.Must(themeFonts.ActiveLyricFont=="Rubik","preserve chosen lyric font");
+            themeFonts.ActiveLyricFont="";themeFonts.SetThemeShow(false);
+            PartChecks.Must(themeFonts.ActiveLyricFont=="Rubik","isolated Hellscape font");
             prefs.DisabledShows=new List<string>();prefs.Appearance="Dark Red";prefs.SceneArtwork=true;
             var viewer=new LyricStage{RecordViewer=true};
             var song=Arrangement.Create(new Project{Duration=12,Lines=new List<Line>{new Line(1,6,"Test")}});
             viewer.Reset(song,3);
             PartChecks.Must(prefs.Hellscape&&viewer.effect=="Lava"&&viewer.cover.Visibility==Visibility.Hidden&&!viewer.cover.ShowPicture,"Hellscape with no record");
+            prefs.VocalCueBeta=true;prefs.HideCueBall=false;prefs.ShakeAmountPercent=100;
+            viewer.VocalGuide=CheckQuietRasp();
+            viewer.Reset(song,3);
+            var frameSize=new Size(1280,650);
+            viewer.Measure(frameSize);viewer.Arrange(new Rect(frameSize));
+            double peak=0;
+            for(int frame=134;frame<166;frame++){
+                viewer.Paint(frame/60.0);viewer.UpdateLayout();
+                var row=viewer.active;
+                var word=row.Words[0].TextEffects;
+                if(word==null||word.Count==0)continue;
+                var m=word[0].Transform.Value;
+                double zoom=(row.Line.TranslatePoint(new Point(0,1),viewer)-row.Line.TranslatePoint(new Point(),viewer)).Length;
+                var eye=viewer.backdrop.EyeShift;
+                PartChecks.Must((eye-new Vector(m.OffsetX,m.OffsetY)*zoom).Length<1e-6,"eye exactly matches word travel");
+                if(viewer.backdrop.EyeGlow>.65)peak=Math.Max(peak,eye.Length);
+            }
+            PartChecks.Must(peak>0,"intense word lights and moves the eye");
+            Func<Drawing,bool> hasStar=null;
+            hasStar=d=>d is ImageDrawing&&((ImageDrawing)d).ImageSource is DrawingImage||
+                d is DrawingGroup&&((DrawingGroup)d).Children.Any(hasStar);
+            PartChecks.Must(hasStar(VisualTreeHelper.GetDrawing(viewer.lightCue)),"intense Hellscape pentagram");
+            viewer.Paint(1.5);viewer.UpdateLayout();
+            PartChecks.Must(hasStar(VisualTreeHelper.GetDrawing(viewer.lightCue)),"soft Hellscape pentagram");
+            Func<DrawingGroup,Matrix> starPose=null;
+            starPose=group=>{
+                if(group.Children.OfType<ImageDrawing>().Any())return group.Transform.Value;
+                return starPose(group.Children.OfType<DrawingGroup>().First(child=>hasStar(child)));
+            };
+            var firstPose=starPose(VisualTreeHelper.GetDrawing(viewer.lightCue));
+            viewer.Paint(1.75);viewer.UpdateLayout();
+            var nextPose=starPose(VisualTreeHelper.GetDrawing(viewer.lightCue));
+            PartChecks.Must(Math.Abs(Math.Atan2(-nextPose.M21,nextPose.M11)-Math.Atan2(-firstPose.M21,firstPose.M11)-Math.PI/16)<.0001,"clockwise pentagram rotation");
+            viewer.Paint(1.5);viewer.UpdateLayout();
+            var seekPose=starPose(VisualTreeHelper.GetDrawing(viewer.lightCue));
+            PartChecks.Must(Math.Abs(Math.Atan2(-seekPose.M21,seekPose.M11)-Math.Atan2(-firstPose.M21,firstPose.M11))<.0001,"pentagram seek");
+            Console.WriteLine("PASS Hellscape spin follows song position and seek");
+            PartChecks.Must(viewer.backdrop.EyeGlow==0&&viewer.backdrop.EyeShift.Length==0,"soft word settles eye");
+            prefs.ShakeAmountPercent=0;viewer.Paint(2.42);viewer.UpdateLayout();
+            PartChecks.Must(viewer.backdrop.EyeShift.Length==0,"zero shake disables eye movement");
+            Console.WriteLine("PASS Hellscape eye follows word displacement and vocal intensity");
+            viewer.Paint(0);viewer.UpdateLayout();
+            PartChecks.Must(viewer.active.Transform.Matrix.OffsetY>viewer.stageBottom,"short intro starts below preview");
+            viewer.Paint(1);viewer.UpdateLayout();
+            double atRest=viewer.active.Transform.Matrix.OffsetY;
+            var entrance=Arrangement.Create(new Project{Duration=32,Lines=new List<Line>{
+                new Line(10,12,"Test"),new Line(12,14,"Next"),new Line(26,28,"Test")}});
+            viewer.Reset(entrance,3);
+            viewer.Measure(frameSize);viewer.Arrange(new Rect(frameSize));
+            foreach(double at in new[]{10.0,26.0}){
+                viewer.Paint(at-LongLead+.001);viewer.UpdateLayout();
+                PartChecks.Must(viewer.active.Transform.Matrix.OffsetY>viewer.stageBottom,"section starts below preview");
+                viewer.Paint(at-LongLead+.7);viewer.UpdateLayout();
+                double mid=viewer.active.Transform.Matrix.OffsetY;
+                PartChecks.Must(mid<viewer.stageBottom&&mid>atRest,"rise into preview");
+                if(at==10)PartChecks.Must(viewer.coming.Transform.Matrix.OffsetY>mid,"second line follows first");
+                viewer.Paint(at);viewer.UpdateLayout();
+                PartChecks.Must(Math.Abs(viewer.active.Transform.Matrix.OffsetY-atRest)<.01,"unchanged singing position");
+            }
+            Console.WriteLine("PASS Hellscape lyric entrance, short intro and instrumental return");
             prefs.SetThemeShow(false);viewer.Reset(song,3);
+            viewer.Paint(1.5);viewer.UpdateLayout();
+            var normalCue=VisualTreeHelper.GetDrawing(viewer.lightCue);
+            PartChecks.Must(normalCue!=null&&!normalCue.Bounds.IsEmpty&&!hasStar(normalCue),"round cue restored");
+            Console.WriteLine("PASS Hellscape pentagram for soft and intense cues, round cue on exit");
             PartChecks.Must(!prefs.Hellscape&&viewer.cover.Visibility==Visibility.Visible&&prefs.SceneArtwork,"restore studio after Hellscape");
             var fallback=new ConcertScene(ConcertScene.Hellscape);
             var visual=new DrawingVisual();
             using(var dc=visual.RenderOpen())fallback.Draw(dc,460,310,94,55,2,.5,.55,new double[RecordSpectrum.Bands],1,true);
             PartChecks.Must(!fallback.Hardware&&!visual.ContentBounds.IsEmpty,"software Hellscape");
-        }finally{prefs.Appearance=before;prefs.DisabledShows=disabled;prefs.SceneArtwork=artwork;}
+        }finally{
+            prefs.Appearance=before;prefs.DisabledShows=disabled;prefs.SceneArtwork=artwork;
+            prefs.VocalCueBeta=oldCue;prefs.HideCueBall=oldHide;prefs.ShakeAmountPercent=oldMove;
+        }
         Console.WriteLine("PASS Dark Red Hellscape, artwork isolation, software rendering and show toggle");
     }
     internal static void CheckScroll(){

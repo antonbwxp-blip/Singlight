@@ -1574,9 +1574,10 @@ namespace VoiceRoom {
         File.Copy("check.mp3",Path.Combine(fixture,"sample.mp3"));
         File.WriteAllText(Path.Combine(fixture,"index.html"),"<html><body><a download='demo.mp3' href='sample.mp3'>MP3</a><script>document.querySelector('a').click()</script></body></html>");
         Begin(TrackLink.Parse("spotify:track:4uLU6hMCjMI75M1A2tKUQE"),true);
-        for(int i=0;i<150&&active!=null;i++)await Task.Delay(100);
+        // Cold WebView2 startup alone can take up to 18 seconds on a clean runner.
+        for(int i=0;i<450&&active!=null;i++)await Task.Delay(100);
         if(active!=null){
-            Console.WriteLine("Embedded browser status: "+Label("LinkNote").Text);
+            Console.WriteLine("Embedded browser status: "+Label("LinkNote").Text+" / "+Label("BrowserMessage").Text+" / "+Label("DirectInfo").Text);
             CheckUI.Shot(owner,"browser.png");Finish(null);
             throw new Exception("Local browser download did not complete.");
         }
