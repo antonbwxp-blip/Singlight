@@ -1071,6 +1071,7 @@ namespace VoiceRoom {
         ThemePalette.PreserveCustomNames(grey);ThemePalette.PreserveCustomNames(grey);
         Must(grey.Appearance=="Mono Grey"&&grey.ThemeColors["Mono Grey"]==customGrey&&grey.ThemeBases["Mono Grey (custom)"]=="Mono Grey","preserve renamed grey and its custom copies");
         var red=StudioColors.All.Single(x=>x.Item.Name=="Dark Red");
+        Must(red.Item.DisplayName=="Hellscape"&&ThemePalette.Taken("Hellscape"),"Hellscape display name and stable storage key");
         Must(red.Colors["RecordingLight"]==red.Colors["RepeatLight"],"matching Dark Red lamp defaults");
         var oldRed=ThemePalette.Map(ThemePalette.Read(red));
         oldRed["RecordingLight"]="#AC363B";
@@ -2902,16 +2903,14 @@ namespace VoiceRoom {
                 var row=viewer.active;
                 var word=row.Words[0].TextEffects;
                 if(word==null||word.Count==0)continue;
-                var m=word[0].Transform.Value;
-                double zoom=(row.Line.TranslatePoint(new Point(0,1),viewer)-row.Line.TranslatePoint(new Point(),viewer)).Length;
-                var eye=viewer.backdrop.EyeShift;
-                PartChecks.Must((eye-new Vector(m.OffsetX,m.OffsetY)*zoom).Length<1e-6,"eye exactly matches word travel");
-                if(viewer.backdrop.EyeGlow>.65)peak=Math.Max(peak,eye.Length);
+                var quake=viewer.backdrop.Quake;
+                PartChecks.Must(quake.Length<=viewer.backdrop.ActualHeight*.005,"bounded landscape shake");
+                if(viewer.backdrop.EyeGlow>.65)peak=Math.Max(peak,quake.Length);
             }
             bool motion=SystemParameters.ClientAreaAnimation;
             Console.WriteLine("Hellscape client animations enabled: "+motion);
-            PartChecks.Must(motion?peak>0:peak==0&&viewer.backdrop.EyeGlow==0&&viewer.backdrop.EyeShift.Length==0,
-                "intense word lights and moves the eye only with motion enabled");
+            PartChecks.Must(motion?peak>0:peak==0&&viewer.backdrop.EyeGlow==0&&viewer.backdrop.Quake.Length==0,
+                "intense word shakes the landscape only with motion enabled");
             Func<Drawing,bool> hasStar=null;
             hasStar=d=>d is ImageDrawing&&((ImageDrawing)d).ImageSource is DrawingImage||
                 d is DrawingGroup&&((DrawingGroup)d).Children.Any(hasStar);
@@ -2931,10 +2930,10 @@ namespace VoiceRoom {
             var seekPose=starPose(VisualTreeHelper.GetDrawing(viewer.lightCue));
             PartChecks.Must(Math.Abs(Math.Atan2(-seekPose.M21,seekPose.M11)-Math.Atan2(-firstPose.M21,firstPose.M11))<.0001,"pentagram seek");
             Console.WriteLine("PASS Hellscape spin follows song position and seek");
-            PartChecks.Must(viewer.backdrop.EyeGlow==0&&viewer.backdrop.EyeShift.Length==0,"soft word settles eye");
+            PartChecks.Must(viewer.backdrop.EyeGlow==0&&viewer.backdrop.Quake.Length==0,"soft word settles landscape");
             prefs.ShakeAmountPercent=0;viewer.Paint(2.42);viewer.UpdateLayout();
-            PartChecks.Must(viewer.backdrop.EyeShift.Length==0,"zero shake disables eye movement");
-            Console.WriteLine("PASS Hellscape eye follows word displacement and vocal intensity");
+            PartChecks.Must(viewer.backdrop.Quake.Length==0,"zero shake disables quake");
+            Console.WriteLine("PASS Hellscape earthquake and eye glow follow vocal intensity");
             viewer.Paint(0);viewer.UpdateLayout();
             PartChecks.Must(viewer.active.Transform.Matrix.OffsetY>viewer.stageBottom,"short intro starts below preview");
             viewer.Paint(1);viewer.UpdateLayout();

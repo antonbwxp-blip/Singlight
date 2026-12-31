@@ -102,13 +102,13 @@ namespace VoiceRoom {
     double bass;
     ConcertScene scene;
 #if PARTCHECK
-    internal Vector EyeShift{get{return scene.EyeShift;}}
+    internal Vector Quake{get{return scene.Quake;}}
     internal double EyeGlow{get{return scene.EyeGlow;}}
 #endif
     internal bool IsHellscape{get{return sceneId==ConcertScene.Hellscape;}}
-    internal void SetEye(Vector offset,double glow){
-        if(!IsHellscape||scene.EyeShift==offset&&scene.EyeGlow==glow)return;
-        scene.EyeShift=offset;scene.EyeGlow=glow;InvalidateVisual();
+    internal void SetHellscape(Vector offset,double glow){
+        if(!IsHellscape||scene.Quake==offset&&scene.EyeGlow==glow)return;
+        scene.Quake=offset;scene.EyeGlow=glow;InvalidateVisual();
     }
     const double RingStrength=.40;
     internal static int Parse(string names){

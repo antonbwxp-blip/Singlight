@@ -400,7 +400,7 @@
       <Rectangle Fill="{Binding First}" Width="12" Margin="12,0,0,0" HorizontalAlignment="Left"/>
       <Rectangle Fill="{Binding Second}" Width="12" Margin="24,0,0,0" HorizontalAlignment="Left"/>
      </Grid>
-     <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+     <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
      <Path Width="10" Height="10" Stretch="Uniform" Margin="7,0,0,0" VerticalAlignment="Center"
            Data="M0,10 L.6,7.5 6.8,1.3 8.7,3.2 2.5,9.4 Z M7.4,.7 L8.1,0 10,1.9 9.3,2.6 Z"
            Fill="{DynamicResource SlUiText}" Opacity=".78" ToolTip="Customized colors" AutomationProperties.Name="Customized colors"
@@ -1288,7 +1288,7 @@
       <Button x:Name="DeleteTheme" DockPanel.Dock="Right" Visibility="Collapsed" Height="27" FontSize="13" Padding="10,0" Margin="0,0,6,0" Background="{DynamicResource SlDangerWash}" Foreground="{DynamicResource SlDanger}" Content="Delete…" AutomationProperties.Name="Delete custom theme" ToolTip="Remove this saved theme from the color scheme list"/>
       <TextBlock Text="Color scheme" FontSize="15" FontWeight="SemiBold"/>
      </DockPanel>
-     <ComboBox x:Name="AppColors" ScrollViewer.CanContentScroll="False" SelectedValuePath="Name" Margin="0,6,0,0" ItemTemplate="{StaticResource SwatchChoice}" Tag="Swatches" TextSearch.TextPath="Name" AutomationProperties.Name="App color scheme" ToolTip="A pencil marks customized colors. Artist Colors follows the current cover. Animated themes include a matching show you can turn off in Lyric graphics.">
+     <ComboBox x:Name="AppColors" ScrollViewer.CanContentScroll="False" SelectedValuePath="Name" Margin="0,6,0,0" ItemTemplate="{StaticResource SwatchChoice}" Tag="Swatches" TextSearch.TextPath="DisplayName" AutomationProperties.Name="App color scheme" ToolTip="A pencil marks customized colors. Artist Colors follows the current cover. Animated themes include a matching show you can turn off in Lyric graphics.">
       <ComboBox.GroupStyle>
        <GroupStyle>
         <GroupStyle.HeaderTemplate>

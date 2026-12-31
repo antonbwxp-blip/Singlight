@@ -8,13 +8,16 @@ namespace VoiceRoom {
  // Identical swatch layout for the two independent color selectors.
  internal class PaletteItem {
     public string Name{get;private set;}
+    // Keep Name stable for existing palettes, font overrides and disabled shows.
+    public string DisplayName{get{return Name=="Dark Red"?"Hellscape":
+        String.Equals(Name,"Hellscape",StringComparison.OrdinalIgnoreCase)?Name+" (custom)":Name;}}
     public bool IsCustomized{get;internal set;}
     public string ThemeGroup{get{return ThemePalette.GroupFor(Name);}}
     public Brush BaseColor{get;private set;}
     public Brush First{get;private set;}
     public Brush Second{get;private set;}
     public Brush Third{get;private set;}
-    public override string ToString(){return Name;}
+    public override string ToString(){return DisplayName;}
     internal static SolidColorBrush Solid(Color c){
         var brush=new SolidColorBrush(c);brush.Freeze();return brush;
     }
@@ -844,7 +847,7 @@ namespace VoiceRoom {
             var basis=ThemePalette.CustomBase(name);
             if(basis==null)return;
             pending=name;
-            Label("DeleteThemePrompt").Text="Delete “"+name+"”? Singlight will switch to “"+basis.Item.Name+"”. This can’t be undone.";
+            Label("DeleteThemePrompt").Text="Delete “"+name+"”? Singlight will switch to “"+basis.Item.DisplayName+"”. This can’t be undone.";
             remove.Visibility=Visibility.Collapsed;
             confirm.Visibility=Visibility.Visible;
             Btn("CancelDeleteTheme").Focus();

@@ -337,7 +337,7 @@ namespace VoiceRoom {
     }
     internal static bool Taken(string name){
         return String.Equals(name,"White",StringComparison.OrdinalIgnoreCase)||
-            Schemes().Any(x=>String.Equals(x.Item.Name,name,StringComparison.OrdinalIgnoreCase));
+            Schemes().Any(x=>String.Equals(x.Item.Name,name,StringComparison.OrdinalIgnoreCase)||String.Equals(x.Item.DisplayName,name,StringComparison.OrdinalIgnoreCase));
     }
     internal static StudioColors.Look CustomBase(string name){
         string basis;
@@ -715,7 +715,7 @@ namespace VoiceRoom {
                 win.Top=Math.Max(bounds.Top,Math.Min(bounds.Bottom-win.ActualHeight,win.Top));
             };
         };
-        Text("Scheme").Text=preset.Item.Name;
+        Text("Scheme").Text=preset.Item.DisplayName;
         linked=Find<CheckBox>("Linked");hex=Find<TextBox>("Hex");roles=Find<ComboBox>("Role");
         sliders=new[]{Find<Slider>("Hue"),Find<Slider>("Sat"),Find<Slider>("Light")};
         var grid=Find<System.Windows.Controls.Primitives.UniformGrid>("Colors");
@@ -768,7 +768,7 @@ namespace VoiceRoom {
         paletteGuide=ThemePalette.Read(custom?selected:preset);
         string saveLabel=custom?"Save changes":"Confirm";
         Btn("Save").Content=saveLabel;
-        Btn("Save").ToolTip=custom?"Update "+preset.Item.Name+" in the color scheme list.":"Save edits to this color scheme.";
+        Btn("Save").ToolTip=custom?"Update "+preset.Item.DisplayName+" in the color scheme list.":"Save edits to this color scheme.";
         var nameBox=Find<TextBox>("ThemeName");
         Btn("PastePalette").Click+=delegate{PastePalette(false);};
         Btn("FindPalettes").Click+=delegate{
@@ -796,7 +796,7 @@ namespace VoiceRoom {
             namePanel.Visibility=open?Visibility.Visible:Visibility.Collapsed;
             Btn("SaveAs").Content=open?"Back":"Save as…";
             Btn("Save").Content=open?"Save copy":saveLabel;
-            Btn("Save").ToolTip=open?"Add a separate theme to the list.":"Update "+preset.Item.Name+" in the color scheme list.";
+            Btn("Save").ToolTip=open?"Add a separate theme to the list.":"Update "+preset.Item.DisplayName+" in the color scheme list.";
             if(open){nameBox.Focus();nameBox.SelectAll();}
             if(hexValid)Notice("");
         };

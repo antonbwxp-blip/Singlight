@@ -869,6 +869,14 @@ namespace VoiceRoom {
         internal static double ShakeEnergy(double intensity,double strands){
             return Fade((strands+.23*Math.Max(0,intensity)-.46)/.37);
         }
+        // Low, irregular ground motion from the song clock, independent of
+        // letter size, cue hops and frame rate. Higher harmonics add short jolts.
+        internal static Vector Quake(double now,double amplitude){
+            double rate=Math.Max(25,Math.Min(150,Preferences.Data.ShakeRatePercent))*.01;
+            double t=now*rate*2*Math.PI;
+            return new Vector(.55*Math.Sin(3.7*t)+.22*Math.Sin(7.33*t+.4),
+                .68*Math.Sin(5.2*t+.8)+.32*Math.Sin(9.4*t))*amplitude;
+        }
         internal static Vector Tremor(double now,double intensity,double strands,double flight,double radius){
             double energy=ShakeEnergy(intensity,strands);
             if(energy==0||flight<=0||radius<=0)return new Vector();
@@ -2453,7 +2461,7 @@ namespace VoiceRoom {
         DeckOff();
         StopMotion();
         MoveRecord(new Vector());
-        backdrop.SetEye(new Vector(),0);
+        backdrop.SetHellscape(new Vector(),0);
         score=a;previous=-1;runs=null;
         var option=FillOptions.FirstOrDefault(o=>o.Name==Preferences.Data.ActiveEffect)??FillOptions[1];
         effect=option.Name;
@@ -3088,7 +3096,7 @@ namespace VoiceRoom {
             LightBand(0);
             FlowInk(before?current.Start:current.End,0,sweep.StartPoint.X==1);
         }
-        Vector artworkShake=new Vector(),eyeShift=new Vector();
+        Vector artworkShake=new Vector(),quake=new Vector();
         double eyeGlow=0;
         if(before||after)active.RestWord();
         else{
@@ -3111,10 +3119,8 @@ namespace VoiceRoom {
                     double travel=edgeFade*(DefaultShakeAmount*movement)*Math.Min(.568974,active.Line.FontSize*.0192717);
                     tremor=CueLight.Tremor(seconds,intensity,strength,arc,1)*travel;
                     if(backdrop.IsHellscape){
-                        // Reuse the exact word displacement, including the current
-                        // line's zoom. Only the luminous halo gets extra emphasis.
-                        eyeShift=tremor*(lyricUnit*active.Transform.Matrix.M11);
                         eyeGlow=edgeFade*CueLight.ShakeEnergy(intensity,strength);
+                        quake=CueLight.Quake(seconds,backdrop.ActualHeight*.0038*movement*eyeGlow*eyeGlow);
                     }else artworkShake=CueLight.Tremor(seconds*ArtworkShakeRatio,intensity,strength,arc,1)*travel;
                 }
                 active.MoveWord(id-left,tremor);
@@ -3142,7 +3148,7 @@ namespace VoiceRoom {
             pending.Offset=Math.Min(1,rim.Offset+(band?border*.44:.009));
         }
         MoveRecord(artworkShake);
-        backdrop.SetEye(eyeShift,eyeGlow);
+        backdrop.SetHellscape(quake,eyeGlow);
         if(showBall||starry)lightCue.InvalidateVisual();
     }
  }

@@ -33,7 +33,7 @@ namespace VoiceRoom {
     [ThreadStatic] static bool unavailable;
     readonly int scene;
     internal Color OverlayA,OverlayB;
-    internal Vector EyeShift;
+    internal Vector Quake;
     internal double EyeGlow;
     readonly byte[] bands=new byte[RecordSpectrum.Bands];
     readonly Pen line,orbit;
@@ -64,7 +64,7 @@ namespace VoiceRoom {
                     // The shader always outputs alpha 1. UHD pixels are already premultiplied.
                     bitmap=new WriteableBitmap(width,height,96,96,density==2?PixelFormats.Pbgra32:PixelFormats.Bgra32,null);
                 for(int i=0;i<bands.Length;i++)bands[i]=(byte)(255*Math.Max(0,Math.Min(1,spectrum[i])));
-                renderer.Draw(scene,bitmap,(float)(y*scale),(float)(unit*scale),(float)seconds,(float)bass,(float)power,bands,road,meteors,OverlayA,OverlayB,EyeShift/unit,EyeGlow);
+                renderer.Draw(scene,bitmap,(float)(y*scale),(float)(unit*scale),(float)seconds,(float)bass,(float)power,bands,road,meteors,OverlayA,OverlayB,Quake/unit,EyeGlow);
                 dc.DrawImage(bitmap,new Rect(0,0,w,h));
                 if(scene==Hellscape)Embers(dc,w,h,y,unit,seconds,power);
                 return;
@@ -82,18 +82,13 @@ namespace VoiceRoom {
         // No GL driver (e.g. Remote Desktop). Preserve the scene, animate
         // the spectrum, orbit and lights with ordinary WPF drawing calls.
         double widthArt=unit*16/9,top=y-unit*.264;
-        var rect=scene==Hellscape?new Rect(0,0,w,h):new Rect((w-widthArt)*.5,top,widthArt,unit);
+        // The mirrored image brush covers the frame even at peak displacement.
+        var rect=scene==Hellscape?new Rect(Quake.X,Quake.Y,w,h):new Rect((w-widthArt)*.5,top,widthArt,unit);
         var paint=new ImageBrush(still){Viewport=rect,ViewportUnits=BrushMappingMode.Absolute,TileMode=TileMode.FlipXY};
         dc.DrawRectangle(paint,null,new Rect(0,0,w,h));
         if(scene==Hellscape){
             // The software fallback uses the same eye center as the shader.
-            var eye=new Point(w*.5,h*.289)+EyeShift;
-            if(EyeShift.LengthSquared>0){
-                dc.PushClip(new EllipseGeometry(eye,.046*unit,.026*unit));
-                dc.PushTransform(new TranslateTransform(EyeShift.X,EyeShift.Y));
-                dc.DrawRectangle(paint,null,new Rect(0,0,w,h));
-                dc.Pop();dc.Pop();
-            }
+            var eye=new Point(w*.5,h*.289)+Quake;
             if(EyeGlow>0)dc.DrawEllipse(sparks[(int)Math.Round(20*EyeGlow)],null,eye,.085*unit,.061*unit);
             Embers(dc,w,h,y,unit,seconds,power);
             return;
@@ -137,13 +132,13 @@ namespace VoiceRoom {
         return brushes;
     }
     // Analytic positions make paused frames and out-of-order export identical.
-    static void Embers(DrawingContext dc,double w,double h,double y,double unit,double t,double power){
+    void Embers(DrawingContext dc,double w,double h,double y,double unit,double t,double power){
         for(int i=0;i<108;i++){
             double age=t*(.055+.008*(i%9))+i*.618034;
             age-=Math.Floor(age);
             double s=Math.Sin(i*81.72);
-            double x=w*(.5+.49*s+.012*Math.Sin(age*8+i*7.1)+.04*age*Math.Sin(i*2.7));
-            double cy=y+unit*(.21+.21*Math.Abs(s)-age*(.46+i%7*.06));
+            double x=Quake.X+w*(.5+.49*s+.012*Math.Sin(age*8+i*7.1)+.04*age*Math.Sin(i*2.7));
+            double cy=Quake.Y+y+unit*(.21+.21*Math.Abs(s)-age*(.46+i%7*.06));
             if(cy<0||cy>=h)continue;
             double amount=Math.Sin(Math.PI*age)*(.62+.32*power)*(.74+.26*Math.Sin(3*t+i*5));
             amount*=Math.Min(1,Math.Abs(x/w-.5)*5);
@@ -206,7 +201,7 @@ namespace VoiceRoom {
         FloatUniform value;
         Box box;
         RGB rgb;
-        int clock,low,loud,layout,roadFlag,meteorFlag,firstTint,secondTint,eyeUniform;
+        int clock,low,loud,layout,roadFlag,meteorFlag,firstTint,secondTint,sceneUniform;
         internal SceneGL(){
             var old=wglGetCurrentContext();var prior=wglGetCurrentDC();
             try{
@@ -273,7 +268,7 @@ namespace VoiceRoom {
                 }
                 sample(get(p,"fortress"),3);
             }
-            eyeUniform=get(p,"eyeState");firstTint=get(p,"overlayA");secondTint=get(p,"overlayB");
+            sceneUniform=get(p,"sceneState");firstTint=get(p,"overlayA");secondTint=get(p,"overlayB");
             var names=new[]{"a","b","ink","sky"};
             for(int i=0;i<4;i++){
                 Color c=Tone(n,i);rgb(get(p,names[i]),c.R/255f,c.G/255f,c.B/255f);
@@ -295,7 +290,7 @@ namespace VoiceRoom {
                 glTexSubImage2D(Tex,0,0,0,bands.Length,1,Red,Byte,bands);
                 value(clock,seconds);value(low,bass);value(loud,power);box(layout,width,height,cy,unit);
                 value(roadFlag,road?1:0);value(meteorFlag,meteors?1:0);
-                if(n==Hellscape)rgb(eyeUniform,(float)shift.X,(float)shift.Y,(float)glow);
+                if(n==Hellscape)rgb(sceneUniform,(float)shift.X,(float)shift.Y,(float)glow);
                 if(road||meteors){
                     rgb(firstTint,first.R/255f,first.G/255f,first.B/255f);
                     rgb(secondTint,second.R/255f,second.G/255f,second.B/255f);
@@ -320,7 +315,7 @@ namespace VoiceRoom {
 #define TRACK @N@
 uniform float tm,bass,power,showRoad,showMeteors;
 uniform sampler2D tex0,sp;
-uniform vec3 a,b,ink,sky,overlayA,overlayB,eyeState;
+uniform vec3 a,b,ink,sky,overlayA,overlayB,sceneState;
 uniform vec4 layoutPx;
 out vec4 frag;
 #define PI 3.14159265
@@ -341,9 +336,8 @@ float stars(vec2 v,float size,float thresh){
  // The iris sits directly in the carved aperture. Its light falls
  // off over the surrounding stone independently of the moving pupil.
  vec3 watchEye(vec2 p,vec3 stone,vec3 fire,vec3 hot,float aa){
-  vec2 delta=eyeState.xy/max(1.,length(eyeState.xy)/.005);
-  vec2 eye=p-delta;
-  float heat=eyeState.z;
+  vec2 eye=p;
+  float heat=sceneState.z;
   // Swept corners and unequal upper and lower arcs shape the entire
   // opening. The spill follows the lids instead of drawing a circular rim.
   float side=abs(eye.x)/.0285;
@@ -411,6 +405,10 @@ void main(){
  float t=tm; vec2 uv=gl_FragCoord.xy/layoutPx.xy;
  vec2 v=vec2(.5+(gl_FragCoord.x-layoutPx.x*.5)/(1.77777778*layoutPx.w),.264+(gl_FragCoord.y-layoutPx.z)/layoutPx.w);
  vec2 p=(v-vec2(.5,.264))*vec2(1.77777778,1);
+ #if TRACK==8
+ // Move the camera before sampling the landscape, lava and tower together.
+ p-=sceneState.xy;
+ #endif
  float x=p.x, y=p.y;
  float r=length(p); float an=atan(p.y,p.x);float theta=an/TAU+.5;
  float meter=texture(sp,vec2(.013+.964*abs(fract(theta+.25)*2.-1.),.5)).r;
