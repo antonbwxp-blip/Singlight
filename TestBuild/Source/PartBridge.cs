@@ -233,6 +233,7 @@ namespace VoiceRoom {
     void ActivateParts(bool fromRecord){
         if(livePane==null){
             livePane=new LiveLyricsPane(Win,ExpandParts,RecordFromEditor);
+            livePane.ArtworkChanged=FollowArtist;
             LinkVolume((Slider)livePane.View.FindName("LiveMonitor"),Slide("Monitor"));
             LinkVolume((Slider)livePane.View.FindName("Volume"),Slide("PreviewVolume"));
             livePane.HasTakeForSong=()=>Have&&recordParts!=null&&SongKey.SameFile(recordParts.File,livePane.CurrentFile);

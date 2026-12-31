@@ -160,6 +160,7 @@ namespace VoiceRoom {
             }
             if(livePane!=null)livePane.UpdateCover(song);
             if(maker!=null)maker.UpdateCover(song);
+            FollowArtist();
         }catch(Exception ex){MessageBox.Show(Win,ex.Message,"Cover art");}
     }
  }

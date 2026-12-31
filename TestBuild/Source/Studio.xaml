@@ -42,11 +42,11 @@
    <LinearGradientBrush x:Key="SwitchWell" StartPoint="0,0" EndPoint="0,1">
     <GradientStop Color="#60000000" Offset="0"/>
     <GradientStop Color="#10000000" Offset=".44"/>
-    <GradientStop Color="#2CFFFFFF" Offset="1"/>
+    <GradientStop Color="{DynamicResource SlGlint2C}" Offset="1"/>
    </LinearGradientBrush>
    <LinearGradientBrush x:Key="SwitchPolish" StartPoint="0,0" EndPoint="0,1">
-    <GradientStop Color="#65FFFFFF" Offset="0"/>
-    <GradientStop Color="#1CFFFFFF" Offset=".48"/>
+    <GradientStop Color="{DynamicResource SlGlint65}" Offset="0"/>
+    <GradientStop Color="{DynamicResource SlGlint1C}" Offset=".48"/>
     <GradientStop Color="#32000000" Offset="1"/>
    </LinearGradientBrush>
    <Style TargetType="CheckBox">
@@ -71,7 +71,7 @@
          <Border x:Name="Cap" CornerRadius="6" Background="{DynamicResource SlControl}" BorderBrush="{DynamicResource SlSwitchCapEdge}" BorderThickness="1">
           <Grid>
            <Border CornerRadius="5" Background="{DynamicResource SlButtonHighlight}"/>
-           <Border x:Name="Polish" CornerRadius="5" Opacity="{DynamicResource SlGripReflection}" Background="{StaticResource SwitchPolish}" BorderBrush="#70FFFFFF" BorderThickness="0,1,0,0"/>
+           <Border x:Name="Polish" CornerRadius="5" Opacity="{DynamicResource SlGripReflection}" Background="{StaticResource SwitchPolish}" BorderBrush="{DynamicResource SlGripLip}" BorderThickness="0,1,0,0"/>
           </Grid>
          </Border>
         </Grid>
@@ -198,14 +198,14 @@
    </ControlTemplate>
    <!-- Shallow recessed rim, raised face and inset highlight shared by studio buttons. -->
    <LinearGradientBrush x:Key="RaisedLight" StartPoint="0,0" EndPoint="0,1">
-    <GradientStop Color="#42FFFFFF" Offset="0"/>
-    <GradientStop Color="#14FFFFFF" Offset=".52"/>
+    <GradientStop Color="{DynamicResource SlGlint42}" Offset="0"/>
+    <GradientStop Color="{DynamicResource SlGlint14}" Offset=".52"/>
     <GradientStop Color="#12000000" Offset="1"/>
    </LinearGradientBrush>
    <LinearGradientBrush x:Key="RaisedInset" StartPoint="0,0" EndPoint="0,1">
     <GradientStop Color="#50000000" Offset="0"/>
     <GradientStop Color="#12000000" Offset=".48"/>
-    <GradientStop Color="#22FFFFFF" Offset="1"/>
+    <GradientStop Color="{DynamicResource SlGlint22}" Offset="1"/>
    </LinearGradientBrush>
    <!-- Static gradients keep the light independent of the lyric render loop. -->
    <Style x:Key="IndicatorWell" TargetType="Ellipse">
@@ -215,22 +215,55 @@
         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
          <GradientStop Color="#99000000" Offset="0"/>
          <GradientStop Color="#33000000" Offset=".45"/>
-         <GradientStop Color="#BBFFFFFF" Offset="1"/>
+         <GradientStop Color="{DynamicResource SlLensWellLight}" Offset="1"/>
         </LinearGradientBrush>
     </Setter.Value></Setter>
    </Style>
+   <DataTemplate x:Key="StatusLight">
+      <Grid x:Name="LoopLensTarget" Tag="IndicatorOff" Width="10" Height="10" HorizontalAlignment="Right" VerticalAlignment="Top" Background="Transparent">
+       <Ellipse Style="{StaticResource IndicatorWell}" Width="8" Height="8"/>
+       <Ellipse x:Name="LoopBezel" Width="8" Height="8" Visibility="Collapsed" Stroke="#66000000" StrokeThickness=".6">
+        <Ellipse.Fill>
+         <LinearGradientBrush StartPoint=".3,0" EndPoint=".7,1">
+          <GradientStop Color="{DynamicResource SlLensRimLight}" Offset="0"/>
+          <GradientStop Color="#FFA0A0A0" Offset=".48"/>
+          <GradientStop Color="#FF464646" Offset="1"/>
+         </LinearGradientBrush>
+        </Ellipse.Fill>
+       </Ellipse>
+       <Ellipse x:Name="LoopGlow" Fill="{DynamicResource SlLoopGlow}" Margin="-3" Visibility="Collapsed" IsHitTestVisible="False"/>
+       <Ellipse x:Name="LoopLens" Width="6" Height="6" Stroke="{DynamicResource SlLoopIdleEdge}" StrokeThickness=".6" Fill="{DynamicResource SlLoopIdleLens}"/>
+      </Grid>
+     <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding}" Value="True">
+       <Setter TargetName="LoopLensTarget" Property="Tag" Value="RepeatLight"/>
+       <Setter TargetName="LoopLens" Property="Fill" Value="{DynamicResource SlLoopLitLens}"/>
+       <Setter TargetName="LoopBezel" Property="Visibility" Value="Visible"/>
+       <Setter TargetName="LoopGlow" Property="Visibility" Value="Visible"/>
+       <Setter TargetName="LoopLens" Property="Stroke" Value="#60000000"/>
+      </DataTrigger>
+      <MultiDataTrigger>
+       <MultiDataTrigger.Conditions>
+        <Condition Binding="{Binding}" Value="True"/>
+        <Condition Binding="{Binding Tag,RelativeSource={RelativeSource Self}}" Value="RecordingLight"/>
+       </MultiDataTrigger.Conditions>
+       <Setter TargetName="LoopLensTarget" Property="Tag" Value="RecordingLight"/>
+       <Setter TargetName="LoopLens" Property="Fill" Value="{DynamicResource SlRecordLitLens}"/>
+       <Setter TargetName="LoopGlow" Property="Fill" Value="{DynamicResource SlRecordGlow}"/>
+      </MultiDataTrigger>
+     </DataTemplate.Triggers>
+   </DataTemplate>
    <DataTemplate x:Key="RecordingIndicator">
     <Grid>
      <TextBlock Text="{Binding}" Margin="17,0" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource SlButtonText}"/>
      <Grid x:Name="RecordingLensTarget" Width="18" Height="18" Background="Transparent" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,3,0">
-      <Ellipse Style="{StaticResource IndicatorWell}"/>
-      <Ellipse x:Name="Lens" Width="7" Height="7" Stroke="{DynamicResource SlLoopIdleEdge}" StrokeThickness=".7" Fill="{DynamicResource SlIdleLens}"/>
+      <ContentPresenter x:Name="RecordLamp" Tag="RecordingLight" Margin="4"
+       Content="{DynamicResource SlRecordLampPreview}" ContentTemplate="{StaticResource StatusLight}"/>
      </Grid>
     </Grid>
     <DataTemplate.Triggers>
      <DataTrigger Binding="{Binding Tag,RelativeSource={RelativeSource AncestorType=Button}}" Value="Recording">
-      <Setter TargetName="Lens" Property="Fill" Value="{DynamicResource SlLitLens}"/>
-      <Setter TargetName="Lens" Property="Stroke" Value="#50000000"/>
+      <Setter TargetName="RecordLamp" Property="Content" Value="True"/>
       <Setter TargetName="RecordingLensTarget" Property="Tag" Value="Recording"/>
      </DataTrigger>
     </DataTemplate.Triggers>
@@ -241,7 +274,7 @@
      <Border x:Name="Face" CornerRadius="6" Margin="2,2,2,2" Background="{TemplateBinding Background}" BorderBrush="#2C000000" BorderThickness="1">
       <Grid>
        <Border x:Name="Porcelain" CornerRadius="5" Background="{DynamicResource SlRaisedHighlight}"/>
-       <Border x:Name="Glaze" Opacity="{DynamicResource SlButtonGloss}" CornerRadius="5" Background="{StaticResource RaisedLight}" BorderBrush="#55FFFFFF" BorderThickness="0,1,0,0"/>
+       <Border x:Name="Glaze" Opacity="{DynamicResource SlButtonGloss}" CornerRadius="5" Background="{StaticResource RaisedLight}" BorderBrush="{DynamicResource SlRaisedLip}" BorderThickness="0,1,0,0"/>
        <Border CornerRadius="5" Background="{DynamicResource SlBrushedMetal}" IsHitTestVisible="False"/>
       </Grid>
      </Border>
@@ -295,30 +328,6 @@
     <Setter Property="Foreground" Value="{DynamicResource SlUiText}"/>
     <Setter Property="Template" Value="{StaticResource RaisedButton}"/>
    </Style>
-   <DataTemplate x:Key="StatusLight">
-      <Grid x:Name="LoopLensTarget" Width="10" Height="10" HorizontalAlignment="Right" VerticalAlignment="Top" Background="Transparent">
-       <Ellipse Style="{StaticResource IndicatorWell}" Width="8" Height="8"/>
-       <Ellipse x:Name="LoopBezel" Width="8" Height="8" Visibility="Collapsed" Stroke="#66000000" StrokeThickness=".6">
-        <Ellipse.Fill>
-         <LinearGradientBrush StartPoint=".3,0" EndPoint=".7,1">
-          <GradientStop Color="#E6FFFFFF" Offset="0"/>
-          <GradientStop Color="#FFA0A0A0" Offset=".48"/>
-          <GradientStop Color="#FF464646" Offset="1"/>
-         </LinearGradientBrush>
-        </Ellipse.Fill>
-       </Ellipse>
-       <Ellipse x:Name="LoopGlow" Fill="{DynamicResource SlLoopGlow}" Margin="-3" Visibility="Collapsed" IsHitTestVisible="False"/>
-       <Ellipse x:Name="LoopLens" Width="6" Height="6" Stroke="{DynamicResource SlLoopIdleEdge}" StrokeThickness=".6" Fill="{DynamicResource SlLoopIdleLens}"/>
-      </Grid>
-     <DataTemplate.Triggers>
-      <DataTrigger Binding="{Binding}" Value="True">
-       <Setter TargetName="LoopLens" Property="Fill" Value="{DynamicResource SlLoopLitLens}"/>
-       <Setter TargetName="LoopBezel" Property="Visibility" Value="Visible"/>
-       <Setter TargetName="LoopGlow" Property="Visibility" Value="Visible"/>
-       <Setter TargetName="LoopLens" Property="Stroke" Value="#60000000"/>
-      </DataTrigger>
-     </DataTemplate.Triggers>
-   </DataTemplate>
    <Style x:Key="LoopButton" TargetType="ToggleButton">
     <Setter Property="Content" Value="Loop"/>
     <Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
@@ -515,7 +524,7 @@
     <Setter Property="Fill"><Setter.Value>
      <LinearGradientBrush StartPoint=".2,0" EndPoint=".8,1">
       <GradientStop Color="#50000000" Offset="0"/><GradientStop Color="#1B000000" Offset=".56"/>
-      <GradientStop Color="#85FFFFFF" Offset="1"/>
+      <GradientStop Color="{DynamicResource SlGlint85}" Offset="1"/>
      </LinearGradientBrush>
     </Setter.Value></Setter>
    </Style>
@@ -541,8 +550,8 @@
              <Border CornerRadius="7" Opacity="{DynamicResource SlGripReflection}">
               <Border.Background>
                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                <GradientStop Color="#96FFFFFF" Offset="0"/>
-                <GradientStop Color="#00FFFFFF" Offset=".50"/>
+                <GradientStop Color="{DynamicResource SlGlint96}" Offset="0"/>
+                <GradientStop Color="{DynamicResource SlGlint00}" Offset=".50"/>
                 <GradientStop Color="#26000000" Offset="1"/>
                </LinearGradientBrush>
               </Border.Background>
@@ -668,8 +677,8 @@
                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
                 <GradientStop Offset="0" Color="#68000000"/>
                 <GradientStop Offset=".56" Color="#34000000"/>
-                <GradientStop Offset=".73" Color="#60FFFFFF"/>
-                <GradientStop Offset="1" Color="#14FFFFFF"/>
+                <GradientStop Offset=".73" Color="{DynamicResource SlGlint60}"/>
+                <GradientStop Offset="1" Color="{DynamicResource SlGlint14}"/>
                </LinearGradientBrush>
               </Setter.Value>
              </Setter>
@@ -690,7 +699,7 @@
            <Setter Property="Background">
             <Setter.Value><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
              <GradientStop Offset=".5" Color="#50000000"/>
-             <GradientStop Offset=".5" Color="#60FFFFFF"/>
+             <GradientStop Offset=".5" Color="{DynamicResource SlGlint60}"/>
             </LinearGradientBrush></Setter.Value>
            </Setter>
           </Style>
@@ -1279,7 +1288,7 @@
       <Button x:Name="DeleteTheme" DockPanel.Dock="Right" Visibility="Collapsed" Height="27" FontSize="13" Padding="10,0" Margin="0,0,6,0" Background="{DynamicResource SlDangerWash}" Foreground="{DynamicResource SlDanger}" Content="Delete…" AutomationProperties.Name="Delete custom theme" ToolTip="Remove this saved theme from the color scheme list"/>
       <TextBlock Text="Color scheme" FontSize="15" FontWeight="SemiBold"/>
      </DockPanel>
-     <ComboBox x:Name="AppColors" ScrollViewer.CanContentScroll="False" SelectedValuePath="Name" Margin="0,6,0,0" ItemTemplate="{StaticResource SwatchChoice}" Tag="Swatches" TextSearch.TextPath="Name" AutomationProperties.Name="App color scheme" ToolTip="A pencil marks customized colors. Animated themes include a matching show you can turn off in Lyric graphics.">
+     <ComboBox x:Name="AppColors" ScrollViewer.CanContentScroll="False" SelectedValuePath="Name" Margin="0,6,0,0" ItemTemplate="{StaticResource SwatchChoice}" Tag="Swatches" TextSearch.TextPath="Name" AutomationProperties.Name="App color scheme" ToolTip="A pencil marks customized colors. Artist Colors follows the current cover. Animated themes include a matching show you can turn off in Lyric graphics.">
       <ComboBox.GroupStyle>
        <GroupStyle>
         <GroupStyle.HeaderTemplate>
@@ -1399,13 +1408,7 @@
         <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
          <Setter Property="Margin" Value="3"/>
          <Setter Property="FontSize" Value="13"/>
-         <Setter Property="Padding" Value="5,5"/>
-         <Setter Property="Background" Value="{DynamicResource SlTray}"/>
-         <Setter Property="BorderThickness" Value="1"/>
-         <Setter Property="BorderBrush" Value="{DynamicResource SlLine}"/>
-         <Style.Triggers>
-          <Trigger Property="IsChecked" Value="True"><Setter Property="Background" Value="{DynamicResource SlAccentWash}"/></Trigger>
-         </Style.Triggers>
+         <Setter Property="Padding" Value="6"/>
         </Style>
        </UniformGrid.Resources>
        <CheckBox x:Name="ThemeShow" Content="Theme show" ToolTipService.ShowOnDisabled="True"/>
@@ -1444,8 +1447,8 @@
          <Ellipse>
           <Ellipse.Fill>
            <RadialGradientBrush GradientOrigin=".30,.23" RadiusX=".58" RadiusY=".58">
-            <GradientStop Color="White" Offset=".12"/>
-            <GradientStop Color="#00FFFFFF" Offset=".72"/>
+            <GradientStop Color="{DynamicResource SlBallLight}" Offset=".12"/>
+            <GradientStop Color="{DynamicResource SlGlint00}" Offset=".72"/>
             <GradientStop Color="#5E000000" Offset="1"/>
            </RadialGradientBrush>
           </Ellipse.Fill>
@@ -1455,6 +1458,29 @@
        <Button x:Name="DefaultBallSize" DockPanel.Dock="Right" Width="48" Height="28" FontSize="13" Padding="0" Margin="8,0,0,0" Foreground="{DynamicResource SlUiAccentText}" Background="{DynamicResource SlTray}" ToolTip="Reset ball size to 100%" AutomationProperties.Name="Reset ball size to 100 percent"/>
        <Slider x:Name="BallSize" Minimum="50" Maximum="150" Value="100" TickFrequency="5" SmallChange="5" LargeChange="10" AutomationProperties.Name="Ball size in percent" ToolTip="Cue ball size in Live lyrics and Record"/>
       </DockPanel>
+      <StackPanel x:Name="ShakeOptions" ToolTipService.ShowOnDisabled="True">
+       <StackPanel.Style>
+        <Style TargetType="StackPanel">
+         <Style.Triggers>
+          <DataTrigger Binding="{Binding IsChecked, ElementName=FollowVocalIntensity}" Value="False">
+           <Setter Property="IsEnabled" Value="False"/>
+           <Setter Property="Opacity" Value=".48"/>
+           <Setter Property="ToolTip" Value="Turn on Follow vocal intensity to use shake."/>
+          </DataTrigger>
+         </Style.Triggers>
+        </Style>
+       </StackPanel.Style>
+       <DockPanel Margin="0,6,0,0" ToolTip="The vinyl or photo shakes 60% as far as the sung word. At 0% only the cue ball shakes. Right-click to reset.">
+        <TextBlock Text="Shake movement" Width="119" FontSize="14" VerticalAlignment="Center"/>
+        <Button x:Name="ResetRecordMovement" DockPanel.Dock="Right" Width="48" Height="28" FontSize="13" Padding="0" Margin="8,0,0,0" Foreground="{DynamicResource SlUiAccentText}" Background="{DynamicResource SlTray}" ToolTip="Reset to 100%" AutomationProperties.Name="Reset shake movement to 100 percent"/>
+        <Slider x:Name="RecordMovement" Minimum="0" Maximum="200" Value="100" IsSnapToTickEnabled="True" TickFrequency="1" SmallChange="1" LargeChange="10" AutomationProperties.Name="Shake movement in percent"/>
+       </DockPanel>
+       <DockPanel Margin="0,6,0,0" ToolTip="Adjust how fast the word and cue ball shake. The vinyl and song image shake at 60% of that rate. Right-click to reset.">
+        <TextBlock Text="Shake speed" Width="119" FontSize="14" VerticalAlignment="Center"/>
+        <Button x:Name="ResetShakeSpeed" DockPanel.Dock="Right" Width="48" Height="28" FontSize="13" Padding="0" Margin="8,0,0,0" Foreground="{DynamicResource SlUiAccentText}" Background="{DynamicResource SlTray}" ToolTip="Reset to 100%" AutomationProperties.Name="Reset shake speed to 100 percent"/>
+        <Slider x:Name="ShakeSpeed" Minimum="25" Maximum="150" Value="100" IsSnapToTickEnabled="True" TickFrequency="1" SmallChange="1" LargeChange="10" AutomationProperties.Name="Shake speed in percent"/>
+       </DockPanel>
+      </StackPanel>
      </StackPanel>
       </StackPanel>
      </ScrollViewer>

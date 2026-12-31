@@ -265,6 +265,7 @@ namespace VoiceRoom {
         var previous=same&&sessionKey==key?stripped:null;
         bool leavingProject=p==null&&songProject!=null;
         backingPath=path;songProject=p;sessionKey=key;
+        if(!same)FollowArtist();
         if(leavingProject)RefreshRecents(false);
         originalGuide=movie&&p!=null?p.Guide():null;
         stripped=null;bool cachedProject=p!=null&&(!p.KeepVocals||p.StoredBacking);

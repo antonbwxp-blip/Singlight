@@ -18,7 +18,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("3.1.505.0")]
+[assembly:AssemblyVersion("3.1.523.0")]
 namespace VoiceRoom {
  // Cut only the headphone feed. Keep absolute song positions for the
  // display and restore the missing frames in the mic take after recording.
@@ -229,6 +229,7 @@ namespace VoiceRoom {
         Pick("Tone").ItemsSource=Effects.Names;Pick("Tone").SelectedIndex=0;
         pages=Get<TabControl>("Pages");
         maker=new KaraokePane(Win,SendToRecorder);
+        maker.ArtworkChanged=FollowArtist;
         maker.BeforePlayback=delegate{PauseRecordAudio();if(livePane!=null)livePane.PauseAudio();};
         maker.LiveOpen=file=>OpenParts(file);
         maker.CanChangeHarmony=()=>!Locked&&!ToolsOpen;
@@ -1078,6 +1079,7 @@ namespace VoiceRoom {
             SyncTabPlayback();
         }else if(OnProjects)RefreshProjects();
         else maker.Activate();
+        FollowArtist();
     }
     internal void Make(string input){
         if(Locked)return;

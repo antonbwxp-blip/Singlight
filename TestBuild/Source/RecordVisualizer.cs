@@ -151,8 +151,10 @@ namespace VoiceRoom {
     const double Tau=2*Math.PI;
     const int Stars=234;
     readonly double[] phase=new double[Stars],dx=new double[Stars],dy=new double[Stars];
+    readonly RotateTransform[] starAngle=new RotateTransform[Stars];
+    readonly Brush[][] starlight=new Brush[6][],tails=new Brush[6][];
     readonly double[] ripples=new double[6];
-    readonly Pen[][] strands=new Pen[12][],dust=new Pen[6][],rings=new Pen[3][];
+    readonly Pen[][] strands=new Pen[12][],rings=new Pen[3][];
     Color baseLeft,baseRight;
     readonly StreamGeometry[] ribbons=new StreamGeometry[24];
     double center,radius,last=-1,travel,drive,beat,treble,lastRing;
@@ -199,6 +201,7 @@ namespace VoiceRoom {
         return ramp[k];
     }
     bool previewVeil;
+    Color reflection;
     internal void Configure(string name,Color left,Color right,bool light,LinearGradientBrush sky,bool preview=false,int sceneIndex=0,int resolution=0){
         baseLeft=sky.GradientStops[0].Color;baseRight=sky.GradientStops[2].Color;
         int next=Parse(name)|(sceneIndex>0?Landscape:0);
@@ -207,11 +210,12 @@ namespace VoiceRoom {
             sceneId=sceneIndex;density=resolution;
             scene=sceneIndex==0?null:new ConcertScene(sceneIndex);
         }
-        bool palette=a!=left||b!=right||paper!=light||(previewVeil&&!preview);
+        bool palette=reflection!=StudioColors.StageLight||a!=left||b!=right||paper!=light||(previewVeil&&!preview);
         // The app palette can change independently of the song and scene.
         var first=OverlayTint(StudioColors.Get("Accent").Color,light);
         var second=OverlayTint(StudioColors.Get("Second").Color,light);
         if(style==next&&!palette&&!sceneChange&&overlayA==first&&overlayB==second)return;
+        reflection=StudioColors.StageLight;
         overlayA=first;overlayB=second;
         if(scene!=null){scene.OverlayA=first;scene.OverlayB=second;}
         if(style!=next||sceneChange)Restart();
@@ -226,7 +230,7 @@ namespace VoiceRoom {
             if(palette){Array.Clear(veils,0,2);Array.Clear(glints,0,2);Array.Clear(strands,0,strands.Length);}
             return;
         }
-        Color bright=paper?Colors.Black:Colors.White;
+        Color bright=paper?Colors.Black:reflection;
         if(Has(Road))PrepareRoad();
         if(Has(Meteors))PrepareMeteors();
         for(int side=0;side<2;side++){
@@ -244,8 +248,11 @@ namespace VoiceRoom {
                 ink.GradientStops[1].Color=Color.FromArgb(0,c.R,c.G,c.B);
                 strands[side*6+i]=Stroke(ink,i==0?2.2:i==5?7:1.3);
             }
-            for(int i=0;i<3;i++)
-                dust[side*3+i]=Stroke(new SolidColorBrush(Tint(c,bright,i*.29)),1.55+1.37*i);
+            for(int i=0;i<3;i++){
+                Color star=Tint(c,bright,i*.29);
+                starlight[side*3+i]=StarInk(star);
+                tails[side*3+i]=StarInk(star,true);
+            }
         }
         for(int i=0;i<3;i++)
             rings[i]=Stroke(new SolidColorBrush(Tint(Tint(a,b,i==0?.23:i==1?.76:.5),bright,.18)),i==0?2.45:i==1?1.35:8);
@@ -301,13 +308,13 @@ namespace VoiceRoom {
     static Color OverlayTint(Color c,bool paper){
         double luma=(.2126*c.R+.7152*c.G+.0722*c.B)/255;
         if(paper&&luma>.46)return Tint(c,Colors.Black,1-.46/luma);
-        if(!paper&&luma<.40)return Tint(c,Colors.White,(.40-luma)/(1-luma));
+        if(!paper&&luma<.40)return Tint(c,StudioColors.StageLight,(.40-luma)/(1-luma));
         return c;
     }
     void PrepareRoad(){
         var left=overlayA;
         var right=overlayB;
-        var center=Tint(Tint(left,right,.5),paper?Colors.Black:Colors.White,.48);
+        var center=Tint(Tint(left,right,.5),paper?Colors.Black:reflection,.48);
         var neon=new LinearGradientBrush(left,right,0);
         neon.GradientStops.Add(new GradientStop(center,.5));
         horizon=Stroke(neon,1.55);roadBars=Stroke(neon,1.05);roadGlow=Stroke(neon,4.25);
@@ -374,7 +381,7 @@ namespace VoiceRoom {
     void PrepareMeteors(){
         for(int i=0;i<2;i++){
             Color tint=i==0?overlayA:overlayB;
-            var tip=Tint(tint,paper?Colors.Black:Colors.White,paper?.16:.58);
+            var tip=Tint(tint,paper?Colors.Black:reflection,paper?.16:.58);
             var trail=new LinearGradientBrush(Alpha(tint,0),tip,new Point(0,1),new Point(1,0));
             trail.GradientStops.Add(new GradientStop(Alpha(tint,74),.58));
             trail.GradientStops.Add(new GradientStop(Alpha(tint,210),.91));
@@ -479,6 +486,26 @@ namespace VoiceRoom {
             }
         }
     }
+    // A vector point with a tight core and a transparent fringe. Reuse the
+    // same opacity levels for the point, streak and diffraction rays.
+    static Brush[] StarInk(Color color,bool tail=false){
+        var light=new RadialGradientBrush();
+        if(tail)light.GradientOrigin=new Point(.88,.5);
+        light.GradientStops.Add(new GradientStop(color,0));
+        light.GradientStops.Add(new GradientStop(Alpha(color,219),.22));
+        light.GradientStops.Add(new GradientStop(Alpha(color,72),.5));
+        light.GradientStops.Add(new GradientStop(Alpha(color,0),1));
+        light.Freeze();
+        var ramp=new Brush[65];ramp[64]=light;return ramp;
+    }
+    static Brush StarAlpha(Brush[] ramp,double alpha){
+        int k=Math.Min(64,Math.Max(0,(int)(alpha*64+.5)));
+        if(ramp[k]==null){
+            var brush=ramp[64].Clone();
+            brush.Opacity=k/64.0;brush.Freeze();ramp[k]=brush;
+        }
+        return ramp[k];
+    }
     void Sky(DrawingContext dc,double w,double h,double y){
         double distance=Math.Sqrt(w*w*.25+Math.Pow(Math.Max(y,h-y),2));
         int count=layers<=1?Stars:layers<=3?166:114;
@@ -492,15 +519,35 @@ namespace VoiceRoom {
             double alpha=(.39+.36*drive+.24*treble)*(.73+.27*Math.Sin(phase[i]*53+last*(2+i%3)));
             double streak=(.6+beat*beat*34+drive*5.6)*z*z;
             alpha*=blend*dim*Math.Min(1,z*4)*(paper?.78:1);
-            var pen=dust[(dx[i]>0?3:0)+(i%7==0?2:i%3==0?1:0)];
-            dc.DrawLine(Fade(pen,alpha),new Point(x,cy),new Point(x+dx[i]*streak,cy+dy[i]*streak));
-            if(i%7==0&&alpha>.16){
-                var halo=Fade(pen,alpha*.13).Brush;
-                double size=5+alpha*6;
-                dc.DrawEllipse(halo,null,new Point(x,cy),size,size);
-                var ray=Fade(dust[dx[i]>0?3:0],alpha*.75);
-                dc.DrawLine(ray,new Point(x-size,cy),new Point(x+size,cy));
-                dc.DrawLine(ray,new Point(x,cy-size*1.3),new Point(x,cy+size*1.3));
+            if(alpha<.008)continue;
+            int kind=i%7==0?2:i%3==0?1:0;
+            int tint=(dx[i]>0?3:0)+kind;
+            var light=starlight[tint];
+            double size=1.95+1.07*kind;
+            double tipX=x+dx[i]*streak,tipY=cy+dy[i]*streak;
+            // Draw in radial coordinates with a cached rotation. Keep the
+            // trail soft at both ends even when the beat lengthens it.
+            if(streak>.5){
+                if(starAngle[i]==null){
+                    starAngle[i]=new RotateTransform(Math.Atan2(dy[i],dx[i])*360/Tau);
+                    starAngle[i].Freeze();
+                }
+                dc.PushTransform(starAngle[i]);
+                double cx=w*.5*dx[i]+y*dy[i]+r+streak*.5;
+                double sy=y*dx[i]-w*.5*dy[i];
+                double half=size+.5*streak;
+                dc.DrawRectangle(StarAlpha(tails[tint],alpha*.83*Math.Min(1,streak/size)),null,
+                    new Rect(cx-half,sy-size,2*half,2*size));
+                dc.Pop();
+            }
+            dc.DrawRectangle(StarAlpha(light,alpha),null,new Rect(tipX-size,tipY-size,2*size,2*size));
+            if(kind==2){
+                double flare=Math.Min(1,alpha*4)*alpha;
+                double reach=6+alpha*8;
+                dc.DrawRectangle(StarAlpha(light,flare*.25),null,new Rect(tipX-reach,tipY-reach,2*reach,2*reach));
+                var ray=StarAlpha(light,flare*.48);
+                dc.DrawRectangle(ray,null,new Rect(tipX-reach,tipY-1.4,reach*2,2.8));
+                dc.DrawRectangle(ray,null,new Rect(tipX-1.4,tipY-reach*1.25,2.8,reach*2.5));
             }
         }
     }
@@ -541,10 +588,11 @@ namespace VoiceRoom {
     static readonly BitmapSource originalVinyl=TintVinyl(StudioColors.DefaultVinyl);
     BitmapSource vinyl=originalVinyl;
     Color vinylColor=StudioColors.DefaultVinyl;
-    bool satinVinyl;
+    bool satinVinyl,redVinyl;
     static readonly Rect Face=new Rect(-100,-100,200,200);
     static readonly Rect Light=new Rect(-185,-185,370,370);
     readonly Geometry Label=new EllipseGeometry(Center,80,80);
+    Pen bezel,hole,highlight;
     static readonly Pen Bezel=Stroke(Color.FromArgb(150,239,243,255),.64);
     static readonly Pen Hole=Stroke(Color.FromArgb(190,197,197,210),.65);
     static readonly Pen Highlight=Stroke(Color.FromArgb(164,255,255,255),.85);
@@ -560,7 +608,7 @@ namespace VoiceRoom {
     readonly StreamGeometry[] tracks=new StreamGeometry[3];
     Pen rim,needle,trace;
     DrawingGroup printed;
-    readonly ScaleTransform FullLabel=new ScaleTransform(80.0/31,80.0/31);
+    bool HasArtwork{get{return showPicture&&picture!=null&&picture.ImageSource!=null;}}
     BitmapSource halo;
     // Export uses WPF's CPU renderer. A group opacity around the record
     // creates a full off-screen surface for every frame. Apply alpha to
@@ -594,19 +642,26 @@ namespace VoiceRoom {
         double opacity=disc.HasValue&&StudioColors.DimVinylBars?.58:1;
         if(barOpacity!=opacity){barOpacity=opacity;InvalidateVisual();}
         var tint=disc??StudioColors.DefaultVinyl;
-        bool satin=disc.HasValue&&(StudioColors.SatinVinyl||StudioColors.DimVinylBars);
-        if(tint!=vinylColor||satin!=satinVinyl){
+        bool satin=disc.HasValue&&(StudioColors.RedHighlights||StudioColors.DimVinylBars);
+        bool red=disc.HasValue&&StudioColors.RedHighlights;
+        bool relight=red!=redVinyl;
+        if(tint!=vinylColor||satin!=satinVinyl||relight){
+            redVinyl=red;
             satinVinyl=satin;
-            vinyl=!satin&&tint==StudioColors.DefaultVinyl?originalVinyl:TintVinyl(tint,satin);
+            vinyl=!satin&&tint==StudioColors.DefaultVinyl?originalVinyl:TintVinyl(tint,satin,red);
             vinylColor=tint;InvalidateVisual();
         }
         Color stock=label??StudioColors.LabelPaper(accent,alternate,paper);
         Color mark=logo??StudioColors.LabelLogo(stock);
-        if(printed==null||stock!=labelColor||mark!=markColor){
-            printed=PrintedLabel(stock,mark);labelColor=stock;markColor=mark;InvalidateVisual();
+        if(printed==null||relight||stock!=labelColor||mark!=markColor){
+            printed=PrintedLabel(stock,mark,red);labelColor=stock;markColor=mark;InvalidateVisual();
         }
-        if(halo!=null&&primary==accent&&secondary==alternate&&light==paper&&(preview||halo.PixelWidth==576))return;
+        if(!relight&&halo!=null&&primary==accent&&secondary==alternate&&light==paper&&(preview||halo.PixelWidth==576))return;
         primary=accent;secondary=alternate;light=paper;
+        var reflection=red?StudioColors.StageLight:Colors.White;
+        bezel=red?Stroke(Color.FromArgb(150,208,31,25),.64):Bezel;
+        hole=red?Stroke(Color.FromArgb(190,171,25,22),.65):Hole;
+        highlight=red?Stroke(Color.FromArgb(164,reflection.R,reflection.G,reflection.B),.85):Highlight;
         halo=Bloom(accent,alternate,preview?96:576);
         if(Exporting){
             bloomInk=new ImageBrush(halo);
@@ -618,12 +673,12 @@ namespace VoiceRoom {
             double t=.5+.5*rays[i].Y;
             Color shade=Blend(accent,alternate,t);
             bars[i]=Stroke(shade,2.02);
-            sparks[i]=Stroke(Blend(shade,paper?Colors.Black:Colors.White,paper?.10:.55),1).Brush;
+            sparks[i]=Stroke(Blend(shade,paper?Colors.Black:reflection,paper?.10:.55),1).Brush;
             if(Exporting){bars[i]=bars[i].Clone();sparks[i]=sparks[i].Clone();}
         }
         rim=Stroke(Blend(accent,alternate,.5),.64);
-        needle=Stroke(Blend(accent,Colors.White,.36),1.38);
-        trace=Stroke(Blend(alternate,Colors.White,.20),1.18);
+        needle=Stroke(Blend(accent,reflection,.36),1.38);
+        trace=Stroke(Blend(alternate,reflection,.20),1.18);
         InvalidateVisual();
     }
     internal RecordSpectrum Spectrum{get{return spectrum;}}
@@ -664,7 +719,8 @@ namespace VoiceRoom {
     // Fixed paper fibers and a shallow pressed rim. Share the grain across
     // palettes and rotate the printed mark with the grooves.
     static readonly BitmapSource Grain=LabelGrain();
-    static BitmapSource LabelGrain(){
+    static readonly Lazy<BitmapSource> RedGrain=new Lazy<BitmapSource>(()=>LabelGrain(true));
+    static BitmapSource LabelGrain(bool red=false){
         const int n=192;
         var pixels=new int[n*n];
         var random=new Random(189);
@@ -676,7 +732,7 @@ namespace VoiceRoom {
             if(r>.93)shade-=22;
             if(r>.86&&r<.89)shade+=32*(u+v);
             int a=(int)Math.Abs(shade);
-            pixels[y*n+x]=(a<<24)|(shade>0?a*0x010101:0);
+            pixels[y*n+x]=(a<<24)|(shade>0?(red?(a<<16)|((a/8)*0x0101):a*0x010101):0);
         }
         return Image(n,pixels);
     }
@@ -688,9 +744,9 @@ namespace VoiceRoom {
         // Pick in the same coordinates as the rotating printed label.
         var offset=(point-new Point(ActualWidth/2,ActualHeight/2))/scale;
         if(offset.LengthSquared>100*100)return null;
-        if(showPicture)offset*=31.0/80;
+        if(HasArtwork)offset*=31.0/80;
         if(offset.LengthSquared>31*31)return "Vinyl";
-        if(showPicture&&picture!=null)return null;
+        if(HasArtwork)return null;
         var inverse=spin.Value;inverse.Invert();
         var local=inverse.Transform(offset);
         // The ink is a set of round-ended strokes. Gaps are exposed paper.
@@ -701,14 +757,14 @@ namespace VoiceRoom {
         }
         return "RecordPaper";
     }
-    static DrawingGroup PrintedLabel(Color paper,Color logoColor){
-        Color ink=StudioColors.LabelInk(paper);
+    static DrawingGroup PrintedLabel(Color paper,Color logoColor,bool red){
+        Color ink=red?StudioColors.StageLight:StudioColors.LabelInk(paper);
         var rule=Stroke(Blend(paper,ink,.52),.45);
         var logo=Stroke(logoColor,BarWidth);
         var label=new DrawingGroup();
         using(var dc=label.Open()){
             dc.DrawEllipse(new SolidColorBrush(paper),null,Center,31,31);
-            dc.DrawImage(Grain,new Rect(-31,-31,62,62));
+            dc.DrawImage(red?RedGrain.Value:Grain,new Rect(-31,-31,62,62));
             dc.DrawEllipse(null,rule,Center,28.6,28.6);
             // Center the five-bar Singlight mark on the spindle.
             for(int i=0;i<heights.Length;i++){
@@ -736,7 +792,7 @@ namespace VoiceRoom {
         return pixels;
     }
     // Reuse the groove geometry and only recolor it when the theme changes.
-    static BitmapSource TintVinyl(Color tint,bool satin=false){
+    static BitmapSource TintVinyl(Color tint,bool satin=false,bool red=false){
         var shades=new int[256];
         double light=Math.Max(tint.R,Math.Max(tint.G,tint.B))/255.0;
         double baseScale=1-.27*light*light;
@@ -745,6 +801,8 @@ namespace VoiceRoom {
             // Keep the fine grooves visible while softening the brightest reflections.
             if(satin)shine*=.74/(1+shine*.005);
             int r=Math.Min(255,(int)Math.Round(tint.R*baseScale+shine));
+            // Keep the original groove depths and attenuate only the cool reflections.
+            if(red)shine*=.13;
             int g=Math.Min(255,(int)Math.Round(tint.G*baseScale+shine));
             int b=Math.Min(255,(int)Math.Round(tint.B*baseScale+shine));
             shades[i]=unchecked((int)0xff000000)|(r<<16)|(g<<8)|b;
@@ -816,22 +874,20 @@ namespace VoiceRoom {
         if(barOpacity<1)dc.PushOpacity(.36);
         dc.DrawEllipse(null,rim,Center,99.7,99.7);
         dc.PushTransform(orbit);
-        dc.DrawGeometry(null,needle,tracks[0]);dc.DrawGeometry(null,Highlight,tracks[1]);dc.DrawGeometry(null,trace,tracks[2]);
+        dc.DrawGeometry(null,needle,tracks[0]);dc.DrawGeometry(null,highlight,tracks[1]);dc.DrawGeometry(null,trace,tracks[2]);
         dc.Pop();
         if(barOpacity<1)dc.Pop();
-        double labelRadius=showPicture?80:31;
-        if(showPicture&&picture!=null)dc.DrawGeometry(picture,null,Label);
+        double labelRadius=HasArtwork?80:31;
+        if(HasArtwork)dc.DrawGeometry(picture,null,Label);
         else{
             dc.PushTransform(spin);
-            if(showPicture)dc.PushTransform(FullLabel);
             dc.DrawDrawing(printed);
-            if(showPicture)dc.Pop();
             dc.Pop();
         }
         if(barOpacity<1)dc.PushOpacity(.42);
-        dc.DrawEllipse(null,Bezel,Center,labelRadius,labelRadius);
+        dc.DrawEllipse(null,bezel,Center,labelRadius,labelRadius);
         if(barOpacity<1)dc.Pop();
-        if(!showPicture||picture==null)dc.DrawEllipse(Brushes.Black,Hole,Center,2.65,2.65);
+        if(!HasArtwork)dc.DrawEllipse(Brushes.Black,hole,Center,2.65,2.65);
         dc.Pop();dc.Pop();
     }
  }

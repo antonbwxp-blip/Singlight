@@ -54,11 +54,11 @@ namespace VoiceRoom {
     }
     // Perceptual lightness (CIE L*) lets a red and a yellow occupy the same
     // visual step even when their RGB averages or HSL lightness differ.
-    static double ToneOf(Color c){
+    internal static double ToneOf(Color c){
         double y=Luminance(c)-.05;
         return y<=.008856?903.3*y:116*Math.Pow(y,1.0/3)-16;
     }
-    static Color AtTone(Color paint,double tone,double strength){
+    internal static Color AtTone(Color paint,double tone,double strength){
         byte grey=(byte)Math.Round(255*(tone/100));
         Color tint=StudioColors.Blend(Color.FromRgb(grey,grey,grey),paint,strength);
         if(Math.Abs(ToneOf(tint)-tone)<.001)return tint;
@@ -290,6 +290,18 @@ namespace VoiceRoom {
                 prefs.Appearance=colors!=null&&Read(preset).SequenceEqual(colors)?preset.Item.Name:copy;
             }
         }
+        // Adopt the new light only for a saved copy of the entire former preset.
+        // Run once so manually choosing the old red later also survives a restart.
+        if(!prefs.DarkRedLampMigrated){
+            Dictionary<string,string> red;
+            if(prefs.ThemeColors!=null&&prefs.ThemeColors.TryGetValue("Dark Red",out red)&&red!=null&&red.Count==Keys.Length){
+                var previous=Map(Read(StudioColors.All.Single(x=>x.Item.Name=="Dark Red")));
+                previous["RecordingLight"]="#AC363B";
+                if(red.All(pair=>previous.ContainsKey(pair.Key)&&previous[pair.Key]==pair.Value))
+                    prefs.ThemeColors.Remove("Dark Red");
+            }
+            prefs.DarkRedLampMigrated=true;
+        }
         // Resolve any personal copy called Mono Grey before moving the former preset.
         foreach(var key in names.Where(x=>x.Value=="Cool Gray").Select(x=>x.Key).ToArray())names[key]="Mono Grey";
         if(!names.ContainsKey("Cool Gray")){
@@ -301,12 +313,13 @@ namespace VoiceRoom {
             }
         }
     }
-    internal static readonly string[] ThemeGroups={"Official","Special","Light","Dark","Custom"};
+    internal static readonly string[] ThemeGroups={"Official","Special","Light","Dark","Experimental","Custom"};
     internal static string GroupFor(string name){
         switch(name){
             case "Mono White":case "Mono Black":case "Mono Grey":case "Dark Red":case "Studio":case "Afterglow":case "Listening Room":case StudioColors.NightRoom:return ThemeGroups[0];
         }
-        if(CustomBase(name)!=null)return ThemeGroups[4];
+        if(name==ArtistColors.Name)return ThemeGroups[4];
+        if(CustomBase(name)!=null)return ThemeGroups[5];
         if(ConcertScene.Index(name)>0)return ThemeGroups[1];
         // Keep groups stable while a user previews changes to the palette.
         var basis=StudioColors.All.FirstOrDefault(x=>x.Item.Name==name);
@@ -382,7 +395,7 @@ namespace VoiceRoom {
             names.Add(name,names.TryGetValue(preset.Item.Name,out basis)?basis:preset.Item.Name);
         }
         var copy=prior==null?new Dictionary<string,Dictionary<string,string>>():new Dictionary<string,Dictionary<string,string>>(prior);
-        if(tuning==null&&Read(preset).SequenceEqual(colors))copy.Remove(name);
+        if(preset.Item.Name!=ArtistColors.Name&&tuning==null&&Read(preset).SequenceEqual(colors))copy.Remove(name);
         else copy[name]=Map(colors);
         return Commit(name,names,copy,name,shadow,tuning);
     }
@@ -485,7 +498,7 @@ namespace VoiceRoom {
                 }
                 var lamp=node as Grid;
                 if(lamp!=null&&lamp.Name=="LoopLensTarget"){
-                    role=Equals(lamp.DataContext,true)?"RepeatLight":"IndicatorOff";return HitTestResultBehavior.Stop;
+                    role=(string)lamp.Tag;return HitTestResultBehavior.Stop;
                 }
                 if(lamp!=null&&lamp.Name=="RecordingLensTarget"){
                     role=Equals(lamp.Tag,"Recording")?"RecordingLight":"IndicatorOff";return HitTestResultBehavior.Stop;
@@ -772,6 +785,13 @@ namespace VoiceRoom {
                 e.Handled=PastePalette(hex.IsKeyboardFocusWithin);
         };
         var namePanel=Find<FrameworkElement>("NamePanel");
+        // Keep the automatic scheme live. Edits belong to a named snapshot.
+        if(preset.Item.Name==ArtistColors.Name){
+            namePanel.Visibility=Visibility.Visible;
+            Btn("SaveAs").Visibility=Visibility.Collapsed;
+            Btn("Save").Content="Save copy";
+            Btn("Save").ToolTip="Save these colors as a separate theme. Artist Colors keeps following the artwork.";
+        }
         Btn("SaveAs").Click+=delegate{
             bool open=namePanel.Visibility!=Visibility.Visible;
             namePanel.Visibility=open?Visibility.Visible:Visibility.Collapsed;
@@ -958,7 +978,7 @@ namespace VoiceRoom {
         else root.IsHitTestVisible=false;
         win.Closed+=delegate{
             refresh.Stop();
-            owner.Resources.Remove("SlIdleLens");
+            owner.Resources.Remove("SlRecordLampPreview");
             owner.PreviewKeyDown-=blockKeys;
             if(layer!=null)layer.Remove(picker);
             else root.IsHitTestVisible=wasHitTestVisible;
@@ -1105,9 +1125,11 @@ namespace VoiceRoom {
             swatch.SetResourceReference(Border.BorderBrushProperty,i==role?"EditorLabel":"SlEdge");
         }
         // The recording lamp can be previewed without starting a take.
-        if(ThemePalette.Keys[role]=="RecordingLight")win.Owner.Resources["SlIdleLens"]=StudioColors.LitLens(colors[role]);
-        else if(paintedRole>=0&&ThemePalette.Keys[paintedRole]=="RecordingLight")win.Owner.Resources.Remove("SlIdleLens");
         bool changedRole=paintedRole!=role;
+        if(changedRole){
+            if(ThemePalette.Keys[role]=="RecordingLight")win.Owner.Resources["SlRecordLampPreview"]=true;
+            else if(paintedRole>=0&&ThemePalette.Keys[paintedRole]=="RecordingLight")win.Owner.Resources.Remove("SlRecordLampPreview");
+        }
         paintedRole=role;
         Find<Border>("Swatch").Background=PaletteItem.Solid(colors[role]);
         int against=ThemePalette.Against[role];

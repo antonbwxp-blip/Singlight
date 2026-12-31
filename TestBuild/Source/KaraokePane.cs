@@ -1179,14 +1179,15 @@ namespace VoiceRoom {
 
     void Cover(string file,byte[] picture=null){
         var cover=Get<System.Windows.Shapes.Ellipse>("Cover");cover.Fill=null;
-        if(picture==null&&!File.Exists(file))return;
         try{
+            if(picture==null&&!File.Exists(file))return;
             using(var f=picture!=null?(Stream)new MemoryStream(picture,false):File.OpenRead(file)){
                 var art=new BitmapImage();art.BeginInit();art.CacheOption=BitmapCacheOption.OnLoad;
                 art.StreamSource=f;art.DecodePixelWidth=300;art.EndInit();art.Freeze();
                 cover.Fill=new ImageBrush(art){Stretch=Stretch.UniformToFill};
             }
         }catch{}
+        finally{if(ArtworkChanged!=null)ArtworkChanged();}
     }
     Singlight.LyricInput attached;
     void Attach(Singlight.LyricInput input){

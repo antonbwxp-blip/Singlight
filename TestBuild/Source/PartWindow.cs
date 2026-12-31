@@ -37,8 +37,8 @@ namespace VoiceRoom {
     static void Logo(DrawingContext dc,double x,double y,double size){
         dc.PushTransform(new TranslateTransform(x,y));
         dc.PushTransform(new ScaleTransform(size/40,size/40));
-        dc.DrawRoundedRectangle(Ink("#FF896F"),null,new Rect(0,0,40,40),12,12);
-        var pen=new Pen(Ink("#251B23"),3){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
+        dc.DrawRoundedRectangle(Ink(StudioColors.LogoTile),null,new Rect(0,0,40,40),12,12);
+        var pen=new Pen(Ink(StudioColors.LogoWave),3){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
         int k=0;
         foreach(double h in new[]{2.5,7.5,11.5,5.5,2.5}){
             dc.DrawLine(pen,new Point(10+k*5,20-h),new Point(10+k*5,20+h));k++;
@@ -1131,6 +1131,7 @@ namespace VoiceRoom {
         try{
             creditMessage=false;var p=Project.Open(files[id]);project=p;
             book=PartBook.Read(project,files[id]);
+            if(ArtworkChanged!=null)ArtworkChanged();
             updating=true;Slide("Timeline").Maximum=p.Duration;Slide("Timeline").Value=0;updating=false;
             Info("Length",Clock(p.Duration));ResetArrangement();
             loading=false;State();Status("Preparing synchronized audio on this computer...");

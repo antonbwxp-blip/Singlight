@@ -23,6 +23,8 @@ namespace VoiceRoom {
     }
  }
  internal static class StudioColors {
+    // Official Studio mark, also used on exported video and in Room.ico.
+    internal const string LogoTile="#FF7A5C",LogoWave="#362933";
     // Group surfaces, typography, actions and their contrasting text.
     internal const string Roles="Canvas Panel Inset Tray Control Edge Line Track Handle Text Subtle Accent OnAccent AccentWash Second OnSecond SecondWash Slider Coral OnCoral Danger DangerWash";
     internal sealed class Look {
@@ -67,6 +69,10 @@ namespace VoiceRoom {
             bool darkLogo=name=="Dark Red"||name=="Mono Black";
             Colors["BrandTile"]=darkLogo?Colors["Text"]:Color.FromRgb(255,137,111);
             Colors["BrandMark"]=darkLogo?Colors["Canvas"]:Color.FromRgb(37,27,35);
+            if(name=="Studio"){
+                Colors["BrandTile"]=(Color)ColorConverter.ConvertFromString(LogoTile);
+                Colors["BrandMark"]=(Color)ColorConverter.ConvertFromString(LogoWave);
+            }
             if(name=="Listening Room"){
                 Colors["BrandTile"]=Colors["Handle"];
                 Colors["BrandMark"]=Colors["OnSecond"];
@@ -110,27 +116,28 @@ namespace VoiceRoom {
         if(peak-Math.Min(accent.R,Math.Min(accent.G,accent.B))<12)return Color.FromRgb(0,202,125);
         return peak<180?Blend(accent,Colors.White,(180.0-peak)/(255-peak)):accent;
     }
-    internal static RadialGradientBrush RepeatLens(Color c){
+    // The light source here is the LED itself, independent of the stage.
+    static Color LensLight(Color c,double lift){
+        return Blend(c,Colors.White,RedHighlights?lift*.57:lift);
+    }
+    internal static RadialGradientBrush LampLens(Color c){
         var lens=new RadialGradientBrush();
-        lens.GradientStops.Add(new GradientStop(Blend(c,Colors.White,.93),0));
-        lens.GradientStops.Add(new GradientStop(Blend(c,Colors.White,.50),.34));
+        lens.GradientStops.Add(new GradientStop(LensLight(c,.93),0));
+        lens.GradientStops.Add(new GradientStop(LensLight(c,.50),.34));
         lens.GradientStops.Add(new GradientStop(c,.68));
         lens.GradientStops.Add(new GradientStop(Blend(c,Colors.Black,.28),1));
         lens.Freeze();return lens;
     }
-    internal static RadialGradientBrush LitLens(Color c){
-        var brush=new RadialGradientBrush{Center=new Point(.48,.4),GradientOrigin=new Point(.35,.22),RadiusX=.63,RadiusY=.72};
-        brush.GradientStops.Add(new GradientStop(Blend(c,Colors.White,.60),0));
-        brush.GradientStops.Add(new GradientStop(Blend(c,Colors.White,.21),.35));
-        brush.GradientStops.Add(new GradientStop(c,.72));
-        brush.GradientStops.Add(new GradientStop(Blend(c,Colors.Black,.19),1));
-        brush.Freeze();return brush;
+    internal static RadialGradientBrush LampGlow(Color lamp){
+        var halo=new RadialGradientBrush(lamp,Color.FromArgb(0,lamp.R,lamp.G,lamp.B));
+        halo.GradientStops[0].Offset=.32;
+        halo.Opacity=.45;halo.Freeze();return halo;
     }
     static LinearGradientBrush IdleLens(Color c,bool soft=false){
         var brush=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(0,1)};
         brush.GradientStops.Add(new GradientStop(Blend(c,Colors.Black,soft?.16:.45),0));
         brush.GradientStops.Add(new GradientStop(c,.45));
-        brush.GradientStops.Add(new GradientStop(Blend(c,Colors.White,.17),1));
+        brush.GradientStops.Add(new GradientStop(LensLight(c,.17),1));
         brush.Freeze();return brush;
     }
     // Used only to restore custom copies saved before Black was retired.
@@ -221,13 +228,13 @@ namespace VoiceRoom {
     static Look DarkRed(){
         var look=new Look("Dark Red","210000 200404 271515 150505 150505 39120E 210000 3F130D 471714 780C04 AE0C19 771A11 32090B 230707 AB0C1B 131313 220404 6B1B15 401411 D4383C D2373B 290E09",
             pending:"980715",accentText:"7D0812",leadIn:"5F080A",recordPaper:"460B0E",recordLogo:"36211E",playedInk:"3A070D",vinyl:"120404");
-        look.Colors["RecordingLight"]=(Color)ColorConverter.ConvertFromString("#AC363B");
+        look.Colors["RecordingLight"]=(Color)ColorConverter.ConvertFromString("#D31A1A");
         look.Colors["RecordingOff"]=(Color)ColorConverter.ConvertFromString("#230904");
         look.Colors["LivePreview"]=(Color)ColorConverter.ConvertFromString("#1B0605");
         look.Colors["LivePreviewText"]=(Color)ColorConverter.ConvertFromString("#87181D");
         look.Colors["SliderShadow"]=(Color)ColorConverter.ConvertFromString("#0F0F0F");
         look.Colors["ToggleShadow"]=(Color)ColorConverter.ConvertFromString("#0F0F0F");
-        look.Colors["RepeatLight"]=(Color)ColorConverter.ConvertFromString("#163C7C");
+        look.Colors["RepeatLight"]=(Color)ColorConverter.ConvertFromString("#D31A1A");
         look.Colors["RecordMe"]=(Color)ColorConverter.ConvertFromString("#4B110B");
         look.Colors["RecordSecond"]=(Color)ColorConverter.ConvertFromString("#AB0C1B");
         look.Colors["SheetMe"]=(Color)ColorConverter.ConvertFromString("#910916");
@@ -413,6 +420,7 @@ namespace VoiceRoom {
         new Look("Studio",  "333439 393A45 2E3039 3E404B 464754 545566 494C5A 535466 6F728B  F6F3F0 C4C8D9  80DEB6 122D26 394D49  D3C8FF 241E34 4E4B64 BAAAF8  FF896F 291A20 FFAE9F 4A3A45",vinyl:"24203F"),
         new Look("Afterglow","403441 4B3A47 3E303C 573D4D 644352 885C6E 714D5D 845767 B37B92 FFF4ED E2C9C8 FFB46B 311D13 674838 F398BE 331528 653A4E E38BB5 FF856C 341814 FFAB9D 62383D",recordLogo:"CFA789",vinyl:"844C52"),
         DayRoomPreset(),NightRoomPreset(),
+        ArtistColors.Fallback(),
         new Look("Daylight","D4E0ED E4EDF7 DCE7F2 CEDBEA CAD8E7 ACBFD6 C4D3E4 BECEE1 5E7289  15273E 435974  006765 FFFFFF D5EBEC  5142A6 FFFFFF E2E4F8 6755BA  C63F37 FFFFFF A32A38 EFE1E8",vinyl:"17375A"),
         new Look("Lagoon",  "2E354A 344056 2A354A 374962 3C536F 567291 475A75 556F89 7493B1  F3F9FF BED1E7  5FDED5 09292D 2B4E57  94C8FF 092344 395072 75B6FB  FFB989 362410 FFA494 583C4A",vinyl:"086574"),
         Mulberry(),
@@ -449,7 +457,9 @@ namespace VoiceRoom {
     internal static bool IsRoom(string name){return name=="Listening Room"||name==NightRoom;}
     static Look current=All.First(x=>x.Item.Name==DefaultName);
     internal static bool DimVinylBars{get{return current.Item.Name=="Mono Black";}}
-    internal static bool SatinVinyl{get{return current.Item.Name=="Dark Red";}}
+    internal static bool RedHighlights{get{return current.Item.Name=="Dark Red";}}
+    // Material reflections only. Singer colors, cover photos and glow masks keep their own ink.
+    internal static Color StageLight{get{return RedHighlights?Color.FromRgb(255,39,31):Colors.White;}}
     internal static bool Customized(string role){
         var name=current.Item.Name;
         var basis=All.FirstOrDefault(x=>x.Item.Name==name)??ThemePalette.CustomBase(name);
@@ -541,6 +551,7 @@ namespace VoiceRoom {
     // Frozen tiles shared across the controls. White faces lose most of the light grain.
     static readonly ImageBrush brushedMetal=MetalGrain();
     static readonly ImageBrush silverMetal=MetalGrain(true);
+    static readonly Lazy<ImageBrush> redMetal=new Lazy<ImageBrush>(()=>MetalGrain(false,true));
     // Small frozen tiles keep the warm materials stable when controls resize.
     static readonly Lazy<ImageBrush> leather=new Lazy<ImageBrush>(()=>RoomTexture(false));
     static readonly Lazy<ImageBrush> linen=new Lazy<ImageBrush>(()=>RoomTexture(true));
@@ -560,7 +571,7 @@ namespace VoiceRoom {
         var brush=new ImageBrush(tile){TileMode=TileMode.Tile,ViewportUnits=BrushMappingMode.Absolute,Viewport=new Rect(0,0,size,size)};
         brush.Freeze();return brush;
     }
-    static ImageBrush MetalGrain(bool silver=false){
+    static ImageBrush MetalGrain(bool silver=false,bool red=false){
         const int width=256,height=64;
         var random=new Random(247);
         var pixels=new byte[width*height*4];
@@ -571,7 +582,10 @@ namespace VoiceRoom {
                 double grain=streak*(silver?21:14)+(random.NextDouble()-.5)*(silver?9:11);
                 int i=(y*width+x)*4;
                 pixels[i+3]=(byte)Math.Min(silver?37:24,Math.Abs(grain));
-                if(grain>0)pixels[i]=pixels[i+1]=pixels[i+2]=pixels[i+3];
+                if(grain>0){
+                    pixels[i+2]=pixels[i+3];
+                    pixels[i]=pixels[i+1]=red?(byte)(pixels[i+3]/8):pixels[i+3];
+                }
             }
         }
         var tile=System.Windows.Media.Imaging.BitmapSource.Create(width,height,96,96,PixelFormats.Pbgra32,null,pixels,width*4);
@@ -582,7 +596,7 @@ namespace VoiceRoom {
     internal static bool Apply(Look look){
         var prior=current;
         current=look;
-        bool lyrics=prior.PendingInk!=look.PendingInk||(prior.Item.Name=="Dark Red")!=SatinVinyl||(prior.Item.Name=="Mono Black")!=DimVinylBars;
+        bool lyrics=prior.PendingInk!=look.PendingInk||(prior.Item.Name=="Dark Red")!=RedHighlights||(prior.Item.Name=="Mono Black")!=DimVinylBars;
         var resources=Application.Current.Resources.MergedDictionaries;
         var next=new ResourceDictionary();
         foreach(var pair in look.Colors){
@@ -646,7 +660,14 @@ namespace VoiceRoom {
         next["SlButtonGloss"]=darkPanel?.46:1.0;
         next["SlGripReflection"]=darkPanel?.52:1.0;
         byte reflection=!darkPanel?(byte)0x94:(byte)0x36;
-        rim.GradientStops.Add(new GradientStop(Color.FromArgb(reflection,255,255,255),1));
+        Color polishLight=RedHighlights?Color.FromRgb(183,31,23):Colors.White;
+        Func<byte,Color> glint=a=>Color.FromArgb(a,polishLight.R,polishLight.G,polishLight.B);
+        foreach(byte alpha in new byte[]{0,20,28,34,44,66,96,101,133,150})
+            next["SlGlint"+alpha.ToString("X2")]=glint(alpha);
+        next["SlGripLip"]=PaletteItem.Solid(glint(0x70));
+        next["SlRaisedLip"]=PaletteItem.Solid(glint(0x55));
+        next["SlBallLight"]=StageLight;
+        rim.GradientStops.Add(new GradientStop(glint(reflection),1));
         rim.Freeze();
         next["SlButtonRim"]=rim;
         // On pale faces the ordinary divider blends into the metal. Give the thumb a stronger rim.
@@ -686,7 +707,7 @@ namespace VoiceRoom {
         next["SlAssignMe"]=next[theme=="Listening Room"?"SlSheetMe":"SlUiAccentText"];
         next["SlAssignSecond"]=next[theme=="Listening Room"?"SlSheetSecond":"SlUiSecond"];
         next["SlBrushedMetal"]=room?leather.Value:
-            silver?silverMetal:brushedMetal;
+            silver?silverMetal:RedHighlights?redMetal.Value:brushedMetal;
         next["SlSelectorFace"]=theme=="Listening Room"?next["SlText"]:next["SlControl"];
         next["SlWindowSurface"]=next["SlCanvas"];
         if(room){
@@ -724,18 +745,20 @@ namespace VoiceRoom {
         next["SlPickerLipColor"]=insetLight(35);
         ShadowBrushes(next,"SlSliderShadow",look.Colors["SliderShadow"],insetLight(44));
         ShadowBrushes(next,"SlToggleShadow",look.Colors["ToggleShadow"],insetLight(44));
-        next["SlLitLens"]=LitLens(look.Colors["RecordingLight"]);
+        var record=look.Colors["RecordingLight"];
         var lamp=look.Colors["RepeatLight"];
-        next["SlLoopLitLens"]=RepeatLens(lamp);
-        var halo=new RadialGradientBrush(lamp,Color.FromArgb(0,lamp.R,lamp.G,lamp.B));
-        halo.GradientStops[0].Offset=.32;
-        halo.Opacity=.45;halo.Freeze();
-        next["SlLoopGlow"]=halo;
+        next["SlRecordLampPreview"]=false;
+        next["SlRecordLitLens"]=LampLens(record);
+        next["SlRecordGlow"]=LampGlow(record);
+        next["SlLoopLitLens"]=LampLens(lamp);
+        next["SlLoopGlow"]=LampGlow(lamp);
+        // The tiny surround is neutral metal even when the controls reflect red.
+        next["SlLensWellLight"]=Color.FromArgb(RedHighlights?(byte)66:(byte)187,255,255,255);
+        next["SlLensRimLight"]=Color.FromArgb(RedHighlights?(byte)112:(byte)230,255,255,255);
         var idle=look.Colors["IndicatorOff"];
         bool soft=idle.R+idle.G+idle.B>420;
         next["SlLoopIdleLens"]=IdleLens(idle,soft);
         next["SlLoopIdleEdge"]=new SolidColorBrush(Color.FromArgb((byte)(soft?24:80),0,0,0));
-        next["SlIdleLens"]=next["SlLoopIdleLens"];
         VinylColors(next,look);
         // Word blocks use translucent versions of the two role colors.
         foreach(string key in new[]{"SlRecordMe","SlRecordSecond"}){
@@ -794,6 +817,13 @@ namespace VoiceRoom {
             picker.SelectedIndex=i;
             loading=false;resetDelete();
         };
+        applyArtist=look=>{
+            int i=Array.FindIndex(schemes,x=>x.Item.Name==ArtistColors.Name);
+            if(i<0||picker.SelectedIndex!=i||ThemePalette.Read(schemes[i]).SequenceEqual(ThemePalette.Read(look)))return;
+            schemes[i]=look;
+            populate(i);
+            PreviewAppearance(look);
+        };
         Preferences.Data.Appearance=schemes[index].Item.Name;
         StudioColors.Apply(ThemePalette.Saved(schemes[index]));
         populate(index);
@@ -804,6 +834,7 @@ namespace VoiceRoom {
             var selected=ThemePalette.Saved(schemes[picker.SelectedIndex]);
             Preferences.Data.Appearance=selected.Item.Name;
             PreviewAppearance(selected);
+            FollowArtist();
             if(!Preferences.Save())Say("The color scheme changed for this session only.");
         };
         Get<System.Windows.Controls.Primitives.Popup>("SettingsPopup").Closed+=delegate{resetDelete();};
@@ -830,6 +861,7 @@ namespace VoiceRoom {
             int next=Array.FindIndex(schemes,x=>x.Item.Name==Preferences.Data.Appearance);
             populate(next);
             PreviewAppearance(ThemePalette.Saved(schemes[next]));
+            FollowArtist();
             picker.Focus();
         };
         Btn("CustomizeTheme").Click+=delegate{
@@ -844,7 +876,9 @@ namespace VoiceRoom {
             });
             editor.RecordPreview=recordDisplay;
             editor.SheetPreview=livePane;
+            editingArtist=preset.Item.Name==ArtistColors.Name;
             editor.Show(savedChanges=>{
+                editingArtist=false;
                 if(savedChanges){
                     schemes=ThemePalette.Schemes();
                     int selected=Array.FindIndex(schemes,x=>x.Item.Name==Preferences.Data.Appearance);
@@ -852,6 +886,7 @@ namespace VoiceRoom {
                     populate(i);
                 }
                 PreviewAppearance(ThemePalette.Saved(schemes[i]));
+                FollowArtist();
             });
         };
     }

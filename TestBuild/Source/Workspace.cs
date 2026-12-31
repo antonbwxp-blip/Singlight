@@ -106,6 +106,8 @@ namespace VoiceRoom {
     public Dictionary<string,double> ConversionRates=new Dictionary<string,double>();
     public bool ShowWordLane=true;
     public int CueBallPercent=100,LetterOutlinePercent=100;
+    // New preference keys keep the previous local tuning from being applied twice.
+    public int ShakeAmountPercent=100,ShakeRatePercent=100;
     public bool OuterGlow;
     public string LyricFont="";
     public string LyricEffect="Liquid Light";
@@ -129,6 +131,7 @@ namespace VoiceRoom {
     internal bool RoomShow{get{return RoomTheme&&(DisabledShows==null||!DisabledShows.Contains(Appearance));}}
     internal int ThemeScene{get{return ConcertScene.Index(ThemeBasis);}}
     internal int ActiveScene{get{return DisabledShows!=null&&DisabledShows.Contains(Appearance)?0:ThemeScene;}}
+    internal bool Hellscape{get{return ActiveScene==ConcertScene.Hellscape;}}
     internal string ActiveEffect{get{return ConcertScene.LyricEffect(ActiveScene)??LyricEffect;}}
     internal void SetThemeShow(bool enabled){
         if(ThemeScene==0&&!RoomTheme)return;
@@ -169,6 +172,7 @@ namespace VoiceRoom {
     public string InputDevice;
     public MicCalibration Calibration;
     public int FontPercent=100;
+    public bool DarkRedLampMigrated;
     public Dictionary<string,ThemeEditor.Tuning> ThemeTuning=new Dictionary<string,ThemeEditor.Tuning>();
     public Dictionary<string,int> TabHandleShadows=new Dictionary<string,int>();
     public Dictionary<string,Dictionary<string,string>> ThemeColors=new Dictionary<string,Dictionary<string,string>>();
@@ -285,6 +289,21 @@ namespace VoiceRoom {
         popup.PlacementTarget=anchor;
         popup.IsOpen=true;
     }
+    void BindShake(string name,int saved,Action<int> store){
+        var slider=Slide(name);
+        var reset=Btn("Reset"+name);
+        slider.Value=Math.Max(slider.Minimum,Math.Min(slider.Maximum,saved));
+        reset.Content=slider.Value+"%";
+        slider.ValueChanged+=delegate{
+            int percent=(int)Math.Round(slider.Value);
+            store(percent);
+            reset.Content=percent+"%";
+            if(recordDisplay!=null)recordDisplay.RefreshShake();
+            persist.Stop();persist.Start();
+        };
+        reset.Click+=delegate{slider.Value=100;};
+        slider.PreviewMouseRightButtonDown+=(sender,e)=>{e.Handled=true;slider.Value=100;};
+    }
     Action refreshThemeShow;
     void InitSettings(){
         var button=Btn("SettingsButton");
@@ -324,10 +343,12 @@ namespace VoiceRoom {
         var effect=Pick("LyricEffect");
         var ball=Get<CheckBox>("ShowCueBall");
         var delivery=Get<CheckBox>("FollowVocalIntensity");
+        BindShake("RecordMovement",Preferences.Data.ShakeAmountPercent,p=>Preferences.Data.ShakeAmountPercent=p);
+        BindShake("ShakeSpeed",Preferences.Data.ShakeRatePercent,p=>Preferences.Data.ShakeRatePercent=p);
         delivery.IsChecked=Preferences.Data.VocalCueBeta;
         delivery.Click+=delegate{
             Preferences.Data.VocalCueBeta=delivery.IsChecked==true;
-            if(recordDisplay!=null)recordDisplay.RefreshCueBall();
+            if(recordDisplay!=null)recordDisplay.RefreshShake();
             if(!Preferences.Save())Say("Vocal cue changed for this session only.");
         };
         var glow=Get<CheckBox>("OuterGlow");
@@ -404,11 +425,13 @@ namespace VoiceRoom {
             bool active=prefs.ActiveScene!=0;
             show.IsEnabled=prefs.ThemeScene!=0||prefs.RoomTheme;
             show.IsChecked=active||prefs.RoomShow;
+            show.Content=prefs.ThemeScene==ConcertScene.Hellscape?"Hellscape":"Theme show";
+            sceneArt.Visibility=prefs.Hellscape?Visibility.Collapsed:Visibility.Visible;
             film.Visibility=prefs.RoomShow&&!prefs.HideRoomTV?Visibility.Visible:Visibility.Collapsed;
             film.IsChecked=!prefs.HideSummerFilm;
             sceneArt.Content=prefs.RoomShow?"VCR television":artworkTitle;
             sceneArt.ToolTip=prefs.RoomShow?"Show the lyrics on a vintage TV beside the turntable. Turn off to put them on the walnut cabinet.":artworkHelp;
-            show.ToolTip=prefs.RoomTheme?"Show the listening room. Turn off for the studio record and song image.":show.IsEnabled?"Use the "+prefs.Appearance+" show with "+ConcertScene.LyricEffect(prefs.ThemeScene)+" lyrics.":"Choose an animated color scheme in Settings, such as Neon Road.";
+            show.ToolTip=prefs.ThemeScene==ConcertScene.Hellscape?"Drifting embers, glowing lava rivers and Lava lyrics. Turn off to restore the studio record.":prefs.RoomTheme?"Show the listening room. Turn off for the studio record and song image.":show.IsEnabled?"Use the "+prefs.Appearance+" show with "+ConcertScene.LyricEffect(prefs.ThemeScene)+" lyrics.":"Choose an animated color scheme in Settings, such as Neon Road.";
             sceneArt.IsChecked=prefs.RoomShow?!prefs.HideRoomTV:active?prefs.SceneArtwork:!prefs.HideStudioArtwork;
             syncingEffect=true;
             try{

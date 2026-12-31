@@ -1,6 +1,6 @@
-Singlight Studio 3.1.505 TEST
+Singlight Studio 3.1.523 TEST
 
-Match FX is now in Vocal studio under Essentials. It follows changes in the original singer's stereo width, reverb and echoes, then applies them to your voice. Mastered keeps the full take. Trimming affects only Mix, and key suggestions now give quieter low notes more weight.
+Dark Red now has a Hellscape show with moving lava, drifting embers and glowing lyrics. Switch it off in Lyric graphics to bring back the record. Try Artist Colors under Settings > Color scheme > Experimental to match the studio to each song's artwork. Starfield has softer trails, and you can now adjust how far and how fast the record and lyrics shake.
 
 The Live lyrics editor includes six offline typefaces. Font credits and licenses are in Source\LyricFontLicenses.txt.
 

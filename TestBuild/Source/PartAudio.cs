@@ -128,9 +128,15 @@ namespace VoiceRoom {
  // All inputs start at song time zero. No video preroll or separate media clocks.
  internal sealed class PartAudio {
     readonly System.Collections.Generic.Dictionary<double,double> harmony=new System.Collections.Generic.Dictionary<double,double>();
+    internal void AddHarmonyStop(double wordStart,double stop){harmony[wordStart]=stop;}
     internal bool ApplyStops(PartBook book){
         bool changed=false;
-        foreach(var item in harmony)foreach(var version in book.Versions){
+        foreach(var version in book.Versions)changed|=ApplyStops(version);
+        return changed;
+    }
+    internal bool ApplyStops(Arrangement version){
+        bool changed=false;
+        foreach(var item in harmony){
             var w=version.Words.FirstOrDefault(x=>Math.Abs(x.Start-item.Key)<.002);
             if(w==null||w.TimingEdited||w.End<item.Value-.01)continue;
             w.End=Math.Min(w.End,item.Value);
@@ -212,7 +218,7 @@ namespace VoiceRoom {
                     token.ThrowIfCancellationRequested();
                     double stop;
                     if(ChoirReplies.Blend(music,voices,(int)(line.A*Audio.Rate),(int)(line.B*Audio.Rate),Audio.Rate,out stop))
-                        result.harmony[line.WordStart]=stop;
+                        result.AddHarmonyStop(line.WordStart,stop);
                 }
             }
             result.Backing=EstimateBacking(voices,token);result.Info+="  /  Stereo estimate";

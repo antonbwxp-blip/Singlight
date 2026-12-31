@@ -56,6 +56,7 @@ Effects.cs
 EffectsPanel.cs
 Workspace.cs
 StudioColors.cs
+ArtistColors.cs
 ThemeEditor.cs
 /resource:ThemeEditor.xaml,ThemeEditor.xaml
 VideoColors.cs

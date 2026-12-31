@@ -100,8 +100,14 @@ namespace VoiceRoom {
         var c=ink.Color;
         return PaletteItem.Solid(Color.FromRgb((byte)(153+.4*c.R),(byte)(153+.4*c.G),(byte)(153+.4*c.B)));
     }
+    internal void RefreshShake(){
+        if(active!=null&&runs!=null&&Karaoke)PaintInk(inkTime);
+    }
     internal void RefreshCueBall(){
-        if(active!=null&&!Preferences.Data.VocalCueBeta)active.RestWord();
+        if(!Preferences.Data.VocalCueBeta){
+            if(active!=null)active.RestWord();
+            MoveRecord(new Vector());
+        }
         lightCue.InvalidateVisual();
     }
     internal void ThemeChanged(){if(score!=null){Reset(score,mixMode);Paint(lastTime);}}
@@ -295,7 +301,7 @@ namespace VoiceRoom {
         if(time>=w.End)a=1-Fade((time-w.End)/.14);
         mine.Light(me?a:b);second.Light(me?b:a);
     }
-    // Keep the record and singer cues stationary. Four rows cover the outgoing
+    // Scroll the lyrics independently of the artwork. Four rows cover the outgoing
     // line, the completed line, the current line and the next preview.
     const double WidthUnits=646;
     // The canvas sets the resting layout. Only the outer stage clips motion.
@@ -464,6 +470,7 @@ namespace VoiceRoom {
         readonly Row row;
         readonly LyricStage stage;
         readonly Brush mask;
+        static readonly SolidColorBrush embers=PaletteItem.Solid(Color.FromRgb(246,51,9));
         readonly Rect area;
         readonly LinearGradientBrush beam=new LinearGradientBrush{MappingMode=BrushMappingMode.Absolute};
         readonly GradientStop baseLight=new GradientStop(),peak=new GradientStop(),end=new GradientStop();
@@ -507,11 +514,12 @@ namespace VoiceRoom {
         protected override void OnRender(DrawingContext dc){
             if(index<0)return;
             dc.PushOpacityMask(mask);
+            bool lava=stage.effect=="Lava";
             for(int i=0;i<=index;i++){
                 var box=row.Boxes[i];
                 if(box.IsEmpty||box.Width<=0)continue;
                 var word=stage.display.Words[row.First+i];
-                var ink=stage.RoleInk(word.Role);
+                var ink=lava?embers:stage.RoleInk(word.Role);
                 // Divide adjacent words at the center of the space between them.
                 double x=box.Left-margin,z=box.Right+margin;
                 if(i>0&&Math.Abs(row.Boxes[i-1].Top-box.Top)<1&&row.Boxes[i-1].Right<=box.Left)
@@ -522,6 +530,9 @@ namespace VoiceRoom {
                 double pulse=.5+.5*Math.Cos(clock*4.1-i*1.26);
                 double brightness=(stage.paperInk?.40:1)*(.63+.32*pulse+.54*power);
                 double decay=1-Fade((clock-stage.display.Words[row.Last].End)/.32);
+                // Lava gives off a low, steady light. Outer glow adds the wider
+                // beat-driven pulse. Both use the same cached glyph mask.
+                if(lava)brightness=stage.outerGlow?.90*brightness:stage.paperInk?.17:.48;
                 brightness*=decay;
                 if(i==index&&fraction<1){
                     double sign=reversed?-1:1;
@@ -529,14 +540,17 @@ namespace VoiceRoom {
                     beam.StartPoint=new Point(front-sign*margin*(2.7+power*2.2),0);
                     beam.EndPoint=new Point(front+sign*margin*.65,0);
                     var c=ink.Color;
-                    baseLight.Color=Color.FromArgb(128,c.R,c.G,c.B);
-                    peak.Color=Blend(c,Colors.White,.17+.22*power);
-                    end.Color=Color.FromArgb(0,c.R,c.G,c.B);
+                    // Ease the moving glow into the uniform ember halo at the word boundary.
+                    double settle=lava?Fade((fraction-.88)/.12):0;
+                    baseLight.Color=Color.FromArgb(lava?(byte)(180+72*settle):(byte)128,c.R,c.G,c.B);
+                    peak.Color=lava?Blend(Color.FromRgb(255,85,12),c,settle):Blend(c,StudioColors.StageLight,.17+.22*power);
+                    end.Color=Color.FromArgb((byte)(252*settle),c.R,c.G,c.B);
                     beam.Opacity=Math.Min(1,brightness*Fade(fraction*12));
                     dc.DrawRectangle(beam,null,region);
                 }else{
                     double age=Math.Max(0,clock-word.End);
-                    dc.PushOpacity(Math.Min(1,brightness*(.52+.45*Math.Exp(-age*2.8))));
+                    double tail=Math.Exp(-age*2.8);
+                    dc.PushOpacity(Math.Min(1,brightness*(lava?.70+.29*tail:.52+.45*tail)));
                     dc.DrawRectangle(ink,null,region);
                     dc.Pop();
                 }
@@ -550,6 +564,7 @@ namespace VoiceRoom {
         internal LetterTops Tops;
         internal int First,Last;
         internal Run[] Words;
+        internal DrawingBrush[] LavaWords;
         internal Rect[] Boxes;
         internal readonly MatrixTransform Transform=new MatrixTransform();
         internal readonly TextBlock Line=new TextBlock{FontWeight=FontWeights.SemiBold,TextAlignment=TextAlignment.Center};
@@ -659,14 +674,15 @@ namespace VoiceRoom {
         internal CueLight(LyricStage owner){
             stage=owner;IsHitTestVisible=false;
         }
-        Color tintColor;
+        Color tintColor,reflectionColor;
         void Tint(SolidColorBrush ink){
-            if(tint==ink&&tintColor==ink.Color)return;
+            if(tint==ink&&tintColor==ink.Color&&reflectionColor==StudioColors.StageLight)return;
+            reflectionColor=StudioColors.StageLight;
             tintColor=ink.Color;
             tint=ink;var c=ink.Color;
             var ball=new RadialGradientBrush{GradientOrigin=new Point(.30,.23),Center=new Point(.47,.42),RadiusX=.58,RadiusY=.58};
-            ball.GradientStops.Add(new GradientStop(Colors.White,0));
-            ball.GradientStops.Add(new GradientStop(Colors.White,.16));
+            ball.GradientStops.Add(new GradientStop(reflectionColor,0));
+            ball.GradientStops.Add(new GradientStop(reflectionColor,.16));
             ball.GradientStops.Add(new GradientStop(c,.72));
             ball.GradientStops.Add(new GradientStop(Color.FromRgb((byte)(c.R*.63),(byte)(c.G*.63),(byte)(c.B*.63)),1));
             ball.Freeze();glass=ball;
@@ -677,9 +693,9 @@ namespace VoiceRoom {
             var c=tintColor;
             // Dark singer inks need some reflected light on hairline strokes.
             if(c.R*.299+c.G*.587+c.B*.114<74)
-                c=Color.FromRgb((byte)(99+.60*c.R),(byte)(99+.60*c.G),(byte)(99+.60*c.B));
+                c=StudioColors.RedHighlights?Blend(c,reflectionColor,.49):Color.FromRgb((byte)(99+.60*c.R),(byte)(99+.60*c.G),(byte)(99+.60*c.B));
             var feather=new RadialGradientBrush();
-            feather.GradientStops.Add(new GradientStop(Colors.White,0));
+            feather.GradientStops.Add(new GradientStop(reflectionColor,0));
             feather.GradientStops.Add(new GradientStop(c,.44));
             feather.GradientStops.Add(new GradientStop(Color.FromArgb(0,c.R,c.G,c.B),1));
             feather.Freeze();mist=feather;
@@ -691,7 +707,7 @@ namespace VoiceRoom {
             shadow.GradientStops.Add(new GradientStop(Color.FromArgb(0,baseInk.R,baseInk.G,baseInk.B),1));
             shadow.Freeze();softShadow=shadow;
             var shade=(c.R*.299+c.G*.587+c.B*.114)>156
-                ?Color.FromRgb((byte)(c.R*.54),(byte)(c.G*.54),(byte)(c.B*.54)):Colors.White;
+                ?Color.FromRgb((byte)(c.R*.54),(byte)(c.G*.54),(byte)(c.B*.54)):reflectionColor;
             halo=new Pen(new SolidColorBrush(Color.FromArgb(35,c.R,c.G,c.B)),.23){LineJoin=PenLineJoin.Round};halo.Freeze();
             filament=new Pen(new SolidColorBrush(c),.105){LineJoin=PenLineJoin.Round};filament.Freeze();
             reflection=new Pen(new SolidColorBrush(shade),.081){LineJoin=PenLineJoin.Round};reflection.Freeze();
@@ -747,8 +763,9 @@ namespace VoiceRoom {
             double energy=Fade((strands+.23*Math.Max(0,intensity)-.46)/.37);
             if(energy==0||flight<=0||radius<=0)return new Vector();
             double amplitude=energy*Fade(flight/.35)*Math.Min(2.35,radius*1.30);
-            // Speed up the shared vibration without advancing the bounce or fill.
-            double phase=2.19765*now;
+            // All three layers sample the same song clock. Only the vibration rate changes.
+            double speed=Math.Max(25,Math.Min(150,Preferences.Data.ShakeRatePercent))*.01;
+            double phase=2.19765*now*(DefaultShakeRate*speed);
             return new Vector(amplitude*(.76*Math.Sin(51*phase)+.24*Math.Sin(76*phase)),
                 amplitude*.55*Math.Sin(65*phase));
         }
@@ -1655,6 +1672,19 @@ namespace VoiceRoom {
         }
     }
     readonly TranslateTransform recordOffset=new TranslateTransform();
+    // Calibrated at 149% travel and 140% of the previous shake rate.
+    const double DefaultShakeAmount=1.49,DefaultShakeRate=1.19*1.40;
+    const double ArtworkShakeRatio=.60;
+    double lyricUnit;
+    readonly TranslateTransform recordTremor=new TranslateTransform();
+    void MoveRecord(Vector offset){
+        // The cover sits outside the lyric Viewbox. Convert glyph travel to stage units
+        // after font fitting and row zoom, so the ratio survives resizing and export.
+        double scale=cover.Visibility==Visibility.Visible&&active!=null?
+            lyricUnit*active.Transform.Matrix.M11*ArtworkShakeRatio:0;
+        if(recordTremor.X!=offset.X*scale)recordTremor.X=offset.X*scale;
+        if(recordTremor.Y!=offset.Y*scale)recordTremor.Y=offset.Y*scale;
+    }
     readonly SpinningRecord cover=new SpinningRecord{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top};
     readonly LinearGradientBrush sweep=new LinearGradientBrush();
     readonly GradientStop trail=new GradientStop(),bloom=new GradientStop(),glint=new GradientStop(),rim=new GradientStop();
@@ -1745,18 +1775,19 @@ namespace VoiceRoom {
     }
     readonly ImageBrush currentFlow=Stream(ripples),glimmers=Stream(bubbles);
     readonly RectangleGeometry tile=new RectangleGeometry(new Rect(0,0,1,1));
+    void LavaAt(ImageBrush flow,ImageBrush cracks,Row row,double time,double force){
+        // Use the row direction for the whole line. Punctuation or a change
+        // of script in the next word must not reverse the texture clock.
+        double phase=SystemParameters.ClientAreaAnimation?.65*time*(row!=null&&row.Line.FlowDirection==FlowDirection.RightToLeft?-1:1):0;
+        double t=Math.Abs(phase);
+        flow.Viewport=new Rect((phase*.073)%1,.045*Math.Sin(t*1.22),1,1);
+        cracks.Viewport=new Rect((-phase*.041)%1,-(t*.056)%1,1,1);
+        flow.Opacity=(paperInk?.56:.86)+.12*force;
+        cracks.Opacity=(paperInk?.32:.53)+.12*force;
+    }
     void FlowInk(double time,double force,bool rtl){
         double direction=rtl?-1:1;
         double phase=SystemParameters.ClientAreaAnimation?direction*time:0;
-        if(effect=="Lava"){
-            // Both tiles follow song time, including seeks and offline renders.
-            double t=Math.Abs(phase);
-            currentFlow.Viewport=new Rect((phase*.073)%1,.045*Math.Sin(t*1.22),1,1);
-            glimmers.Viewport=new Rect((-phase*.041)%1,-(t*.056)%1,1,1);
-            currentFlow.Opacity=(paperInk?.56:.86)+.12*force;
-            glimmers.Opacity=(paperInk?.30:.45)+.12*force;
-            return;
-        }
         if(effect=="Prism"||effect=="Quicksilver"||effect=="Neon Pulse"||effect=="Phoenix"){
             bool fire=effect=="Phoenix",pulse=effect=="Neon Pulse",metal=effect=="Quicksilver";
             double speed=fire?.19:pulse?.26:metal?.13:.10;
@@ -1806,7 +1837,9 @@ namespace VoiceRoom {
     // A Run can produce several glyph runs around punctuation. Relative
     // brushes restart on every piece, so use one viewport in line coordinates.
     void PlaceSweep(Row row,int index){
-        var brush=WordPaint;
+        PlaceInk(WordPaint,row,index);
+    }
+    static void PlaceInk(DrawingBrush brush,Row row,int index){
         Rect box=row.Boxes[index];
         if(box.Width<=0||box.Height<=0){
             brush.ViewportUnits=BrushMappingMode.RelativeToBoundingBox;
@@ -1819,6 +1852,47 @@ namespace VoiceRoom {
         brush.Viewport=box;
     }
     Brush Lit(PartRole role){return Arrangement.RoleFor(role)==PartRole.Me?mineLit:secondLit;}
+    // Completed words need exactly the same viewport as the fill brush.
+    // Otherwise WPF remaps the molten seams to each individual glyph run.
+    Brush SungWord(Row row,int i){
+        var ink=Lit(display.Words[i].Role);
+        if(effect!="Lava")return ink;
+        int k=i-row.First;
+        if(row.LavaWords==null)row.LavaWords=new DrawingBrush[row.Words.Length];
+        if(row.LavaWords[k]==null){
+            var brush=new DrawingBrush(new GeometryDrawing(ink,null,tile)){TileMode=TileMode.FlipXY};
+            PlaceInk(brush,row,k);
+            row.LavaWords[k]=brush;
+        }
+        return row.LavaWords[k];
+    }
+    void FinishRow(Row row){
+        if(!effects||effect!="Lava"){
+            for(int i=row.First;i<=row.Last;i++)
+                row.Words[i-row.First].Foreground=Settled(display.Words[i].Role);
+            return;
+        }
+        // Take one snapshot per singer, shared by all the word viewports.
+        // Keep the pattern during the exit without animating a cached line.
+        var flow=Stream((BitmapSource)currentFlow.ImageSource);
+        var cracks=Stream((BitmapSource)glimmers.ImageSource);
+        LavaAt(flow,cracks,row,display.Words[row.Last].End,0);
+        DrawingBrush lead=null,reply=null;
+        for(int i=row.First;i<=row.Last;i++){
+            bool me=Arrangement.RoleFor(display.Words[i].Role)==PartRole.Me;
+            var ink=me?lead:reply;
+            if(ink==null){
+                ink=LayeredInk(me?mineDone:secondDone,flow,cracks);
+                ink.Freeze();
+                if(me)lead=ink;else reply=ink;
+            }
+            var brush=new DrawingBrush(new GeometryDrawing(ink,null,tile)){TileMode=TileMode.FlipXY};
+            PlaceInk(brush,row,i-row.First);
+            brush.Freeze();
+            row.Words[i-row.First].Foreground=brush;
+        }
+        row.LavaWords=null;
+    }
     static Color Saturate(Color color){
         double low=Math.Min(color.R,Math.Min(color.G,color.B));
         double high=Math.Max(color.R,Math.Max(color.G,color.B));
@@ -1841,12 +1915,15 @@ namespace VoiceRoom {
         glass.GradientStops.Add(new GradientStop(edge,.38));
         glass.GradientStops.Add(new GradientStop(depth,.50));
         glass.GradientStops.Add(new GradientStop(paper?c:Blend(c,luminous,.32),.65));
-        glass.GradientStops.Add(new GradientStop(starry?Blend(c,Color.FromRgb(255,230,143),.8):Blend(c,Colors.White,paper?.12:.29),.79));
+        glass.GradientStops.Add(new GradientStop(starry?Blend(c,Color.FromRgb(255,230,143),.8):Blend(c,StudioColors.StageLight,paper?.12:.29),.79));
         glass.GradientStops.Add(new GradientStop(edge,.88));
+        return LayeredInk(glass,currentFlow,glimmers);
+    }
+    DrawingBrush LayeredInk(Brush glass,ImageBrush flow,ImageBrush cracks){
         var layers=new DrawingGroup();
         layers.Children.Add(new GeometryDrawing(glass,null,tile));
-        layers.Children.Add(new GeometryDrawing(currentFlow,null,tile));
-        layers.Children.Add(new GeometryDrawing(glimmers,null,tile));
+        layers.Children.Add(new GeometryDrawing(flow,null,tile));
+        layers.Children.Add(new GeometryDrawing(cracks,null,tile));
         return new DrawingBrush(layers);
     }
     int lastStrength=-1;
@@ -1863,7 +1940,7 @@ namespace VoiceRoom {
     }
     static void SetBand(LinearGradientBrush ink,double spread,double lift){
         var depth=Blend(ink.GradientStops[1].Color,Colors.Black,.035);
-        ink.GradientStops[2].Color=Blend(depth,Colors.White,lift);
+        ink.GradientStops[2].Color=Blend(depth,StudioColors.StageLight,lift);
         ink.GradientStops[1].Offset=.38-spread;
         ink.GradientStops[3].Offset=.65+spread;
     }
@@ -1890,7 +1967,7 @@ namespace VoiceRoom {
         bool dark=score.Color!=0||StudioColors.Get("Panel").Color.R<=145;
         surge.Color=Blend(color,Saturate(color),dark?.98:.62);
         trail.Color=Color.FromArgb(0,surge.Color.R,surge.Color.G,surge.Color.B);
-        bloom.Color=Blend(surge.Color,Colors.White,dark?.61:.41);
+        bloom.Color=Blend(surge.Color,StudioColors.StageLight,dark?.61:.41);
 
         if(effect=="Phoenix")bloom.Color=Color.FromRgb(255,173,55);
         if(effect=="Neon Pulse")bloom.Color=Color.FromRgb(58,245,255);
@@ -1898,7 +1975,7 @@ namespace VoiceRoom {
         if(effect=="Quicksilver")bloom.Color=Color.FromRgb(218,236,255);
         if(effect=="Starlight")bloom.Color=Color.FromRgb(255,219,124);
         if(effect=="Aurora")bloom.Color=Color.FromRgb(117,255,237);
-        glint.Color=core.Color=dark?Colors.White:Blend(surge.Color,Colors.White,.88);
+        glint.Color=core.Color=dark?StudioColors.StageLight:Blend(surge.Color,StudioColors.StageLight,.88);
         // A thin, dark leading edge separates the light from unsung text.
         sung.Color=rim.Color=Blend(surge.Color,Colors.Black,dark?.72:.80);
     }
@@ -1929,6 +2006,7 @@ namespace VoiceRoom {
         band.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         band.ColumnDefinitions.Add(new ColumnDefinition());
         band.RenderTransform=recordOffset;
+        cover.RenderTransform=recordTremor;
         Grid.SetColumn(cover,1);Grid.SetColumn(second,2);
         Grid.SetColumn(second.Aura,2);
         band.Children.Add(mine.Aura);band.Children.Add(second.Aura);
@@ -1994,6 +2072,7 @@ namespace VoiceRoom {
         if(score!=null&&body.ActualHeight>0&&lyrics.ActualHeight>0){
             double origin=lyrics.TranslatePoint(new Point(),body).Y;
             double unit=(lyrics.TranslatePoint(new Point(0,180),body).Y-origin)/180;
+            lyricUnit=unit;
             if(unit>.0001){
                 double limit=body.ActualHeight;
                 if(tv.Visibility==Visibility.Visible){
@@ -2005,7 +2084,7 @@ namespace VoiceRoom {
                 }else holder.Clip=null;
                 double bottom=(limit-origin)/unit;
                 double rim=band.Visibility==Visibility.Visible?
-                    cover.TranslatePoint(new Point(0,cover.ActualHeight*1.10),body).Y:origin;
+                    cover.TranslatePoint(new Point(0,cover.ActualHeight*1.10-recordTremor.Y),body).Y:origin;
                 double edge=Math.Min(0,(rim-origin)/unit);
                 if(bottom!=stageBottom||edge!=artworkEdge){
                     stageBottom=bottom;artworkEdge=edge;
@@ -2164,13 +2243,17 @@ namespace VoiceRoom {
                     double xw=p+.17*Math.Sin(3*p+2*r)+.055*Math.Cos(9*p-3*r);
                     double yw=r+.39*Math.Sin(3*p-r)+.16*Math.Cos(8*p+3*r);
                     double d=Math.Sin(4*xw+yw)+.72*Math.Cos(2*yw-xw)+.31*Math.Sin(9*xw-2*yw);
-                    double molten=Stripe(d,.54),seam=Stripe(d,.166);
-                    c=Blend(Color.FromRgb(110,14,6),Color.FromRgb(190,55,6),molten);
-                    c=Blend(c,Color.FromRgb(226,114,25),seam);
-                    alpha=.46+.54*molten;
+                    // Bake a gradual red falloff and a fine amber core into the
+                    // tile. Nothing luminous is attached to the advancing edge.
+                    double molten=Stripe(d,.65),seam=Stripe(d,.21);
+                    c=Blend(Color.FromRgb(111,12,5),Color.FromRgb(235,55,4),molten);
+                    c=Blend(c,Color.FromRgb(255,151,31),seam);
+                    alpha=.48+.52*molten;
                     if(name=="Fissures"){
-                        c=Color.FromRgb(196,76,15);
-                        alpha=Stripe(Math.Sin(6*xw-yw)+.81*Math.Cos(yw+3*xw),.155);
+                        double crack=Math.Sin(6*xw-yw)+.81*Math.Cos(yw+3*xw);
+                        double core=Stripe(crack,.13);
+                        c=Blend(Color.FromRgb(241,42,4),Color.FromRgb(255,135,18),core);
+                        alpha=.58*core+.42*Stripe(crack,.38);
                     }
                     break;
                 case "Phoenix":
@@ -2239,6 +2322,7 @@ namespace VoiceRoom {
     internal void Reset(Arrangement a,int mode=0){
         DeckOff();
         StopMotion();
+        MoveRecord(new Vector());
         score=a;previous=-1;runs=null;
         var option=FillOptions.FirstOrDefault(o=>o.Name==Preferences.Data.ActiveEffect)??FillOptions[1];
         effect=option.Name;
@@ -2296,8 +2380,8 @@ namespace VoiceRoom {
         foreach(var row in new[]{leaving,finished,active,coming,prepared}){
             if(row==null)continue;
             row.Line.Foreground=unsungInk;
-            if(style==VideoStyle.Lyrics||(Karaoke&&(row==leaving||row==finished)))
-                for(int i=row.First;i<=row.Last;i++)row.Words[i-row.First].Foreground=Settled(display.Words[i].Role);
+            row.LavaWords=null;
+            if(style==VideoStyle.Lyrics||(Karaoke&&(row==leaving||row==finished)))FinishRow(row);
             if(row.Halo!=null)row.Halo.InvalidateVisual();
         }
         previous=-1;
@@ -2386,14 +2470,14 @@ namespace VoiceRoom {
         Grid.SetRow(holder,television?0:1);Grid.SetRowSpan(holder,television?2:1);
         tv.Project(lastTime,television&&!Preferences.Data.HideSummerFilm,cover.Exporting);
         if(television){tape.SetCounter(lastTime);tape.Tick(lastTime);}
-        cover.Visibility=listening?Visibility.Hidden:Visibility.Visible;
+        cover.Visibility=listening||Preferences.Data.Hellscape?Visibility.Hidden:Visibility.Visible;
         backdrop.Opacity=listening?(tv.Night?.065:.16):1;
         bool artwork=scene==0?!Preferences.Data.HideStudioArtwork:Preferences.Data.SceneArtwork;
-        cover.ShowPicture=artwork;
+        cover.ShowPicture=artwork&&!Preferences.Data.Hellscape;
         if(scene>0){
             // A saved singer color remains authoritative when promoted to a preset.
             myInk=StudioColors.Snapshot("RecordMe");
-            if(!StudioColors.Customized("RecordSecond"))secondInk=PaletteItem.Solid(Blend(ConcertScene.Tone(scene,1),Colors.White,.38));
+            if(!Preferences.Data.Hellscape&&!StudioColors.Customized("RecordSecond"))secondInk=PaletteItem.Solid(Blend(ConcertScene.Tone(scene,1),Colors.White,.38));
         }
         // Fade the line's opacity without changing its hue unless a separate lead-in was chosen.
         if(StudioColors.Customized("LeadIn"))muted=StudioColors.Get("LeadIn").Color;
@@ -2467,7 +2551,7 @@ namespace VoiceRoom {
         while(word>0&&!StartsRow(word))word--;
         return word;
     }
-    Row MakeRow(int first,bool complete){
+    Row MakeRow(int first,bool complete,bool recent=false){
         var words=display.Words;
         if(first<0||first>=words.Length)return null;
         MeasurePhrases(first);
@@ -2503,6 +2587,7 @@ namespace VoiceRoom {
 
         line.Arrange(new Rect(line.DesiredSize));
         row.PrepareInk();
+        if(complete&&effects&&effect=="Lava")FinishRow(row);
         row.ContentHeight=line.DesiredSize.Height;
         if(line.TextWrapping==TextWrapping.Wrap)
             row.ContentHeight-=Math.Max(0,line.LineHeight-line.FontFamily.LineSpacing*line.FontSize);
@@ -2512,7 +2597,9 @@ namespace VoiceRoom {
         if(effects||showBall||outerGlow&&!complete){
             row.Tops=new LetterTops{Width=line.DesiredSize.Width,Height=line.DesiredSize.Height,
                 RenderTransform=row.Transform,FlowDirection=line.FlowDirection,IsHitTestVisible=false};
-            row.Tops.Prepare(line,row.Zoom,effects,showBall,starry?row.Boxes:null,row,outerGlow&&!complete?this:null);
+            bool glow=!complete&&(outerGlow||(effects&&effect=="Lava"));
+            if(recent&&effects&&effect=="Lava"&&lastTime<words[last].End+.32)glow=true;
+            row.Tops.Prepare(line,row.Zoom,effects,showBall,starry?row.Boxes:null,row,glow?this:null);
             if(row.Halo!=null)lyrics.Children.Insert(lyrics.Children.Count-1,row.Halo);
             if(effects)lyrics.Children.Insert(lyrics.Children.Count-1,row.Tops);
         }
@@ -2543,7 +2630,8 @@ namespace VoiceRoom {
         if(coming!=null&&coming.First==left){
             // Retain measured text, wrapping and transforms across the handoff.
             if(leaving!=null){lyrics.Children.Remove(leaving.Line);if(leaving.Tops!=null)lyrics.Children.Remove(leaving.Tops);}
-            if(active.Halo!=null){lyrics.Children.Remove(active.Halo);active.Halo=null;}
+            if(finished!=null&&finished.Halo!=null){lyrics.Children.Remove(finished.Halo);finished.Halo=null;}
+            if(active.Halo!=null&&effect!="Lava"){lyrics.Children.Remove(active.Halo);active.Halo=null;}
             leaving=finished;finished=active;active=coming;
             // The completed text no longer changes. Scale a single raster as it
             // recedes, avoiding glyph re-hinting at every intermediate size.
@@ -2553,11 +2641,10 @@ namespace VoiceRoom {
                 finished.Line.CacheMode=new BitmapCache(Math.Max(1,Math.Min(4,scale*finished.Zoom)));
                 RenderOptions.SetBitmapScalingMode(finished.Line,BitmapScalingMode.Linear);
             }
-            for(int i=finished.First;i<=finished.Last;i++)
-                finished.Words[i-finished.First].Foreground=Settled(display.Words[i].Role);
+            FinishRow(finished);
         }else{
             lyrics.Children.Clear();
-            finished=StartsSection(left)?null:MakeRow(StartOf(left-1),true);
+            finished=StartsSection(left)?null:MakeRow(StartOf(left-1),true,true);
             leaving=finished==null||StartsSection(finished.First)?null:MakeRow(StartOf(finished.First-1),true);
             active=MakeRow(left,false);
         }
@@ -2826,7 +2913,7 @@ namespace VoiceRoom {
         int state=id*3+(before?1:after?2:0);
         if(previous!=state){
             for(int i=left;i<=right;i++){
-                var ink=i<id||after?Lit(all[i].Role):i==id&&!before?(Brush)WordPaint:readiness<1?countInInk:unsungInk;
+                var ink=i<id||after?SungWord(active,i):i==id&&!before?(Brush)WordPaint:readiness<1?countInInk:unsungInk;
                 if(runs[i-left].Foreground!=ink)runs[i-left].Foreground=ink;
             }
             PlaceSweep(active,id-left);
@@ -2836,14 +2923,26 @@ namespace VoiceRoom {
             sweep.StartPoint=new Point(rtl?1:0,.5);sweep.EndPoint=new Point(rtl?0:1,.5);
             previous=state;
         }
+        if(finished!=null&&finished.Halo!=null){
+            if(seconds>=all[finished.Last].End+.32||!SystemParameters.ClientAreaAnimation){
+                lyrics.Children.Remove(finished.Halo);finished.Halo=null;
+            }else finished.Halo.Follow(finished.Last,seconds,1,0,false);
+        }
         if(active.Halo!=null)
             active.Halo.Follow(id,seconds,CueLight.Fraction(current,seconds),
                 Fade(.53*cover.Intensity+.90*cover.Spectrum.Impact),sweep.StartPoint.X==1);
-        if(effects&&(before||after)){
+        if(effects&&effect=="Lava"){
+            // Follow one continuous clock through word gaps. Ease to the still
+            // layer at the exact time used to snapshot the outgoing line.
+            double strength=Fade(cover.Intensity)*Fade((all[right].End-seconds)/.16);
+            LightBand(strength);
+            LavaAt(currentFlow,glimmers,active,seconds,strength);
+        }else if(effects&&(before||after)){
             // A seek into a gap should show the same finish as continuous playback.
             LightBand(0);
             FlowInk(before?current.Start:current.End,0,sweep.StartPoint.X==1);
         }
+        Vector artworkShake=new Vector();
         if(before||after)active.RestWord();
         else{
             // Only the active word changes. The audio position gives the same
@@ -2854,22 +2953,27 @@ namespace VoiceRoom {
             if(measured&&showBall&&Preferences.Data.VocalCueBeta&&VocalGuide!=null&&SystemParameters.ClientAreaAnimation){
                 // Use the ball's phase, with much less travel. Ease both ends
                 // of the word so the vibration never jumps across the space.
-                Vector shift=new Vector();
+                Vector tremor=new Vector();
+                double movement=Math.Max(0,Math.Min(200,Preferences.Data.ShakeAmountPercent))*.01;
                 double strength=VocalGuide.VocalTexture(seconds+.06);
-                if(strength>.23){
+                if(movement>0&&strength>.23){
                     bool depart;
                     double arc=lightCue.SungArc(active,id,bounds,seconds,out depart);
                     double edgeFade=Fade(Math.Min(seconds-current.Start,current.End-seconds)/.07);
-                    shift=CueLight.Tremor(seconds,VocalGuide.VocalIntensity(seconds+.06),strength,arc,1);
-                    shift*=edgeFade*Math.Min(.568974,active.Line.FontSize*.0192717);
+                    double intensity=VocalGuide.VocalIntensity(seconds+.06);
+                    double travel=edgeFade*(DefaultShakeAmount*movement)*Math.Min(.568974,active.Line.FontSize*.0192717);
+                    tremor=CueLight.Tremor(seconds,intensity,strength,arc,1)*travel;
+                    artworkShake=CueLight.Tremor(seconds*ArtworkShakeRatio,intensity,strength,arc,1)*travel;
                 }
-                active.MoveWord(id-left,shift);
+                active.MoveWord(id-left,tremor);
             }else active.RestWord();
             double scale=measured?bounds.Height/bounds.Width:.5;
             double width=Math.Max(.024,Math.Min(.23,.24*scale));
             double force=effects?Fade(cover.Intensity):0;
-            LightBand(force);
-            if(effects)FlowInk(seconds,force,sweep.StartPoint.X==1);
+            if(effects&&effect!="Lava"){
+                LightBand(force);
+                FlowInk(seconds,force,sweep.StartPoint.X==1);
+            }
             width*=(1+.52*force)*(.60+.40*Fade((1-part)*7));
             double edge=part;
             bool band=effects&&effect!="Lava";
@@ -2885,6 +2989,7 @@ namespace VoiceRoom {
             rim.Offset=Math.Min(1,sung.Offset+border);
             pending.Offset=Math.Min(1,rim.Offset+(band?border*.44:.009));
         }
+        MoveRecord(artworkShake);
         if(showBall||starry)lightCue.InvalidateVisual();
     }
  }

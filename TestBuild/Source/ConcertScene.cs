@@ -10,9 +10,10 @@ namespace VoiceRoom {
  // Each display owns its bitmap. The GL context is shared by the dispatcher,
  // including off-screen exports. It never owns a playback clock or a timer.
  internal sealed class ConcertScene {
-    internal static readonly string[] Names={"Studio background","Neon Road","Midnight City","Solar Eclipse","Golden Peaks","Meteor Orbit","Frozen Peaks","Aurora Tide"};
+    internal static readonly string[] Names={"Studio background","Neon Road","Midnight City","Solar Eclipse","Golden Peaks","Meteor Orbit","Frozen Peaks","Aurora Tide","Dark Red"};
+    internal const int Hellscape=8;
     static readonly string[] Colors={"","29F3E6 FC5748 42F9E7 2B333F","8764FF EB68BC FFC376 312D45","ED3613 FF8F39 FFAC52 362D31",
-        "FA903E FF603B FFDC72 33394A","9870FF EA60BA 64EEFF 332C45","79AADE 8A96CE A0EDFF 2A313B","20DDB2 9B45F4 75FFB0 2A343E"};
+        "FA903E FF603B FFDC72 33394A","9870FF EA60BA 64EEFF 332C45","79AADE 8A96CE A0EDFF 2A313B","20DDB2 9B45F4 75FFB0 2A343E","EE1807 FF5812 771A11 210000"};
     internal static string LyricEffect(int scene){
         switch(Names[scene]){
             case "Neon Road":return "Neon Pulse";
@@ -22,6 +23,7 @@ namespace VoiceRoom {
             case "Meteor Orbit":return "Starlight";
             case "Frozen Peaks":return "Quicksilver";
             case "Aurora Tide":return "Aurora";
+            case "Dark Red":return "Lava";
             default:return null;
         }
     }
@@ -60,6 +62,7 @@ namespace VoiceRoom {
                 for(int i=0;i<bands.Length;i++)bands[i]=(byte)(255*Math.Max(0,Math.Min(1,spectrum[i])));
                 renderer.Draw(scene,bitmap,(float)(y*scale),(float)(unit*scale),(float)seconds,(float)bass,(float)power,bands,road,meteors,OverlayA,OverlayB);
                 dc.DrawImage(bitmap,new Rect(0,0,w,h));
+                if(scene==Hellscape)Embers(dc,w,h,y,unit,seconds,power);
                 return;
             }catch(Exception ex){
                 System.Diagnostics.Trace.WriteLine("Using offline concert artwork: "+ex.Message);
@@ -86,6 +89,10 @@ namespace VoiceRoom {
         var rect=new Rect((w-widthArt)*.5,top,widthArt,unit);
         var paint=new ImageBrush(still){Viewport=rect,ViewportUnits=BrushMappingMode.Absolute,TileMode=TileMode.FlipXY};
         dc.DrawRectangle(paint,null,new Rect(0,0,w,h));
+        if(scene==Hellscape){
+            Embers(dc,w,h,y,unit,seconds,power);
+            return;
+        }
         var c=new Point(w*.5,y);
         double r=.202*unit;
         dc.DrawEllipse(null,orbit,c,r,r);
@@ -100,6 +107,36 @@ namespace VoiceRoom {
 
     // OpenGL 3.3 via the Windows display driver. No runtime download or
     // external GL package. All names and resources belong to this context.
+    static readonly Brush[] sparks=SparkBrushes();
+    static Brush[] SparkBrushes(){
+        var brushes=new Brush[32];
+        for(int i=0;i<brushes.Length;i++){
+            var glow=new RadialGradientBrush{Opacity=i/31.0};
+            glow.GradientStops.Add(new GradientStop(Color.FromRgb(255,174,63),0));
+            glow.GradientStops.Add(new GradientStop(Color.FromArgb(220,255,71,5),.21));
+            glow.GradientStops.Add(new GradientStop(Color.FromArgb(38,255,29,1),.52));
+            glow.GradientStops.Add(new GradientStop(Color.FromArgb(0,255,18,0),1));
+            glow.Freeze();brushes[i]=glow;
+        }
+        return brushes;
+    }
+    // Analytic positions make paused frames and out-of-order export identical.
+    static void Embers(DrawingContext dc,double w,double h,double y,double unit,double t,double power){
+        for(int i=0;i<108;i++){
+            double age=t*(.055+.008*(i%9))+i*.618034;
+            age-=Math.Floor(age);
+            double s=Math.Sin(i*81.72);
+            double x=w*(.5+.49*s+.012*Math.Sin(age*8+i*7.1)+.04*age*Math.Sin(i*2.7));
+            double cy=y+unit*(.21+.21*Math.Abs(s)-age*(.46+i%7*.06));
+            if(cy<0||cy>=h)continue;
+            double amount=Math.Sin(Math.PI*age)*(.62+.32*power)*(.74+.26*Math.Sin(3*t+i*5));
+            amount*=Math.Min(1,Math.Abs(x/w-.5)*5);
+            int key=Math.Max(0,Math.Min(31,(int)(31*amount+.5)));
+            if(key==0)continue;
+            double size=Math.Max(2,unit*(.003+.00082*(i%6)));
+            dc.DrawRectangle(sparks[key],null,new Rect(x-size,cy-size*1.35,2*size,size*2.7));
+        }
+    }
     sealed class SceneGL:IDisposable {
         const string GL="opengl32.dll";
         [StructLayout(LayoutKind.Sequential,Size=40)]
@@ -147,7 +184,7 @@ namespace VoiceRoom {
         IntPtr hwnd,dc,ctx;
         uint output,noise,spectrum,frame;
         int width,height,lastScene;
-        readonly uint[] programs=new uint[8];
+        readonly uint[] programs=new uint[Names.Length];
         Id active,use;
         Location get;
         FloatUniform value;
@@ -286,7 +323,48 @@ void main(){
  float s=stars(p+vec2(t*.002,0.),42.,.84)+stars(p*2.02+vec2(0,t*.004),43.,.93)*.45;
  col+=mix(a,vec3(1),.67)*s*(.43+.47*haze);
  // Layered, audio-reactive night landscapes
- #if TRACK==2
+ #if TRACK==8
+ // Dark Red. Light from the lava catches the undersides of drifting clouds.
+ // Keep their profiles fixed in world space while smoke and magma move.
+ vec3 coal=vec3(.039,.009,.017),fire=vec3(1.,.109,.012),hot=vec3(1.,.46,.105);
+ float smoke=fb(p*vec2(6.,8.)+cloud*3.+vec2(-t*.025,t*.058));
+ float ash=fb(p*vec2(21.,32.)+vec2(t*.07,t*.11)+smoke*4.);
+ float vapour=.6*smoke+.4*ash;
+ float plume=fb(p*vec2(13.,4.)+vec2(.04*t,.18*t)+vapour*2.);
+ float horizon=y-.152+.086*(plume-.5);
+ float valley=glow(x,2.4);
+ float light=glow(horizon,5.)*(.48+.63*valley+.13*power);
+ col=coal+fire*(.084+light)*pow(vapour*1.67,2.);
+ col+=fire*glow(horizon,13.)*(.38+.25*valley+.11*bass);
+ col+=hot*glow(horizon,22.)*(.21+.38*plume)*valley;
+ for(int k=0;k<4;k++){
+  float z=float(k);
+  float u=x*(4.+z)+z*31.;
+  float slope=abs(x);
+  float ridge=fb(vec2(u,32.+z))-.5;
+  float spire=abs(noise(vec2(u*4.8,21.+z))-.5);
+  float h=.145+.061*z-slope*(.24+.019*z)+(.13+.19*slope)*ridge-.075*spire;
+  h+=.009*(noise(vec2(u*35.,z))-.5)+.076*glow(x,6.);
+  float d=y-h;
+  vec3 rock=coal*(1.4-.22*z)+fire*(.31-.08*z)*(.58+.54*vapour);
+  float seam=fb(vec2(u*9.+y*19.,y*11.+z*4.));
+  rock+=fire*(.25+.61*glow(d,15.))*pow(seam,4.);
+  rock+=fire*(.17*glow(d,45.)+.39*glow(d,510.))*(.6+.48*ash);
+  col=mix(col,rock,smoothstep(-.0008,.0008,d));
+ }
+ // Broken ribbons of lava flow between plates of cooled rock.
+ float bed=y-.178;
+ if(bed>0.){
+  float depth=1./(.13+bed);
+  vec2 ground=vec2(x*depth,depth)*vec2(3.,2.);
+  float drift=fb(ground*.7+vec2(.0,t*.044));
+  float crust=fb(ground*2.3+drift*3.+vec2(.0,t*.12));
+  float fissure=abs(fb(ground+drift*2.+crust*.38)-.49);
+  float lava=glow(fissure,23.)*smoothstep(.26,.7,drift)*(.57+.35*power);
+  vec3 floorCol=coal+fire*(.06+lava*1.32+.34*glow(bed,12.))+hot*lava*lava;
+  col=mix(col,floorCol,smoothstep(0.,.016,bed));
+ }
+ #elif TRACK==2
  float skyline=y-.117;
  for(int i=0;i<3;i++){
    float row=floor((x+float(i)*.07)*43.);
@@ -368,6 +446,12 @@ void main(){
    if(behind>=0.)col+=mix(overlayA,overlayB,step(5.,z))*exp(-490.*d-12.*behind)*.84;
   }
  }
+ #if TRACK==8
+ // Preserve the dark lyric area while the lava continues along the edges.
+ col*=1.-.91*smoothstep(.16,.37,y)*(1.-smoothstep(.25,.49,abs(uv.x-.5)));
+ frag=vec4(col,1.);
+ return;
+ #endif
  // Celestial core, individually shaded and surrounded by a live spectrum
  vec3 edge=mix(a,b,.5+.5*sin(an+tm*.22));
  col+=edge*(.4+.22*bass)*glow(r-hole,46.);

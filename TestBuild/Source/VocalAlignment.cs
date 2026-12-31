@@ -1751,7 +1751,39 @@ namespace Singlight {
                 if(moved)changed++;
             }
         }
-        return changed+pickups+trimmed;
+        return changed+pickups+trimmed+HeldEntrances(song,levels,peaks);
+    }
+    // The recognizer can miss a vowel already sounding at the start of a file,
+    // or attach a long introductory vowel to the short word that follows it.
+    static int HeldEntrances(Project song,double[] levels,Peak[] peaks){
+        int count=0;
+        foreach(var line in song.Lines){
+            if(!line.EstimatedMarks||line.Marks==null||line.Marks.Length<3)continue;
+            var row=Observe(song,line,false);
+            if(row==null||!row.CanMove)continue;
+            var t=row.Old;
+            if(line==song.Lines[0]&&t[0]>=.35&&t[0]<=1.2&&t[1]-t[0]>=2&&levels.Length>=90){
+                int end=(int)Math.Round(t[0]*50);
+                double gate=Math.Max(.025,levels.Skip(end).Take(25).Average()*.36);
+                int onset=Array.FindIndex(levels,0,8,v=>v>=gate);
+                if(onset>=0&&levels.Skip(onset).Take(end-onset+10).Count(v=>v<gate)<=2&&
+                    !peaks.Any(p=>p.Time<t[0]&&p.Letter=='|'&&p.Confidence>.6))
+                    t[0]=Math.Max(0,onset-2)*.02;
+            }
+            if((row.Keys[0]=="OH"||row.Keys[0]=="OOH"||row.Keys[0]=="AH")&&
+                row.Keys[1].Length<=3&&t[1]-t[0]<1&&t[2]-t[1]>2.5&&t[2]-t[0]<8){
+                // Demand a late vowel followed by an explicit word boundary,
+                // then evidence for the next attack near the third cue.
+                var boundary=peaks.FirstOrDefault(p=>p.Letter=='|'&&p.Confidence>.65&&
+                    p.Time>=t[2]-.85&&p.Time<=t[2]-.2);
+                if(boundary!=null&&peaks.Any(p=>p.Time>boundary.Time-.62&&p.Time<boundary.Time&&
+                    p.Confidence>.4&&p.Letter==row.Keys[0][0])&&
+                    peaks.Any(p=>Math.Abs(p.Time-t[2])<.18&&char.IsLetter(p.Letter)&&p.Confidence>.35))
+                    t[1]=Math.Round(boundary.Time+.04,2);
+            }
+            if((line.A!=t[0]||t[1]!=row.Starts[1])&&StorePhrase(line,t,levels,song.ParagraphTimes))count++;
+        }
+        return count;
     }
     // Learn only from independent anchors before the network touches the
     // timing. Keep the first cue, edited lyrics and reliable consonants fixed.

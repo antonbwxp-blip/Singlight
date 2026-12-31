@@ -293,12 +293,19 @@ namespace VoiceRoom {
         var rough=new float[Level.Length];
         var power=new float[Level.Length];
         var raspLevel=new float[Level.Length];
+        var belt=new float[Level.Length];
         var samples=new double[CueWindow+2*CueMargin];
         for(int k=0;k<Level.Length;k++){
             if((k&127)==0)cancel.ThrowIfCancellationRequested();
             if(Level[k]<Math.Max(.0015,typical*.13))continue;
             double bright=Clip((edges[k]/Level[k]-Math.Max(.35,baseline+.025))/.10,0,1);
-            if(bright>0)rough[k]=(float)(bright*Irregularity(lead,k*Hop,samples));
+            if(bright<=0)continue;
+            double noise=Irregularity(lead,k*Hop,samples);
+            rough[k]=(float)(bright*noise);
+            // Sustained, ringing vowels can be intense even with regular cycles.
+            // Require both strong lead energy and upper mids above the singer's norm.
+            double ring=EaseCue((edges[k]/Level[k]-Math.Max(.375,baseline+.04))/.08);
+            belt[k]=(float)(ring*EaseCue((Level[k]/typical-.42)/.35)*(1-noise));
         }
         for(int k=0;k<Level.Length;k++){
             double level=0,edge=0,n=0,voiced=0,rasp=0;
@@ -324,7 +331,7 @@ namespace VoiceRoom {
             raspLevel[k]=(float)(Clip((rasp/n-.24)/.75,0,1)*confidence);
         }
         // Calibrate the contribution of power to how often the lead actually
-        // sounds rough. A loud clean chorus alone should only lift the bounce.
+        // sounds rough. Give clean belts their own slower, capped response.
         int active=0,raspy=0;
         for(int k=0;k<Level.Length;k++){
             if(Level[k]<Math.Max(.0015,typical*.13))continue;
@@ -338,12 +345,15 @@ namespace VoiceRoom {
         Array.Copy(raspLevel,phrase,phrase.Length);
         SmoothCue(phrase,edges,88);
         SmoothCue(power,edges,50);
+        SmoothCue(belt,edges,95);
         SmoothCue(raspLevel,edges,40);
         for(int k=0;k<texture.Length;k++){
             double local=EaseCue((raspLevel[k]-.20)/.37);
             double context=EaseCue((phrase[k]-.115)/.18);
             double strength=power[k]*(.8*context+.60*character*(1-context));
-            texture[k]=(float)Math.Max(strength,.96*local);
+            // A single bright accent (even one second) cannot establish a belt.
+            double sustained=.72*EaseCue((belt[k]-.47)/.29);
+            texture[k]=(float)Math.Max(sustained,Math.Max(strength,.96*local));
         }
         SmoothCue(texture,edges,28);
         SmoothCue(delivery,edges,12);

@@ -65,6 +65,21 @@ namespace VoiceRoom {
         Must(VocalAlignment.CheckVocalEdges(p,e,hits,ct)==1&&p.Lines[2].B==6&&p.Lines[3].A==6&&
             p.ParagraphTimes[0]==6&&Math.Abs(p.Lines[2].Marks[1]-.60)<.001&&
             VocalAlignment.CheckVocalEdges(p,e,hits,ct)==0,"pickup repair keeps adjoining words and paragraph aligned");
+        var held=new Project{Duration=12,ParagraphTimes=new[]{.6}};
+        var first=new Line(.6,5,"waiting for you"){EstimatedMarks=true,Marks=new[]{0,2.9/4.4,3.5/4.4}};
+        var second=new Line(6,12,"oh my dear"){EstimatedMarks=true,Marks=new[]{0,.1,.7}};
+        held.Lines.Add(first);held.Lines.Add(second);
+        var sustained=Enumerable.Repeat(.12,600).ToArray();
+        var cues=new[]{new VocalAlignment.Peak{Time=9.45,Letter='O',Confidence=.8},
+            new VocalAlignment.Peak{Time=9.8,Letter='|',Confidence=.8},
+            new VocalAlignment.Peak{Time=10.2,Letter='D',Confidence=.9}};
+        first.Check="Edited";
+        Must(VocalAlignment.CheckVocalEdges(held,sustained,cues,ct)==1&&first.A==.6&&
+            Math.Abs(second.Marks[1]*6-3.84)<.001,"held vowel ends at word break, edited start protected");
+        first.Check="Synced";
+        Must(VocalAlignment.CheckVocalEdges(held,sustained,cues,ct)==1&&first.A==0&&held.ParagraphTimes[0]==0&&
+            Math.Abs(first.Marks[1]*5-3.5)<.001&&VocalAlignment.CheckVocalEdges(held,sustained,cues,ct)==0,
+            "sustained first attack recovered without moving later cues");
         Console.WriteLine("PASS repeated word timing, local evidence, manual edits, rests and pickups");
     }
     static void AfterBreakChecks(){
@@ -713,6 +728,31 @@ namespace VoiceRoom {
         Must(WordTiming.Move(move,1,0,9,4)&&move.Words[1].End<=4.00001,"keep within song");
         Console.WriteLine("PASS word timing, shared edges, snap, calibration and manual timing protection");
     }
+    static void PositionChecks(){
+        string dir=Path.Combine(Path.GetTempPath(),"SinglightPosition-"+Guid.NewGuid().ToString("N"));
+        var target=new PartBook{FileName=Path.Combine(dir,"height.json")};
+        var saved=new Arrangement{Words=new[]{new PartWord{Text="test",Start=1,End=3}}};
+        target.Versions.Add(saved);
+        var audio=new PartAudio();
+        audio.AddHarmonyStop(1,2.26);
+        var request=new PartRequest{Audio=audio,Score=saved.Copy()};
+        Must(audio.ApplyStops(request.Score)&&request.Score.Words[0].End==2.26,"playback releases early for harmony");
+        try{
+            foreach(double height in new[]{67.0,25.0,50.0}){
+                request.Score.Height=height;
+                LiveLyricsPane.SavePosition(target,request);
+                var loaded=Singlight.Studio.Json().Deserialize<PartBook>(File.ReadAllText(target.FileName));
+                Must(loaded.Active.Height==height&&loaded.Active.Words[0].End==3&&!loaded.Active.Words[0].HarmonyAfter&&
+                    request.Score.Words[0].End==2.26,"save position without baking in harmony stops");
+            }
+            target.Active.Words[0].TimingEdited=true;
+            request.Score.Height=70;
+            bool rejected=false;
+            try{LiveLyricsPane.SavePosition(target,request);}catch(InvalidOperationException){rejected=true;}
+            Must(rejected&&target.Active.Height==50,"position protects newer manual timing");
+        }finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
+        Console.WriteLine("PASS lyric position survives automatic harmony releases and reset");
+    }
     static void StoredTakeChecks(){
         string dir=Path.Combine(Path.GetTempPath(),"Singlight-TakeCheck-"+Guid.NewGuid().ToString("N"));
         string file="live:"+Path.Combine(dir,"Song.singlight");
@@ -806,6 +846,30 @@ namespace VoiceRoom {
         }finally{Directory.Delete(root,true);}
     }
     static void ThemeChecks(){
+        Func<Color,StudioColors.Look> swatch=c=>ArtistColors.FromImage(BitmapSource.Create(1,1,96,96,PixelFormats.Bgra32,null,new byte[]{c.B,c.G,c.R,c.A},4));
+        var sunset=swatch(Colors.OrangeRed).Colors;
+        var ocean=swatch(Colors.LightSkyBlue).Colors;
+        Must(sunset["Accent"].R>sunset["Accent"].B&&ocean["Accent"].B>ocean["Accent"].R,"artwork hue");
+        Must(sunset["Panel"].R<145&&ocean["Panel"].R>145,"artwork light and dark");
+        foreach(var colors in new[]{sunset,ocean,swatch(Colors.Black).Colors,swatch(Colors.White).Colors}){
+            double ratio=ThemePalette.Luminance(colors["Panel"])/ThemePalette.Luminance(colors["Text"]);
+            Must(Math.Max(ratio,1/ratio)>4.5&&colors["Accent"]!=colors["Second"],"artist contrast");
+        }
+        Must(ThemePalette.Read(ArtistColors.Load(null,null)).SequenceEqual(ThemePalette.Read(swatch(Colors.Transparent))),"artist reset");
+        Console.WriteLine("PASS Artist Colors contrast, hue and fallback");
+        var logo=StudioColors.All.Single(x=>x.Item.Name=="Studio").Colors;
+        using(var stream=typeof(StudioColors).Assembly.GetManifestResourceStream("Room.ico")){
+            var frames=new IconBitmapDecoder(stream,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad).Frames;
+            Must(frames.Select(f=>f.PixelWidth).OrderBy(n=>n).SequenceEqual(new[]{16,24,32,48,64,128,256}),"Windows icon sizes");
+            var large=new FormatConvertedBitmap(frames.Single(f=>f.PixelWidth==256),PixelFormats.Bgra32,null,0);
+            var pixels=new byte[256*256*4];
+            large.CopyPixels(pixels,256*4,0);
+            foreach(int x in new[]{30,128}){
+                int i=(128*256+x)*4;
+                Must(Color.FromArgb(pixels[i+3],pixels[i+2],pixels[i+1],pixels[i])==logo[x==30?"BrandTile":"BrandMark"],
+                    "Windows icon matches the official Studio logo");
+            }
+        }
         var serializer=Singlight.Studio.Json();
         var oldWorkspace=serializer.Deserialize<Preferences>("{}");
         Must(oldWorkspace.LastStudioPage==-1&&!oldWorkspace.RepeatRecord&&!oldWorkspace.RepeatLive,"legacy launch defaults");
@@ -937,7 +1001,7 @@ namespace VoiceRoom {
         }
         roomPrefs.SetThemeShow(false);Must(!roomPrefs.RoomShow,"room show off");
         roomPrefs.SetThemeShow(true);Must(roomPrefs.RoomShow,"room show on");
-        Must(grouped.Take(4).Select(g=>g.Key).SequenceEqual(new[]{"Official","Special","Light","Dark"})&&grouped.Skip(4).All(g=>g.Key=="Custom")&&grouped[0].Select(x=>x.Item.Name).SequenceEqual(official)&&grouped[2].First().Item.Name=="Daylight"&&grouped[2].All(x=>ThemePalette.Luminance(x.Colors["Panel"])>.23)&&grouped[3].Any(x=>x.Item.Name=="Mulberry")&&grouped[3].All(x=>ThemePalette.Luminance(x.Colors["Panel"])<=.23)&&ConcertScene.Names.Skip(1).All(n=>grouped[1].Any(x=>x.Item.Name==n)),"grouped color schemes");
+        Must(grouped.Take(4).Select(g=>g.Key).SequenceEqual(new[]{"Official","Special","Light","Dark"})&&grouped[4].Key=="Experimental"&&grouped[4].Single().Item.Name==ArtistColors.Name&&grouped.Skip(5).All(g=>g.Key=="Custom")&&grouped[0].Select(x=>x.Item.Name).SequenceEqual(official)&&grouped[2].First().Item.Name=="Daylight"&&grouped[2].All(x=>ThemePalette.Luminance(x.Colors["Panel"])>.23)&&grouped[3].Any(x=>x.Item.Name=="Mulberry")&&grouped[3].All(x=>ThemePalette.Luminance(x.Colors["Panel"])<=.23)&&ConcertScene.Names.Skip(1).Where(n=>n!="Dark Red").All(n=>grouped[1].Any(x=>x.Item.Name==n)),"grouped color schemes");
         var night=new Preferences{Appearance="Listening Room Night"};
         Must(night.RoomShow&&night.NightRoom&&!night.HideRoomTV&&!night.HideSummerFilm,"night room defaults");
         night.SetThemeShow(false);
@@ -979,6 +1043,24 @@ namespace VoiceRoom {
         ThemePalette.PreserveCustomNames(grey);ThemePalette.PreserveCustomNames(grey);
         Must(grey.Appearance=="Mono Grey"&&grey.ThemeColors["Mono Grey"]==customGrey&&grey.ThemeBases["Mono Grey (custom)"]=="Mono Grey","preserve renamed grey and its custom copies");
         var red=StudioColors.All.Single(x=>x.Item.Name=="Dark Red");
+        Must(red.Colors["RecordingLight"]==red.Colors["RepeatLight"],"matching Dark Red lamp defaults");
+        var oldRed=ThemePalette.Map(ThemePalette.Read(red));
+        oldRed["RecordingLight"]="#AC363B";
+        var lampPrefs=new Preferences();
+        lampPrefs.ThemeColors["Dark Red"]=oldRed;
+        ThemePalette.PreserveCustomNames(lampPrefs);
+        Must(!lampPrefs.ThemeColors.ContainsKey("Dark Red"),"update unmodified Dark Red lamp");
+        lampPrefs.ThemeColors["Dark Red"]=oldRed;
+        ThemePalette.PreserveCustomNames(lampPrefs);
+        Must(lampPrefs.ThemeColors["Dark Red"]==oldRed,"keep a later manual recording color");
+        var personalRed=new Preferences();
+        oldRed["RepeatLight"]="#123456";
+        personalRed.ThemeColors["Dark Red"]=oldRed;
+        ThemePalette.PreserveCustomNames(personalRed);
+        Must(personalRed.ThemeColors["Dark Red"]==oldRed,"keep customized Dark Red palettes");
+        var blueLamp=Color.FromRgb(22,60,124); // A custom lamp independent of the preset.
+        foreach(var lens in new[]{StudioColors.LampLens(blueLamp),StudioColors.LampGlow(blueLamp)})
+            Must(lens.GradientStops.All(stop=>stop.Color.B>stop.Color.R),"blue indicator keeps a blue center");
         var prefs=new Preferences{Appearance="Dark Red"};
         prefs.ThemeBases.Add("Dark Red","Black");
         prefs.ThemeColors.Add("Dark Red",ThemePalette.Map(ThemePalette.Read(red)));
@@ -1090,6 +1172,8 @@ namespace VoiceRoom {
         Must(preview.Colors["LivePreview"]==Colors.DarkGreen&&preview.Colors["LivePreviewText"]==Colors.Ivory&&preview.Colors["Accent"]==a.Colors["Accent"],"independent Preview colors");
         draft[34]=Colors.DeepSkyBlue;
         draft[28]=Colors.Lime;draft[29]=Colors.Navy;
+        Must(ThemePalette.Related(28).SequenceEqual(new[]{28})&&ThemePalette.Related(34).SequenceEqual(new[]{34}),
+            "recording and repeat lights stay independently adjustable");
         var lights=ThemePalette.Make(a,ThemePalette.Import(ThemePalette.Export(a.Item.Name,draft)));
         Must(lights.Colors["RepeatLight"]==Colors.DeepSkyBlue&&lights.Colors["Accent"]==a.Colors["Accent"],"independent repeat light");
         Must(lights.Colors["RecordingLight"]==Colors.Lime&&lights.Colors["RecordingOff"]==Colors.Navy,"save both recording light colors");
@@ -1331,7 +1415,7 @@ namespace VoiceRoom {
         if(String.Join(",",languages)!="he,en")throw new Exception("Automatic language labels");
 
         TimelineChecks();
-        WordLaneChecks();
+        WordLaneChecks();PositionChecks();
         {
             var tagged=Singlight.Studio.ImportText("[offset:100]\n[00:02.10]<00:02.10>One <00:02.60>two<00:04.10>",6).First();
             Must(tagged.Text=="One two"&&Math.Abs(tagged.B-4)<.001&&Math.Abs(tagged.Marks[1]-.25)<.001,"word timestamps and offset");
@@ -1514,7 +1598,7 @@ namespace VoiceRoom {
             PartBook.Storage=Path.Combine(Environment.CurrentDirectory,"qa",Guid.NewGuid().ToString("N"));
             if(args.Length>1&&(args[1]=="interrupt"||args[1]=="diagnostic")){DiagnosticTest(args[1]=="interrupt");return 0;}
             files=search(args[0]);Text();
-            if(args.Length>1&&args[1]=="signals"){SignalChecks();Studio31Checks.Run();LyricStage.CheckVideoStyles();LyricStage.CheckLyricFonts();LiveLyricsPane.CheckSheetFill();LiveLyricsPane.CheckMovieWorkers();CoverChecks();return 0;}
+            if(args.Length>1&&args[1]=="signals"){SignalChecks();Studio31Checks.Run();LyricStage.CheckBackgrounds();LyricStage.CheckVideoStyles();LyricStage.CheckLyricFonts();LiveLyricsPane.CheckSheetFill();LiveLyricsPane.CheckMovieWorkers();CoverChecks();return 0;}
             if(args.Length>1&&args[1]=="saved"){
                 PartBook.Storage=Path.GetFullPath("qa-replay");
                 Studio.TestRecovery(args[0],files);
@@ -1662,6 +1746,10 @@ namespace VoiceRoom {
         disc.Palette(Colors.Coral,Colors.Lavender,false,false,Colors.Pink,Colors.Lime,Colors.Red);
         var tinted=frame(0);
         PartChecks.Must(tinted[80*200+100]==painted[80*200+100]&&tinted[100*200+155]!=painted[100*200+155],"independent vinyl tint");
+        disc.SetPicture(null);
+        disc.ShowPicture=true;
+        PartChecks.Must(frame(0).SequenceEqual(tinted)&&disc.PickLabel(new Point(150,100))=="Vinyl",
+            "missing artwork leaves the small printed label and vinyl hit area unchanged");
         Console.WriteLine("PASS spinning record with artwork on and off, pause, seek and restore");
     }
     static void CheckRecordZoom(){
@@ -1995,7 +2083,7 @@ namespace VoiceRoom {
             var texture=stage.currentFlow.ImageSource;
             var first=stage.currentFlow.Viewport;
             var seams=stage.glimmers.Viewport;
-            PartChecks.Must(stage.effects&&stage.effect=="Lava"&&texture.IsFrozen&&
+            PartChecks.Must(stage.effects&&stage.effect=="Lava"&&stage.active.Halo!=null&&texture.IsFrozen&&
                 stage.glimmers.ImageSource==fissures.Value,"cached lava textures");
             PartChecks.Must(stage.sweep.GradientStops.Take(7).All(stop=>stop.Color.A==0)&&stage.pending.Color.A>0&&
                 stage.rim.Offset<stage.pending.Offset,"lava shows its texture up to the fill edge without a bright band");
@@ -2007,6 +2095,22 @@ namespace VoiceRoom {
                 "palette preview and seeking keep lava in sync");
             stage.Reset(a,3);
             PartChecks.Must(stage.currentFlow.ImageSource==texture,"lava tile reused");
+            var carry=new LyricStage{RecordViewer=true};
+            var flowSample=Arrangement.Create(new Project{Duration=12,Lines=new List<Line>{
+                new Line(1,5,"Burning brightly"){Marks=new[]{0.0,.5}},new Line(6,9,"Slowly now")}});
+            carry.Reset(flowSample,0);carry.Measure(area.Size);carry.Arrange(area);
+            carry.Paint(2.99);
+            var viewport=carry.litSweep.Viewport;
+            carry.Paint(3.01);
+            var wordInk=carry.active.Words[0].Foreground as DrawingBrush;
+            PartChecks.Must(wordInk!=null&&wordInk.ViewportUnits==BrushMappingMode.Absolute&&
+                wordInk.Viewport==viewport,"sung word retains its Lava coordinates");
+            PartChecks.Must(!SystemParameters.ClientAreaAnimation||
+                Math.Abs(carry.currentFlow.Viewport.X-3.01*.65*.073)<.00001,"continuous slow Lava clock");
+            carry.Paint(5.03);
+            var exitInk=carry.finished.Words[0].Foreground as DrawingBrush;
+            PartChecks.Must(exitInk!=null&&exitInk.IsFrozen&&exitInk.Viewport==viewport,
+                "outgoing line keeps the textured fill in place");
             stage.PrepareExport(VideoStyle.Lyrics);stage.Reset(a,3);stage.Paint(1.6);
             PartChecks.Must(!stage.effects&&stage.active.Tops==null,"plain lyrics bypass lava");
         }finally{Preferences.Data.LyricEffect=savedEffect;}
@@ -2316,6 +2420,11 @@ namespace VoiceRoom {
     static ReferenceSound CheckVocalCue(){
         var json=Singlight.Studio.Json();
         PartChecks.Must(new Preferences().VocalCueBeta&&json.Deserialize<Preferences>("{}").VocalCueBeta,"vocal cue on by default for new and older settings");
+        var shake=json.Deserialize<Preferences>("{\"RecordTravelPercent\":149,\"VocalShakeRatePercent\":140}");
+        PartChecks.Must(shake.ShakeAmountPercent==100&&shake.ShakeRatePercent==100,"older settings preserve shake");
+        shake.ShakeAmountPercent=0;shake.ShakeRatePercent=65;
+        shake=json.Deserialize<Preferences>(json.Serialize(shake));
+        PartChecks.Must(shake.ShakeAmountPercent==0&&shake.ShakeRatePercent==65,"shake settings survive reload");
         var disabled=json.Deserialize<Preferences>("{\"VocalCueBeta\":false}");
         PartChecks.Must(!disabled.VocalCueBeta&&!json.Deserialize<Preferences>(json.Serialize(disabled)).VocalCueBeta,"saved vocal cue opt-out survives reload");
         int rate=Audio.Rate;
@@ -2373,6 +2482,15 @@ namespace VoiceRoom {
             double t=frame/30.0,amount=guide.VocalTexture(t);
             PartChecks.Must(amount<.05&&Math.Abs(amount-guide.VocalTexture(t-1.0/30))<.04,"clean accents stay subtle");
         }
+        // Same level throughout. Four seconds of a rich, bright vowel
+        // should lift the cue, while the darker sustained notes stay still.
+        for(int i=0;i<rate*7;i++){
+            double t=i/(double)rate,p=2*Math.PI*420*t;
+            double v=t>=2&&t<6?.6*Math.Sin(p)+.8*Math.Sin(5*p):Math.Sin(p);
+            data[i*2]=data[i*2+1]=(float)(.12*v);
+        }
+        guide=new ReferenceSound(new PartAudio{Music=new float[data.Length],Lead=data,Backing=new float[data.Length]},CancellationToken.None);
+        PartChecks.Must(guide.VocalTexture(1)<.05&&guide.VocalTexture(4)>.55&&guide.VocalTexture(6.8)<.05,"clean belt with quiet edges");
     }
     static void CheckCueTremor(){
         double peak=0;
@@ -2390,36 +2508,93 @@ namespace VoiceRoom {
         }
         PartChecks.Must(peak>radius,"small cue visibly vibrates on powerful rough notes");
     }
+    static void CheckShakePhase(Matrix transform,double time){
+        var direction=CueLight.Tremor(time,1,1,1,1);
+        var actual=new Vector(transform.OffsetX,transform.OffsetY);
+        PartChecks.Must(Vector.Multiply(actual,direction)>0&&Math.Abs(Vector.CrossProduct(actual,direction))<1e-9,"shake follows its expected clock");
+    }
     static void CheckWordTremor(ReferenceSound guide){
         bool old=Preferences.Data.VocalCueBeta;
+        int movement=Preferences.Data.ShakeAmountPercent,speed=Preferences.Data.ShakeRatePercent;
         try{
             Preferences.Data.VocalCueBeta=true;
+            Preferences.Data.ShakeAmountPercent=Preferences.Data.ShakeRatePercent=100;
+            PartChecks.Must(Math.Abs(DefaultShakeAmount-1.49)<1e-10,"default reproduces selected shake travel");
+            var normal=CueLight.Tremor(.25,1,1,1,1);
+            double phase=2.19765*.25*(1.19*1.40);
+            PartChecks.Must(Math.Abs(normal.X-1.30*(.76*Math.Sin(51*phase)+.24*Math.Sin(76*phase)))<1e-10,"default reproduces the selected shake speed");
+            Preferences.Data.ShakeRatePercent=50;
+            PartChecks.Must(CueLight.Tremor(.5,1,1,1,1)==normal,"half speed doubles the shake period");
+            Preferences.Data.ShakeRatePercent=100;
             var size=new Size(1440,810);
+            foreach(bool movie in new[]{false,true})
             foreach(var text in new[]{"First light fades","אחת שתיים שלוש"}){
                 var score=Arrangement.Create(new Project{Duration=6,Lines=new List<Line>{new Line(1,4,text)}});
-                var stage=new LyricStage{VocalGuide=guide,RecordViewer=true};
+                var stage=new LyricStage{VocalGuide=guide,RecordViewer=!movie,LiveControls=movie};
+                if(movie)stage.PrepareExport();
                 stage.Reset(score,0);stage.Measure(size);stage.Arrange(new Rect(size));
+                bool photo=text.StartsWith("First");
+                stage.cover.ShowPicture=photo;
+                if(photo)stage.cover.SetPicture(new ImageBrush(new DrawingImage(new GeometryDrawing(Brushes.Coral,null,new RectangleGeometry(new Rect(0,0,20,20))))));
                 bool moved=false;
                 for(int frame=66;frame<84;frame++){
                     stage.Paint(frame/30.0);stage.UpdateLayout();
                     var row=stage.active;
+                    var art=stage.cover.RenderTransform.Value;
+                    bool wordMoving=false;
                     for(int j=0;j<row.Words.Length;j++){
                         var effects=row.Words[j].TextEffects;
                         if(effects==null||effects.Count==0)continue;
                         var m=effects[0].Transform.Value;
-                        PartChecks.Must(row.First+j==stage.inkWord&&Math.Abs(m.OffsetX)<.740&&Math.Abs(m.OffsetY)<.407,"only the sung word vibrates within the travel limit");
-                        moved|=!m.IsIdentity;
+                        PartChecks.Must(row.First+j==stage.inkWord&&Math.Abs(m.OffsetX)<1.103&&Math.Abs(m.OffsetY)<.607,"only the sung word vibrates within the travel limit");
+                        wordMoving|=!m.IsIdentity;
+                        if(!m.IsIdentity){
+                            CheckShakePhase(m,frame/30.0);
+                            CheckShakePhase(art,frame/30.0*.60);
+                            double zoom=(row.Line.TranslatePoint(new Point(0,1),stage)-row.Line.TranslatePoint(new Point(),stage)).Length;
+                            double wordWave=CueLight.Tremor(frame/30.0,1,1,1,1).Length;
+                            double coverWave=CueLight.Tremor(frame/30.0*.60,1,1,1,1).Length;
+                            double travel=new Vector(m.OffsetX,m.OffsetY).Length*zoom/wordWave;
+                            double coverTravel=new Vector(art.OffsetX,art.OffsetY).Length/coverWave;
+                            PartChecks.Must(Math.Abs(coverTravel-.60*travel)<1e-7,"artwork has 60% of word travel on screen");
+                        }
                     }
+                    PartChecks.Must(wordMoving==!art.IsIdentity,"artwork follows vocal attacks and releases");
+                    if(wordMoving&&!moved){
+                        var sung=row.Words[stage.inkWord-row.First];
+                        var original=sung.TextEffects[0].Transform.Value;
+                        Preferences.Data.ShakeAmountPercent=50;stage.RefreshShake();
+                        var half=stage.cover.RenderTransform.Value;
+                        var halfWord=sung.TextEffects[0].Transform.Value;
+                        PartChecks.Must(half.OffsetX==art.OffsetX*.5&&half.OffsetY==art.OffsetY*.5&&halfWord.OffsetX==original.OffsetX*.5&&halfWord.OffsetY==original.OffsetY*.5,"movement scales the word and artwork together");
+                        Preferences.Data.ShakeAmountPercent=0;stage.RefreshShake();
+                        PartChecks.Must(stage.cover.RenderTransform.Value.IsIdentity&&row.Words.All(w=>w.TextEffects==null||w.TextEffects.Count==0),"zero movement stops both layers");
+                        Preferences.Data.ShakeAmountPercent=100;
+                        Preferences.Data.ShakeRatePercent=65;stage.RefreshShake();
+                        var slow=stage.cover.RenderTransform.Value;
+                        var word=row.Words[stage.inkWord-row.First].TextEffects[0].Transform.Value;
+                        PartChecks.Must(slow!=art,"custom speed changes artwork vibration at 60% of word speed");
+                        CheckShakePhase(word,frame/30.0);
+                        CheckShakePhase(slow,frame/30.0*.60);
+                        Preferences.Data.ShakeRatePercent=100;stage.RefreshShake();
+                        PartChecks.Must(stage.cover.RenderTransform.Value==art,"default shake is repeatable at same time");
+                    }
+                    moved|=wordMoving;
                 }
                 PartChecks.Must(moved==SystemParameters.ClientAreaAnimation,"word follows vocal tremor and reduced motion");
                 stage.Paint(1.4);stage.UpdateLayout();
+                PartChecks.Must(stage.cover.RenderTransform.Value.IsIdentity,"artwork settles on a clean note");
                 PartChecks.Must(stage.active.Words.All(w=>w.TextEffects==null||w.TextEffects.Count==0),"word settles on seek to a clean vocal");
                 stage.Paint(2.43);stage.UpdateLayout();
                 Preferences.Data.VocalCueBeta=false;stage.RefreshCueBall();
+                PartChecks.Must(stage.cover.RenderTransform.Value.IsIdentity,"artwork settles when vocal cues are disabled");
                 PartChecks.Must(stage.active.Words.All(w=>w.TextEffects==null||w.TextEffects.Count==0),"disabling vocal cues also stops word movement");
                 Preferences.Data.VocalCueBeta=true;
             }
-        }finally{Preferences.Data.VocalCueBeta=old;}
+        }finally{
+            Preferences.Data.VocalCueBeta=old;
+            Preferences.Data.ShakeAmountPercent=movement;Preferences.Data.ShakeRatePercent=speed;
+        }
     }
     static void CheckCueLight(){
         CheckCueTremor();
@@ -2574,7 +2749,7 @@ namespace VoiceRoom {
         }finally{prefs.LyricEffect=previousStyle;prefs.HideCueBall=hidden;}
         Console.WriteLine("PASS all lyric effects, cached outlines and independent cue ball");
     }
-    static void CheckBackgrounds(){
+    internal static void CheckBackgrounds(){
         var size=new Size(460,310);
         var layer=new MusicBackdrop();
         var music=new RecordSpectrum();
@@ -2624,6 +2799,24 @@ namespace VoiceRoom {
             PartChecks.Must(first.SequenceEqual(draw(1)),"clear layers while paused");
         }
         Console.WriteLine("PASS background response, pause, seek and Off");
+        var prefs=Preferences.Data;
+        string before=prefs.Appearance;
+        var disabled=prefs.DisabledShows;
+        bool artwork=prefs.SceneArtwork;
+        try{
+            prefs.DisabledShows=new List<string>();prefs.Appearance="Dark Red";prefs.SceneArtwork=true;
+            var viewer=new LyricStage{RecordViewer=true};
+            var song=Arrangement.Create(new Project{Duration=12,Lines=new List<Line>{new Line(1,6,"Test")}});
+            viewer.Reset(song,3);
+            PartChecks.Must(prefs.Hellscape&&viewer.effect=="Lava"&&viewer.cover.Visibility==Visibility.Hidden&&!viewer.cover.ShowPicture,"Hellscape with no record");
+            prefs.SetThemeShow(false);viewer.Reset(song,3);
+            PartChecks.Must(!prefs.Hellscape&&viewer.cover.Visibility==Visibility.Visible&&prefs.SceneArtwork,"restore studio after Hellscape");
+            var fallback=new ConcertScene(ConcertScene.Hellscape);
+            var visual=new DrawingVisual();
+            using(var dc=visual.RenderOpen())fallback.Draw(dc,460,310,94,55,2,.5,.55,new double[RecordSpectrum.Bands],1,true);
+            PartChecks.Must(!fallback.Hardware&&!visual.ContentBounds.IsEmpty,"software Hellscape");
+        }finally{prefs.Appearance=before;prefs.DisabledShows=disabled;prefs.SceneArtwork=artwork;}
+        Console.WriteLine("PASS Dark Red Hellscape, artwork isolation, software rendering and show toggle");
     }
     internal static void CheckScroll(){
         CheckBackgrounds();

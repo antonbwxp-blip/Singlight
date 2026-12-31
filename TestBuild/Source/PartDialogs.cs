@@ -55,8 +55,16 @@ namespace VoiceRoom {
         },()=>{n=copy.Edit(L,word.Text,Seconds(start.Text),Seconds(end.Text),project.Duration);return null;}))return;
         Remember();int first=L;book.Active=copy;anchor=first;tip=first+n-1;RefreshParts();Change(true);Seek(A.Words[first].Start,false);
     }
+    static bool MatchesPositionSource(Arrangement saved,PartRequest request){
+        if(WordTiming.Same(saved,request.Score))return true;
+        // Record can shorten a held word for a harmony when loading the audio.
+        // Compare the same playback cues, but persist only the new height.
+        if(request.Audio==null)return false;
+        var playback=saved.Copy();
+        return request.Audio.ApplyStops(playback)&&WordTiming.Same(playback,request.Score);
+    }
     internal static void SavePosition(PartBook target,PartRequest request){
-        if(target==null||!WordTiming.Same(target.Active,request.Score))
+        if(target==null||!MatchesPositionSource(target.Active,request))
             throw new InvalidOperationException("The arrangement changed. Reopen the project before moving its lyrics.");
         var prior=target.Active;
         target.Active=prior.Copy();
