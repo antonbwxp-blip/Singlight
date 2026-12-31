@@ -1,10 +1,10 @@
-Singlight Studio 3.1.505
+Singlight Studio 3.1.530
 
 Self-signed Windows build. Windows may show an unknown publisher warning. The ZIP retains TEST labels.
 
-Match FX is now in Vocal studio under Essentials. It follows changes in the original singer's stereo width, reverb and echoes, then applies them to your voice. Mastered keeps the full take. Trimming affects only Mix, and key suggestions now give quieter low notes more weight.
+Choose Hellscape in Settings for a volcanic scene with glowing lyrics and a spinning pentagram that bounces over the words. Intense vocals shake the landscape while the eye glows in its tower. In Record, open Lyric graphics to adjust line spacing and shake, or turn off the show to bring back the record. Artist Colors is now an official theme that matches the studio to each song's artwork.
 
-The Live lyrics editor includes six offline typefaces. Font credits and licenses are in Source\LyricFontLicenses.txt.
+The Live lyrics editor includes offline typefaces. Font credits and licenses are in Source\LyricFontLicenses.txt.
 
 In Live lyrics, choose Keep second singer to make a new project with their vocals in the instrumental and only your words on screen. Your original project and takes stay untouched. Paste a color palette in Customize to try a new look. Listening Room now has softer TV lettering and a clock that follows playback. New installations start in Mono White.
 
