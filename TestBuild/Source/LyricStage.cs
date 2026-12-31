@@ -810,10 +810,10 @@ namespace VoiceRoom {
                     dc.Pop();dc.Pop();
                 }
                 dc.PushOpacity(1-.38*soft);
-                // One turn per eight seconds of song time. Rotate before
+                // 54 degrees per second of song time. Rotate before
                 // applying the landing squash so the rim never wobbles.
                 var pose=Matrix.Identity;
-                pose.Rotate((time%8)*45);
+                pose.Rotate((time%20)*54);
                 pose.Scale(x,y);
                 pose.Translate(center.X,center.Y);
                 dc.PushTransform(new MatrixTransform(pose));
@@ -869,18 +869,22 @@ namespace VoiceRoom {
         internal static double ShakeEnergy(double intensity,double strands){
             return Fade((strands+.23*Math.Max(0,intensity)-.46)/.37);
         }
-        // Low, irregular ground motion from the song clock, independent of
-        // letter size, cue hops and frame rate. Higher harmonics add short jolts.
-        internal static Vector Quake(double now,double amplitude){
+        // Give the ground a slower rhythm within the word's travel budget.
+        // The envelope is continuous even at the bottom of a cue hop.
+        internal static Vector Quake(double now,double wordTravel){
+            double ratio=Math.Max(0,Math.Min(100,Preferences.Data.EarthquakePercent))*.01;
+            if(ratio==0||wordTravel<=0)return new Vector();
             double rate=Math.Max(25,Math.Min(150,Preferences.Data.ShakeRatePercent))*.01;
             double t=now*rate*2*Math.PI;
-            return new Vector(.55*Math.Sin(3.7*t)+.22*Math.Sin(7.33*t+.4),
-                .68*Math.Sin(5.2*t+.8)+.32*Math.Sin(9.4*t))*amplitude;
+            var ground=new Vector(.55*Math.Sin(3.7*t)+.22*Math.Sin(7.33*t+.4),
+                .68*Math.Sin(5.2*t+.8)+.32*Math.Sin(9.4*t));
+            return ground*(ratio*wordTravel/Math.Max(1,ground.Length));
         }
+        internal static double ShakeRange(double radius){return Math.Min(2.35,radius*1.30);}
         internal static Vector Tremor(double now,double intensity,double strands,double flight,double radius){
             double energy=ShakeEnergy(intensity,strands);
             if(energy==0||flight<=0||radius<=0)return new Vector();
-            double amplitude=energy*Fade(flight/.35)*Math.Min(2.35,radius*1.30);
+            double amplitude=energy*Fade(flight/.35)*ShakeRange(radius);
             // All three layers sample the same song clock. Only the vibration rate changes.
             double speed=Math.Max(25,Math.Min(150,Preferences.Data.ShakeRatePercent))*.01;
             double phase=2.19765*now*(DefaultShakeRate*speed);
@@ -3120,7 +3124,8 @@ namespace VoiceRoom {
                     tremor=CueLight.Tremor(seconds,intensity,strength,arc,1)*travel;
                     if(backdrop.IsHellscape){
                         eyeGlow=edgeFade*CueLight.ShakeEnergy(intensity,strength);
-                        quake=CueLight.Quake(seconds,backdrop.ActualHeight*.0038*movement*eyeGlow*eyeGlow);
+                        double wordTravel=travel*CueLight.ShakeRange(1)*lyricUnit*active.Transform.Matrix.M11;
+                        quake=CueLight.Quake(seconds,wordTravel*CueLight.ShakeEnergy(intensity,strength));
                     }else artworkShake=CueLight.Tremor(seconds*ArtworkShakeRatio,intensity,strength,arc,1)*travel;
                 }
                 active.MoveWord(id-left,tremor);

@@ -146,7 +146,7 @@ namespace VoiceRoom {
     public bool ShowWordLane=true;
     public int CueBallPercent=100,LetterOutlinePercent=100;
     // New preference keys keep the previous local tuning from being applied twice.
-    public int ShakeAmountPercent=100,ShakeRatePercent=100;
+    public int ShakeAmountPercent=100,ShakeRatePercent=100,EarthquakePercent=60;
     public int LineSpacingPercent=100;
     public bool OuterGlow;
     public string LyricFont="";
@@ -342,7 +342,7 @@ namespace VoiceRoom {
         popup.PlacementTarget=anchor;
         popup.IsOpen=true;
     }
-    void BindGraphicPercent(string name,int saved,Action<int> store,Action<LyricStage> refresh){
+    void BindGraphicPercent(string name,int saved,Action<int> store,Action<LyricStage> refresh,int defaultPercent=100){
         var slider=Slide(name);
         var reset=Btn("Reset"+name);
         slider.Value=Math.Max(slider.Minimum,Math.Min(slider.Maximum,saved));
@@ -354,8 +354,8 @@ namespace VoiceRoom {
             if(recordDisplay!=null)refresh(recordDisplay);
             persist.Stop();persist.Start();
         };
-        reset.Click+=delegate{slider.Value=100;};
-        slider.PreviewMouseRightButtonDown+=(sender,e)=>{e.Handled=true;slider.Value=100;};
+        reset.Click+=delegate{slider.Value=defaultPercent;};
+        slider.PreviewMouseRightButtonDown+=(sender,e)=>{e.Handled=true;slider.Value=defaultPercent;};
     }
     Action refreshThemeShow;
     void InitSettings(){
@@ -404,6 +404,7 @@ namespace VoiceRoom {
         var delivery=Get<CheckBox>("FollowVocalIntensity");
         BindGraphicPercent("RecordMovement",Preferences.Data.ShakeAmountPercent,p=>Preferences.Data.ShakeAmountPercent=p,s=>s.RefreshShake());
         BindGraphicPercent("ShakeSpeed",Preferences.Data.ShakeRatePercent,p=>Preferences.Data.ShakeRatePercent=p,s=>s.RefreshShake());
+        BindGraphicPercent("Earthquake",Preferences.Data.EarthquakePercent,p=>Preferences.Data.EarthquakePercent=p,s=>s.RefreshShake(),60);
         BindGraphicPercent("LineSpacing",Preferences.Data.LineSpacingPercent,p=>Preferences.Data.LineSpacingPercent=p,s=>s.RefreshLineSpacing());
         delivery.IsChecked=Preferences.Data.VocalCueBeta;
         delivery.Click+=delegate{
@@ -490,6 +491,7 @@ namespace VoiceRoom {
             show.IsChecked=active||prefs.RoomShow;
             show.Content=prefs.ThemeScene==ConcertScene.Hellscape?"Hellscape":"Theme show";
             if(prefs.Hellscape)starSample.Source=LyricStage.Pentagram(StudioColors.Snapshot("RecordMe").Color);
+            Get<DockPanel>("EarthquakeOptions").Visibility=prefs.Hellscape?Visibility.Visible:Visibility.Collapsed;
             starSample.Visibility=prefs.Hellscape?Visibility.Visible:Visibility.Collapsed;
             sample.Visibility=prefs.Hellscape?Visibility.Collapsed:Visibility.Visible;
             sceneArt.Visibility=prefs.Hellscape?Visibility.Collapsed:Visibility.Visible;

@@ -1,6 +1,6 @@
-Singlight Studio 3.1.530 TEST
+Singlight Studio 3.1.531 TEST
 
-Choose Hellscape in Settings for a volcanic scene with glowing lyrics and a spinning pentagram that bounces over the words. Intense vocals shake the landscape while the eye glows in its tower. In Record, open Lyric graphics to adjust line spacing and shake, or turn off the show to bring back the record. Artist Colors is now an official theme that matches the studio to each song's artwork.
+Choose Hellscape in Settings for a volcanic landscape and glowing lyrics. The pentagram now spins 20% faster. Intense vocals light the tower's eye and shake the ground more gently. Open Lyric graphics in Record to set Earthquake from 0% to 100% of word shake. Right-click to reset to 60%. At 0% the ground stays still and the eye still glows. Artist Colors is now an official theme that matches the studio to each song's artwork.
 
 The Live lyrics editor includes offline typefaces. Font credits and licenses are in Source\LyricFontLicenses.txt.
 

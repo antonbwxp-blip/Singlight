@@ -2488,10 +2488,10 @@ namespace VoiceRoom {
         var json=Singlight.Studio.Json();
         PartChecks.Must(new Preferences().VocalCueBeta&&json.Deserialize<Preferences>("{}").VocalCueBeta,"vocal cue on by default for new and older settings");
         var shake=json.Deserialize<Preferences>("{\"RecordTravelPercent\":149,\"VocalShakeRatePercent\":140}");
-        PartChecks.Must(shake.ShakeAmountPercent==100&&shake.ShakeRatePercent==100,"older settings preserve shake");
-        shake.ShakeAmountPercent=0;shake.ShakeRatePercent=65;
+        PartChecks.Must(shake.ShakeAmountPercent==100&&shake.ShakeRatePercent==100&&shake.EarthquakePercent==60,"older settings preserve shake");
+        shake.ShakeAmountPercent=0;shake.ShakeRatePercent=65;shake.EarthquakePercent=31;
         shake=json.Deserialize<Preferences>(json.Serialize(shake));
-        PartChecks.Must(shake.ShakeAmountPercent==0&&shake.ShakeRatePercent==65,"shake settings survive reload");
+        PartChecks.Must(shake.ShakeAmountPercent==0&&shake.ShakeRatePercent==65&&shake.EarthquakePercent==31,"shake settings survive reload");
         var disabled=json.Deserialize<Preferences>("{\"VocalCueBeta\":false}");
         PartChecks.Must(!disabled.VocalCueBeta&&!json.Deserialize<Preferences>(json.Serialize(disabled)).VocalCueBeta,"saved vocal cue opt-out survives reload");
         int rate=Audio.Rate;
@@ -2877,7 +2877,7 @@ namespace VoiceRoom {
         var prefs=Preferences.Data;
         string before=prefs.Appearance;
         bool oldCue=prefs.VocalCueBeta,oldHide=prefs.HideCueBall;
-        int oldMove=prefs.ShakeAmountPercent;
+        int oldMove=prefs.ShakeAmountPercent,oldQuake=prefs.EarthquakePercent;
         var disabled=prefs.DisabledShows;
         bool artwork=prefs.SceneArtwork;
         try{
@@ -2893,6 +2893,10 @@ namespace VoiceRoom {
             viewer.Reset(song,3);
             PartChecks.Must(prefs.Hellscape&&viewer.effect=="Lava"&&viewer.cover.Visibility==Visibility.Hidden&&!viewer.cover.ShowPicture,"Hellscape with no record");
             prefs.VocalCueBeta=true;prefs.HideCueBall=false;prefs.ShakeAmountPercent=100;
+            prefs.EarthquakePercent=100;
+            var fullQuake=CueLight.Quake(2.42,2);
+            prefs.EarthquakePercent=60;
+            PartChecks.Must(fullQuake.Length>0&&fullQuake.Length<=2&&(CueLight.Quake(2.42,2)-fullQuake*.60).Length<1e-8,"proportional earthquake");
             viewer.VocalGuide=CheckQuietRasp();
             viewer.Reset(song,3);
             var frameSize=new Size(1280,650);
@@ -2925,12 +2929,17 @@ namespace VoiceRoom {
             var firstPose=starPose(VisualTreeHelper.GetDrawing(viewer.lightCue));
             viewer.Paint(1.75);viewer.UpdateLayout();
             var nextPose=starPose(VisualTreeHelper.GetDrawing(viewer.lightCue));
-            PartChecks.Must(Math.Abs(Math.Atan2(-nextPose.M21,nextPose.M11)-Math.Atan2(-firstPose.M21,firstPose.M11)-(motion?Math.PI/16:0))<.0001,"pentagram spin respects reduced motion");
+            PartChecks.Must(Math.Abs(Math.Atan2(-nextPose.M21,nextPose.M11)-Math.Atan2(-firstPose.M21,firstPose.M11)-(motion?Math.PI*54/720:0))<.0001,"pentagram spin respects reduced motion");
             viewer.Paint(1.5);viewer.UpdateLayout();
             var seekPose=starPose(VisualTreeHelper.GetDrawing(viewer.lightCue));
             PartChecks.Must(Math.Abs(Math.Atan2(-seekPose.M21,seekPose.M11)-Math.Atan2(-firstPose.M21,firstPose.M11))<.0001,"pentagram seek");
             Console.WriteLine("PASS Hellscape spin follows song position and seek");
             PartChecks.Must(viewer.backdrop.EyeGlow==0&&viewer.backdrop.Quake.Length==0,"soft word settles landscape");
+            viewer.Paint(2.42);viewer.UpdateLayout();
+            double glow=viewer.backdrop.EyeGlow;
+            prefs.EarthquakePercent=0;viewer.RefreshShake();viewer.UpdateLayout();
+            PartChecks.Must(viewer.backdrop.Quake.Length==0&&viewer.backdrop.EyeGlow==glow,"earthquake off keeps glow");
+            prefs.EarthquakePercent=60;
             prefs.ShakeAmountPercent=0;viewer.Paint(2.42);viewer.UpdateLayout();
             PartChecks.Must(viewer.backdrop.Quake.Length==0,"zero shake disables quake");
             Console.WriteLine("PASS Hellscape earthquake and eye glow follow vocal intensity");
@@ -2965,7 +2974,7 @@ namespace VoiceRoom {
             PartChecks.Must(!fallback.Hardware&&!visual.ContentBounds.IsEmpty,"software Hellscape");
         }finally{
             prefs.Appearance=before;prefs.DisabledShows=disabled;prefs.SceneArtwork=artwork;
-            prefs.VocalCueBeta=oldCue;prefs.HideCueBall=oldHide;prefs.ShakeAmountPercent=oldMove;
+            prefs.VocalCueBeta=oldCue;prefs.HideCueBall=oldHide;prefs.ShakeAmountPercent=oldMove;prefs.EarthquakePercent=oldQuake;
         }
         Console.WriteLine("PASS Dark Red Hellscape, artwork isolation, software rendering and show toggle");
     }

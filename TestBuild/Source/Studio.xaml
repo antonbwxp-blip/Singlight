@@ -1486,6 +1486,11 @@
         <Button x:Name="ResetShakeSpeed" DockPanel.Dock="Right" Width="48" Height="28" FontSize="13" Padding="0" Margin="8,0,0,0" Foreground="{DynamicResource SlUiAccentText}" Background="{DynamicResource SlTray}" ToolTip="Reset to 100%" AutomationProperties.Name="Reset shake speed to 100 percent"/>
         <Slider x:Name="ShakeSpeed" Minimum="25" Maximum="150" Value="100" IsSnapToTickEnabled="True" TickFrequency="1" SmallChange="1" LargeChange="10" AutomationProperties.Name="Shake speed in percent"/>
        </DockPanel>
+       <DockPanel x:Name="EarthquakeOptions" Visibility="Collapsed" Margin="0,6,0,0" ToolTip="Set how far Hellscape moves relative to the shaking word. At 0% the ground stays still and the eye still glows. Right-click to reset to 60%.">
+        <TextBlock Text="Earthquake" Width="119" FontSize="14" VerticalAlignment="Center"/>
+        <Button x:Name="ResetEarthquake" DockPanel.Dock="Right" Width="48" Height="28" FontSize="13" Padding="0" Margin="8,0,0,0" Foreground="{DynamicResource SlUiAccentText}" Background="{DynamicResource SlTray}" ToolTip="Reset to 60%" AutomationProperties.Name="Reset earthquake to 60 percent"/>
+        <Slider x:Name="Earthquake" Minimum="0" Maximum="100" Value="60" IsSnapToTickEnabled="True" TickFrequency="1" SmallChange="1" LargeChange="10" AutomationProperties.Name="Earthquake as a percentage of word shake"/>
+       </DockPanel>
       </StackPanel>
      </StackPanel>
       </StackPanel>
