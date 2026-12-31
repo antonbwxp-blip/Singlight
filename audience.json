@@ -1,9 +1,9 @@
 {
   "since": "2026-12-21",
-  "updated": "2026-12-31T14:17:07.885Z",
+  "updated": "2026-12-31T19:59:36.627Z",
   "counts": {
     "from-direct": 35,
-    "country-ZZ": 16,
+    "country-ZZ": 17,
     "link-windows": 4,
     "downloadfrom-direct": 3,
     "country-IL": 12,
@@ -13,7 +13,7 @@
     "downloadfrom-youtube": 1,
     "from-facebook": 3,
     "link-features": 1,
-    "from-google": 1,
+    "from-google": 2,
     "link-tutorial": 3,
     "link-record": 1,
     "link-faq": 1,
