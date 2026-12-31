@@ -2908,7 +2908,10 @@ namespace VoiceRoom {
                 PartChecks.Must((eye-new Vector(m.OffsetX,m.OffsetY)*zoom).Length<1e-6,"eye exactly matches word travel");
                 if(viewer.backdrop.EyeGlow>.65)peak=Math.Max(peak,eye.Length);
             }
-            PartChecks.Must(peak>0,"intense word lights and moves the eye");
+            bool motion=SystemParameters.ClientAreaAnimation;
+            Console.WriteLine("Hellscape client animations enabled: "+motion);
+            PartChecks.Must(motion?peak>0:peak==0&&viewer.backdrop.EyeGlow==0&&viewer.backdrop.EyeShift.Length==0,
+                "intense word lights and moves the eye only with motion enabled");
             Func<Drawing,bool> hasStar=null;
             hasStar=d=>d is ImageDrawing&&((ImageDrawing)d).ImageSource is DrawingImage||
                 d is DrawingGroup&&((DrawingGroup)d).Children.Any(hasStar);
@@ -2923,7 +2926,7 @@ namespace VoiceRoom {
             var firstPose=starPose(VisualTreeHelper.GetDrawing(viewer.lightCue));
             viewer.Paint(1.75);viewer.UpdateLayout();
             var nextPose=starPose(VisualTreeHelper.GetDrawing(viewer.lightCue));
-            PartChecks.Must(Math.Abs(Math.Atan2(-nextPose.M21,nextPose.M11)-Math.Atan2(-firstPose.M21,firstPose.M11)-Math.PI/16)<.0001,"clockwise pentagram rotation");
+            PartChecks.Must(Math.Abs(Math.Atan2(-nextPose.M21,nextPose.M11)-Math.Atan2(-firstPose.M21,firstPose.M11)-(motion?Math.PI/16:0))<.0001,"pentagram spin respects reduced motion");
             viewer.Paint(1.5);viewer.UpdateLayout();
             var seekPose=starPose(VisualTreeHelper.GetDrawing(viewer.lightCue));
             PartChecks.Must(Math.Abs(Math.Atan2(-seekPose.M21,seekPose.M11)-Math.Atan2(-firstPose.M21,firstPose.M11))<.0001,"pentagram seek");
