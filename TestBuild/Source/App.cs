@@ -18,7 +18,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("3.1.531.0")]
+[assembly:AssemblyVersion("3.1.544.0")]
 namespace VoiceRoom {
  // Cut only the headphone feed. Keep absolute song positions for the
  // display and restore the missing frames in the mic take after recording.
@@ -710,7 +710,7 @@ namespace VoiceRoom {
             float peak=rec.MeterPeak();
             if(peak>.95&&!inputDisplay.Hot)Get<Border>("Meter").Background=coral;
             inputDisplay.Peak(peak);Live(peak);Label("Clock").Text=Time(rec.Seconds);
-            if(rec.Auto!=null)Label("InputInfo").Text=rec.Auto.Message;
+            if(rec.Auto!=null&&micWarning==null)Label("InputInfo").Text=rec.Auto.Message;
             if(rec.Clipped&&!clipped){clipped=true;Say("The microphone peaked. Lower the input level or move back a little.");}
             if(takingInEditor){
                 livePane.FollowTake(play!=null?play.Seconds:rec.Seconds,peak,play);
@@ -1232,10 +1232,15 @@ namespace VoiceRoom {
                 }
                 if(play!=null)recordingStart=(int)(play.Samples/2);
                 recordingDelay=0;
-                bool skipped=false;
+                bool skipped=false,quietUnavailable=false;
 #if PREVIEW || PARTCHECK
                 rec=Device.Simulate();
 #else
+                if(Preferences.Data.QuietWindows){
+                    if(!busy)Working("Preparing microphone");
+                    quietRequested=await Task.Run(()=>RecordingQuiet.Request(true));
+                    quietUnavailable=!quietRequested;
+                }
                 rec=Device.Record(Pick("Mic").SelectedIndex-1,Preferences.Data.AutoMic);
                 var savedDelay=Preferences.Data.Calibration;
                 if(play!=null&&savedDelay!=null){
@@ -1247,7 +1252,7 @@ namespace VoiceRoom {
                 if(play!=null)play.Start();
                 ForgetRecognition();
                 if(!HasTrack&&managedName)NameFields(new Singlight.SongName());
-                micWarning=null;ClearSmart();
+                micWarning=quietUnavailable?"Windows sounds could not be muted for this take.":null;ClearSmart();
                 if(punch==null){
                     learned=false;activeTake=null;composite=null;source=null;result=null;unsaved=false;saved=new bool[3];
                 }
@@ -1257,12 +1262,20 @@ namespace VoiceRoom {
                 if(punch!=null)Say("Punch in at "+FineTime(punch.Start/(double)Hz)+(punch.Selection?" · Stops at "+FineTime(punch.End/(double)Hz):" · Press Stop after your correction.")+(skipped?" Calibration skipped.":""));
                 else Say(skipped?"Calibration skipped. The mic or output changed. Run the test in Settings after this take.":
                     (recordingDelay>0?Math.Round(recordingDelay/48.0)+" ms mic delay correction. ":"")+(TakeDirectory!=null?"Takes save automatically in this project. Press Stop or Ctrl + R to finish.":"Press Stop or Ctrl + R to finish. Export to keep this take."));
-            }catch(Exception ex){punch=null;StopPlaying();if(rec!=null){rec.Dispose();rec=null;}Alert(ex);}finally{busy=false;Refresh();}
+            }catch(Exception ex){
+                punch=null;
+                try{StopPlaying();if(rec!=null){rec.Dispose();rec=null;}}
+                finally{RestoreSounds();}
+                Alert(ex);
+            }finally{busy=false;Refresh();}
         }else{
-            var input=rec;rec=null;StopPlaying();ResetMeter();Working("Preparing take");
-            if(stage!=null)stage.StopPreview();
+            var input=rec;rec=null;
             try{
-                input.Dispose();
+                try{StopPlaying();ResetMeter();Working("Preparing take");
+                    if(stage!=null)stage.StopPreview();
+                }finally{
+                    try{input.Dispose();}finally{RestoreSounds();}
+                }
                 if(input.Auto!=null&&input.Auto.RestoreFailed)micWarning="Check Windows mic level. The starting gain could not be restored.";
                 else if(input.Clipped)micWarning="The mic hit its limit. If you hear crackling, lower the gain and try that line again.";
                 if(punch!=null){

@@ -55,6 +55,8 @@ namespace VoiceRoom {
         try{
             using(var self=Process.GetCurrentProcess()){
                 string id=Path.GetFileNameWithoutExtension(marker.Name).Substring(8);
+                TaskbarCursor.Prepare(id);
+                RecordingQuiet.Prepare(id);
                 var info=new ProcessStartInfo(self.MainModule.FileName,"--watch-session "+self.Id+" "+id){
                     WorkingDirectory=AppDomain.CurrentDomain.BaseDirectory,UseShellExecute=false,
                     CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden};
@@ -76,7 +78,13 @@ namespace VoiceRoom {
                 // Retain the handle before waiting. GetProcessById alone
                 // cannot provide ExitCode after Windows removes the process.
                 var handle=parent.Handle;
+                Thread sounds=null;
+                try{sounds=RecordingQuiet.Observe(id.ToString("N"),handle);}
+                catch(Exception ex){Trace.WriteLine("Windows sounds unavailable: "+ex.Message);}
+                try{TaskbarCursor.Watch(pid,handle,id.ToString("N"));}
+                catch(Exception ex){Trace.WriteLine("Taskbar cursor unavailable: "+ex.Message);}
                 parent.WaitForExit();
+                if(sounds!=null)sounds.Join(3000);
                 if(File.Exists(path))File.WriteAllBytes(path+".exit",BitConverter.GetBytes(parent.ExitCode));
             }
         }catch(Exception ex){

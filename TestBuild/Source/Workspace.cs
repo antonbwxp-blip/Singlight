@@ -11,13 +11,157 @@ using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace VoiceRoom {
+ // Explorer owns its own cursor. The existing session observer owns this
+ // short-lived swap so even an abrupt exit of the editor releases the arrow.
+ internal static class TaskbarCursor {
+    const uint Arrow=32512,Hand=32649;
+    static System.Threading.EventWaitHandle active;
+    static string Name(string id){return @"Local\SinglightTray-"+id;}
+    internal static void Prepare(string id){
+        try{active=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.ManualReset,Name(id));}
+        catch(UnauthorizedAccessException){}
+        catch(System.Threading.WaitHandleCannotBeOpenedException){}
+    }
+    internal static void Enable(bool on){
+        if(active==null)return;
+        if(on)active.Set();else active.Reset();
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct PointerInfo {
+        internal int Size,Flags;
+        internal IntPtr Cursor;
+        internal System.Drawing.Point Point;
+    }
+    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref PointerInfo info);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window,out int owner);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(System.Drawing.Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window,int kind);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window,System.Text.StringBuilder text,int count);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] static extern IntPtr LoadCursor(IntPtr instance,IntPtr id);
+    [DllImport("user32.dll")] static extern IntPtr CopyIcon(IntPtr icon);
+    [DllImport("user32.dll")] internal static extern bool DestroyCursor(IntPtr cursor);
+    [DllImport("user32.dll")] static extern bool SetSystemCursor(IntPtr cursor,uint role);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action,uint value,IntPtr data,uint flags);
+    internal static bool IsTray(string name){
+        return name=="Shell_TrayWnd"||name=="Shell_SecondaryTrayWnd";
+    }
+    internal static bool OnBar(System.Drawing.Point pt){
+        var root=GetAncestor(WindowFromPoint(pt),2);
+        if(root==IntPtr.Zero)return false;
+        var name=new System.Text.StringBuilder(64);
+        return GetClassName(root,name,name.Capacity)>0&&IsTray(name.ToString());
+    }
+    static IntPtr Stock(uint id){return LoadCursor(IntPtr.Zero,new IntPtr((int)id));}
+    static uint Role(int pid){
+        int owner;
+        if(GetWindowThreadProcessId(GetForegroundWindow(),out owner)==0||owner!=pid)return 0;
+        var info=new PointerInfo{Size=Marshal.SizeOf(typeof(PointerInfo))};
+        if(!GetCursorInfo(ref info)||info.Flags!=1||info.Cursor==IntPtr.Zero||
+            (GetAsyncKeyState(1)&0x8000)!=0||(GetAsyncKeyState(2)&0x8000)!=0||!OnBar(info.Point))return 0;
+        return info.Cursor==Stock(Arrow)?Arrow:info.Cursor==Stock(Hand)?Hand:0;
+    }
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] static extern IntPtr CreateIconFromResourceEx(
+        byte[] bits,uint length,bool icon,uint version,int width,int height,uint flags);
+    // The Forms stream constructor reduces this multi-size CUR to a black
+    // mask. RT_CURSOR uses the original BGRA bitmap prefixed by its hotspot.
+    internal static IntPtr LoadHand(int size,string name="Claw.cur"){
+        using(var stream=HellscapeCursor.Artwork(name))
+        using(var reader=new BinaryReader(stream)){
+            if(reader.ReadUInt16()!=0||reader.ReadUInt16()!=2)return IntPtr.Zero;
+            int count=reader.ReadUInt16(),best=-1,distance=int.MaxValue;
+            for(int i=0;i<count;i++){
+                stream.Position=6+16*i;
+                int width=reader.ReadByte();
+                int delta=Math.Abs((width==0?256:width)-size);
+                if(delta<=distance){best=i;distance=delta;}
+            }
+            if(best<0)return IntPtr.Zero;
+            stream.Position=6+16*best+4;
+            var hotspot=reader.ReadBytes(4);
+            int length=reader.ReadInt32(),offset=reader.ReadInt32();
+            if(length<40||offset<0||length>stream.Length-offset)return IntPtr.Zero;
+            stream.Position=offset;
+            var bits=new byte[4+length];
+            hotspot.CopyTo(bits,0);
+            if(reader.Read(bits,4,length)!=length)return IntPtr.Zero;
+            return CreateIconFromResourceEx(bits,(uint)bits.Length,false,0x30000,size,size,0);
+        }
+    }
+    // Only pass private copies to SetSystemCursor. It consumes the handle.
+    // Preserve the user's actual cursor, including a custom pointer theme.
+    sealed class Swap:IDisposable {
+        IntPtr prior,claw;
+        uint current;
+        internal void Set(uint role){
+            if(role==current)return;
+            if(prior!=IntPtr.Zero){
+                if(!SetSystemCursor(prior,current))SystemParametersInfo(0x0057,0,IntPtr.Zero,0);
+                prior=IntPtr.Zero;current=0;
+            }
+            if(role==0)return;
+            if(claw==IntPtr.Zero)claw=LoadHand(GetSystemMetrics(13)); // SM_CXCURSOR
+            if(claw==IntPtr.Zero)return;
+            var saved=CopyIcon(Stock(role));
+            if(saved==IntPtr.Zero)return;
+            var copy=CopyIcon(claw);
+            if(copy==IntPtr.Zero||!SetSystemCursor(copy,role)){DestroyCursor(saved);return;}
+            prior=saved;current=role;
+        }
+        public void Dispose(){
+            Set(0);
+            if(claw!=IntPtr.Zero){DestroyCursor(claw);claw=IntPtr.Zero;}
+        }
+    }
+    internal static void Watch(int pid,IntPtr process,string id){
+        using(var signal=System.Threading.EventWaitHandle.OpenExisting(Name(id)))
+        using(var ended=new System.Threading.ManualResetEvent(false))
+        using(var swap=new Swap()){
+            ended.SafeWaitHandle=new Microsoft.Win32.SafeHandles.SafeWaitHandle(process,false);
+            var wait=new System.Threading.WaitHandle[]{ended,signal};
+            while(System.Threading.WaitHandle.WaitAny(wait)==1){
+                do {
+                    swap.Set(Role(pid));
+                    if(ended.WaitOne(15))return;
+                }while(signal.WaitOne(0));
+                swap.Set(0);
+            }
+        }
+    }
+ }
  // A routed query lets editing, resizing, dragging and the colour picker
- // keep their own cursors. Never change the desktop or Mouse.OverrideCursor.
+ // keep their own cursors. The tray extension runs only while active.
  internal static class HellscapeCursor {
     static Cursor pointer,link;
-    static bool installed,enabled,failed;
-    static Cursor Load(string name){
+    static bool installed,enabled,failed,foreground;
+    // Both WPF and the taskbar use the same ember tones. Retain the dark
+    // shading and roll off the gold highlights without dimming the outline.
+    internal static Stream Artwork(string name){
+        byte[] data;
         using(var stream=typeof(HellscapeCursor).Assembly.GetManifestResourceStream(name))
+        using(var input=new BinaryReader(stream))data=input.ReadBytes((int)stream.Length);
+        int count=BitConverter.ToUInt16(data,4);
+        for(int i=0;i<count;i++){
+            int entry=6+16*i,offset=BitConverter.ToInt32(data,entry+12);
+            int width=data[entry],height=data[entry+1];
+            // Embedded 32-bit DIBs only. Leave the hotspot, alpha and AND mask intact.
+            if(BitConverter.ToInt32(data,offset)!=40||BitConverter.ToUInt16(data,offset+14)!=32)continue;
+            int first=offset+40,end=first+width*height*4;
+            for(int p=first;p<end;p+=4){
+                if(data[p+3]==0)continue;
+                double heat=data[p+2]/255.0;
+                double gain=1-.22*heat;
+                data[p]=(byte)Math.Round(data[p]*gain);
+                data[p+1]=(byte)Math.Round(data[p+1]*(gain-.09*heat));
+                data[p+2]=(byte)Math.Round(data[p+2]*gain);
+            }
+        }
+        return new MemoryStream(data,false);
+    }
+    static Cursor Load(string name){
+        using(var stream=Artwork(name))
             return new Cursor(stream,true);
     }
     internal static void Refresh(){
@@ -40,7 +184,32 @@ namespace VoiceRoom {
             installed=true;
         }
         enabled=on;
+        TaskbarCursor.Enable(enabled&&foreground);
         Mouse.UpdateCursor();
+    }
+    // WindowChrome delegates the title and border pixels to Windows.
+    // Answer only cursor queries for our own frame. Leave hit testing,
+    // capture, resize drags and the desktop cursor scheme alone.
+    internal static void HookFrame(Window window){
+        window.Activated+=delegate{foreground=true;TaskbarCursor.Enable(enabled);};
+        window.Deactivated+=delegate{foreground=false;TaskbarCursor.Enable(false);};
+        window.Closed+=delegate{foreground=false;TaskbarCursor.Enable(false);};
+        Action attach=()=>{
+            var source=System.Windows.Interop.HwndSource.FromHwnd(new System.Windows.Interop.WindowInteropHelper(window).Handle);
+            if(source!=null)source.AddHook(FrameCursor);
+        };
+        if(new System.Windows.Interop.WindowInteropHelper(window).Handle!=IntPtr.Zero)attach();
+        else window.SourceInitialized+=delegate{attach();};
+    }
+    internal static bool FrameHit(int hit){
+        return hit==2||hit==3||hit==8||hit==9||(hit>=10&&hit<=18)||hit==20||hit==21;
+    }
+    static IntPtr FrameCursor(IntPtr window,int message,IntPtr target,IntPtr detail,ref bool handled){
+        if(message==0x20&&enabled&&window==target&&FrameHit((int)(detail.ToInt64()&65535))&&
+            Mouse.OverrideCursor==null&&Mouse.Captured==null&&!SystemParameters.HighContrast&&Mouse.SetCursor(pointer)){
+            handled=true;return new IntPtr(1);
+        }
+        return IntPtr.Zero;
     }
     static void Query(object sender,QueryCursorEventArgs e){
         if(!enabled||Mouse.OverrideCursor!=null)return;
@@ -144,7 +313,10 @@ namespace VoiceRoom {
     // Local processing seconds per second of audio, without song metadata.
     public Dictionary<string,double> ConversionRates=new Dictionary<string,double>();
     public bool ShowWordLane=true;
-    public int CueBallPercent=100,LetterOutlinePercent=100;
+    public int LetterOutlinePercent=100;
+    public double CueBallPercent=100,PentagramPercent=100;
+    // Builds that shared the slider stored zero until the first star adjustment.
+    internal double StarSize{get{return PentagramPercent>0?Math.Max(25,Math.Min(150,PentagramPercent)):100;}}
     // New preference keys keep the previous local tuning from being applied twice.
     public int ShakeAmountPercent=100,ShakeRatePercent=100,EarthquakePercent=60;
     public int LineSpacingPercent=100;
@@ -167,16 +339,22 @@ namespace VoiceRoom {
         set{if(NightRoom)NightLampOff=value;else DayLampOff=value;}
     }
     public bool SceneArtwork,HideStudioArtwork,HideSceneRoad,HideOrbitStars;
-    internal string ThemeBasis{
-        get{
-            string basis;
-            return ThemeBases!=null&&Appearance!=null&&ThemeBases.TryGetValue(Appearance,out basis)?basis:Appearance;
-        }
+    public bool HideHellscape;
+    string BasisOf(string name){
+        string basis;
+        return ThemeBases!=null&&name!=null&&ThemeBases.TryGetValue(name,out basis)?basis:name;
+    }
+    internal string ThemeBasis{get{return BasisOf(Appearance);}}
+    internal bool ThemeVisible(string name){
+        return !HideHellscape||ConcertScene.Index(BasisOf(name))!=ConcertScene.Hellscape;
     }
     internal bool RoomTheme{get{return StudioColors.IsRoom(ThemeBasis);}}
     internal bool NightRoom{get{return ThemeBasis==StudioColors.NightRoom;}}
     internal bool RoomShow{get{return RoomTheme&&(DisabledShows==null||!DisabledShows.Contains(Appearance));}}
-    internal int ThemeScene{get{return ConcertScene.Index(ThemeBasis);}}
+    internal int ThemeScene{get{
+        int scene=ConcertScene.Index(ThemeBasis);
+        return HideHellscape&&scene==ConcertScene.Hellscape?0:scene;
+    }}
     internal int ActiveScene{get{return DisabledShows!=null&&DisabledShows.Contains(Appearance)?0:ThemeScene;}}
     internal bool Hellscape{get{return ActiveScene==ConcertScene.Hellscape;}}
     internal string ActiveEffect{get{return ConcertScene.LyricEffect(ActiveScene)??LyricEffect;}}
@@ -221,7 +399,7 @@ namespace VoiceRoom {
     public string MagicSound=FinishTone.DefaultMagic;
     public Snapshot Last;
     public SingerProfile Singer;
-    public bool UseSinger,AutoMic=true,SkipLongIntros,SkipLongInstrumentals,HideKey;
+    public bool UseSinger,AutoMic=true,QuietWindows,SkipLongIntros,SkipLongInstrumentals,HideKey;
     public string InputDevice;
     public MicCalibration Calibration;
     public int FontPercent=100;
@@ -304,6 +482,7 @@ namespace VoiceRoom {
         }catch(EntryPointNotFoundException){}
     }
     void InitCaption(Version version){
+        HellscapeCursor.HookFrame(Win);
         Label("CaptionVersion").Text=version.ToString(3);
         Btn("MinWindow").Click+=delegate{SystemCommands.MinimizeWindow(Win);};
         Btn("MaxWindow").Click+=delegate{
@@ -358,6 +537,27 @@ namespace VoiceRoom {
         slider.PreviewMouseRightButtonDown+=(sender,e)=>{e.Handled=true;slider.Value=defaultPercent;};
     }
     Action refreshThemeShow;
+    void BindCueSize(string name,FrameworkElement sample,double saved,Action<double> store){
+        var slider=Slide(name);
+        var reset=Btn("Default"+name);
+        slider.Value=saved;
+        var scale=new ScaleTransform();
+        sample.RenderTransformOrigin=new Point(.5,.5);
+        sample.RenderTransform=scale;
+        Action preview=delegate{
+            reset.Content=Math.Round(slider.Value)+"%";
+            scale.ScaleX=scale.ScaleY=slider.Value*.01;
+        };
+        preview();
+        slider.ValueChanged+=delegate{
+            store(slider.Value);
+            preview();
+            if(recordDisplay!=null)recordDisplay.RefreshCueBall();
+            persist.Stop();persist.Start();
+        };
+        reset.Click+=delegate{slider.Value=100;};
+        slider.PreviewMouseRightButtonDown+=(sender,e)=>{e.Handled=true;slider.Value=100;};
+    }
     void InitSettings(){
         var button=Btn("SettingsButton");
         var popup=Get<Popup>("SettingsPopup");
@@ -423,26 +623,9 @@ namespace VoiceRoom {
             options.Opacity=options.IsEnabled?1:.48;
         };
         enableBall();
-        var sizeSlider=Slide("BallSize");
-        var resetSize=Btn("DefaultBallSize");
-        var sample=Get<Border>("BallSample");
         var starSample=Get<Image>("PentagramSample");
-        sizeSlider.Value=Preferences.Data.CueBallPercent;
-        Action showSize=delegate{
-            int percent=(int)Math.Round(sizeSlider.Value);
-            Preferences.Data.CueBallPercent=percent;
-            resetSize.Content=percent+"%";
-            sample.Width=sample.Height=12*percent/100.0;
-            starSample.Width=starSample.Height=16*percent/100.0;
-        };
-        showSize();
-        sizeSlider.ValueChanged+=delegate{
-            showSize();
-            // Only the cue needs redrawing. Leave the lyrics and playback clock alone.
-            if(recordDisplay!=null)recordDisplay.RefreshCueBall();
-            persist.Stop();persist.Start();
-        };
-        resetSize.Click+=delegate{sizeSlider.Value=100;};
+        BindCueSize("BallSize",Get<Border>("BallSample"),Preferences.Data.CueBallPercent,v=>Preferences.Data.CueBallPercent=v);
+        BindCueSize("PentagramSize",starSample,Preferences.Data.StarSize,v=>Preferences.Data.PentagramPercent=v);
         var outline=Slide("LetterOutline");
         var outlineOptions=Get<DockPanel>("OutlineOptions");
         var resetOutline=Btn("ResetOutline");
@@ -490,10 +673,10 @@ namespace VoiceRoom {
             show.IsEnabled=prefs.ThemeScene!=0||prefs.RoomTheme;
             show.IsChecked=active||prefs.RoomShow;
             show.Content=prefs.ThemeScene==ConcertScene.Hellscape?"Hellscape":"Theme show";
+            Get<DockPanel>("BallSizeRow").Visibility=prefs.Hellscape?Visibility.Collapsed:Visibility.Visible;
+            Get<DockPanel>("PentagramSizeRow").Visibility=prefs.Hellscape?Visibility.Visible:Visibility.Collapsed;
             if(prefs.Hellscape)starSample.Source=LyricStage.Pentagram(StudioColors.Snapshot("RecordMe").Color);
             Get<DockPanel>("EarthquakeOptions").Visibility=prefs.Hellscape?Visibility.Visible:Visibility.Collapsed;
-            starSample.Visibility=prefs.Hellscape?Visibility.Visible:Visibility.Collapsed;
-            sample.Visibility=prefs.Hellscape?Visibility.Collapsed:Visibility.Visible;
             sceneArt.Visibility=prefs.Hellscape?Visibility.Collapsed:Visibility.Visible;
             if(font.ItemsSource!=null)font.SelectedItem=LyricFontChoice.Current??LyricFontChoice.All[0];
             film.Visibility=prefs.RoomShow&&!prefs.HideRoomTV?Visibility.Visible:Visibility.Collapsed;
@@ -543,6 +726,7 @@ namespace VoiceRoom {
         var graphicsCard=Get<Border>("GraphicsCard");
         var dismiss=Btn("CloseGraphics");
         Btn("RecordGraphics").Click+=ToggleGraphics;
+        Btn("FullGraphics").Click+=ToggleGraphics;
         graphics.CustomPopupPlacementCallback=(size,target,offset)=>new[]{
             new CustomPopupPlacement(new Point(target.Width-size.Width+12,target.Height-6),PopupPrimaryAxis.Horizontal),
             new CustomPopupPlacement(new Point(target.Width-size.Width+12,-size.Height+6),PopupPrimaryAxis.Horizontal)};
@@ -899,7 +1083,7 @@ namespace VoiceRoom {
         InitSmart();
         InitSettings();
         ControlRow(rows,"Dry / Wet","Wet",0,100,"%","All vocal effects together. 0% is your dry voice. 100% is the full effect chain. Instrumental level stays independent.");
-        ControlRow(rows,"Vocal blend","Blend",0,100,"%","Ease loud vocal phrases into the backing without boosting quiet gaps. Choose Mix to hear it. Live lyrics also matches the original song’s tone.");
+        ControlRow(rows,"Vocal blend","Blend",0,100,"%","In Mix, ease the voice back over sparse music and lift it when the backing gets louder. Zero turns off automatic balancing. Live lyrics also matches the original song’s tone.");
         ControlRow(rows,"Match FX","MatchEffects",0,100,"%","Follow changes in the original singer’s stereo width, phrase reverb and echoes on individual words. Only your voice feeds the effects. Zero restores your manual settings.");
         InitCoach(rows);
         ResetOnRightClick(Slide("Reduce"),p=>p.Noise);

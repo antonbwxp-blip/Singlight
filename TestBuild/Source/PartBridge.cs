@@ -338,6 +338,7 @@ namespace VoiceRoom {
     bool recordFull;
     void SetRecordFull(bool full){
         if(full==recordFull||full&&(!OnRecord||recordDisplay==null||ToolsOpen))return;
+        Get<System.Windows.Controls.Primitives.Popup>("GraphicsPopup").IsOpen=false;
         recordFull=full;
         var normal=Get<Grid>("StudioArea");var wide=Get<Grid>("RecordFullView");
         var from=full?normal:wide;var to=full?wide:normal;
@@ -362,6 +363,8 @@ namespace VoiceRoom {
         Win.PreviewKeyDown+=(sender,e)=>{
             if(e.Handled||!OnRecord||recordDisplay==null||ToolsOpen||Keyboard.Modifiers!=ModifierKeys.None)return;
             if(e.Key!=Key.F11&&!(recordFull&&e.Key==Key.Escape))return;
+            // Leave the first Escape to the graphics card, even after moving focus.
+            if(e.Key==Key.Escape&&Get<System.Windows.Controls.Primitives.Popup>("GraphicsPopup").IsOpen)return;
             e.Handled=true;
             if(!e.IsRepeat)SetRecordFull(!recordFull);
         };

@@ -422,11 +422,6 @@
      </Border>
      <ScrollViewer x:Name="PART_ContentHost" Margin="13,4" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
     </Grid>
-    <ControlTemplate.Triggers>
-     <Trigger Property="IsKeyboardFocusWithin" Value="True">
-      <Setter TargetName="Well" Property="BorderBrush" Value="{DynamicResource SlHandle}"/>
-     </Trigger>
-    </ControlTemplate.Triggers>
    </ControlTemplate>
    <Style TargetType="ComboBox">
     <Setter Property="Height" Value="35"/>
@@ -455,7 +450,6 @@
       </Grid>
       <ControlTemplate.Triggers>
        <Trigger Property="Tag" Value="Swatches"><Setter TargetName="PlainChoice" Property="Visibility" Value="Collapsed"/><Setter TargetName="PaletteChoice" Property="Visibility" Value="Visible"/></Trigger>
-       <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Well" Property="BorderBrush" Value="{DynamicResource SlHandle}"/></Trigger>
        <Trigger Property="IsDropDownOpen" Value="True"><Setter TargetName="Arrow" Property="Data" Value="M 0 4 L 4 0 8 4"/><Setter TargetName="Arrow" Property="Stroke" Value="{DynamicResource SlText}"/></Trigger>
        <Trigger Property="IsEnabled" Value="False">
         <Setter TargetName="Field" Property="Opacity" Value=".65"/>
@@ -513,7 +507,6 @@
        <Setter TargetName="RailRim" Property="Visibility" Value="Hidden"/>
        <Setter TargetName="InsetRail" Property="Visibility" Value="Hidden"/>
       </Trigger>
-      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="InsetRail" Property="BorderBrush" Value="{DynamicResource SlHandle}"/></Trigger>
      </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
    </Style>
@@ -1170,6 +1163,9 @@
    </Grid>
    <Grid x:Name="RecordFullView" Visibility="Collapsed" Margin="8">
     <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Button x:Name="FullGraphics" Width="32" Height="32" Margin="12" HorizontalAlignment="Right" VerticalAlignment="Top" Panel.ZIndex="2" Padding="0" Background="{DynamicResource SlControl}" ToolTip="Lyric graphics" AutomationProperties.Name="Lyric graphics">
+     <Border Tag="GearIcon" Background="Transparent" Width="22" Height="22"><Path Width="18" Height="18" Data="{DynamicResource SettingsGear}" Stroke="{DynamicResource SlGearIcon}" StrokeThickness="1.4" StrokeLineJoin="Round"/></Border>
+    </Button>
    </Grid>
    <Grid x:Name="TrimView" Background="{DynamicResource SlCanvas}" Visibility="Collapsed" Margin="24,8">
     <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
@@ -1302,6 +1298,9 @@
        </GroupStyle>
       </ComboBox.GroupStyle>
      </ComboBox>
+     <CheckBox x:Name="ShowHellscapeTheme" Margin="0,9,0,0" HorizontalAlignment="Left" VerticalContentAlignment="Center"
+               FontSize="14" Foreground="{DynamicResource SlUiText}" Cursor="Hand" Content="Show Hellscape theme"
+               ToolTip="Hides Hellscape and its custom versions when off. If one is active, Singlight switches to Mono White. Your colors stay saved."/>
      <Border x:Name="DeleteThemePanel" Background="{DynamicResource SlInset}" CornerRadius="9" Visibility="Collapsed" Padding="11,9" Margin="0,7,0,0">
       <StackPanel>
        <TextBlock x:Name="DeleteThemePrompt" TextWrapping="Wrap" FontSize="13"/>
@@ -1336,6 +1335,9 @@
       <Button x:Name="TransitionPreview" Grid.Column="1" Height="34" FontSize="14" Padding="4,0" Margin="4,0,0,0" ToolTip="Preview the completion animation. Click or press Esc to skip.">Preview transition</Button>
      </Grid>
      <Border Height="1" Background="{DynamicResource SlLine}" Margin="0,14,0,0"/>
+     <CheckBox x:Name="QuietWindows" Margin="0,14,0,0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlUiAccentText}">Mute Windows sounds while recording</CheckBox>
+     <TextBlock FontSize="13" Foreground="{DynamicResource SlUiSubtle}" TextWrapping="Wrap" Margin="0,6,0,0" LineHeight="19"
+                Text="Silence system alerts on the default output until the take ends. Notifications stay visible. Apps with their own sounds may still play."/>
      <CheckBox x:Name="SkipLongIntros" Margin="0,14,0,0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlUiAccentText}">Skip long intros when recording</CheckBox>
      <TextBlock FontSize="13" Foreground="{DynamicResource SlUiSubtle}" TextWrapping="Wrap" Margin="0,6,0,0" LineHeight="19"
                 Text="For intros of 10 seconds or more, fade in 4 seconds before the first lyric. The saved mix keeps the full intro."/>
@@ -1445,11 +1447,10 @@
      <CheckBox x:Name="ShowCueBall" Margin="0,12,0,0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlUiAccentText}" ToolTip="Follow the fill with a bouncing ball in Live lyrics and Record.">Show cue ball</CheckBox>
      <StackPanel x:Name="BallOptions" Margin="23,6,0,0">
       <CheckBox x:Name="FollowVocalIntensity" Margin="0,3,0,8" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="14" ToolTip="Follows the original singer, even over the instrumental. A soft, low bounce suggests gentle singing. A higher bounce suggests more power. Jagged strands indicate a raspy vocal. Also applies to karaoke videos.">Follow vocal intensity</CheckBox>
-      <DockPanel>
+      <DockPanel x:Name="BallSizeRow">
        <TextBlock Text="Ball size" FontSize="14" VerticalAlignment="Center"/>
        <Grid Width="22" Margin="6,0,4,0">
-        <Image x:Name="PentagramSample" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-        <Border x:Name="BallSample" Background="{DynamicResource SlAccent}" CornerRadius="12" VerticalAlignment="Center" HorizontalAlignment="Center">
+        <Border x:Name="BallSample" Width="12" Height="12" Background="{DynamicResource SlAccent}" CornerRadius="12" VerticalAlignment="Center" HorizontalAlignment="Center">
          <Ellipse>
           <Ellipse.Fill>
            <RadialGradientBrush GradientOrigin=".30,.23" RadiusX=".58" RadiusY=".58">
@@ -1462,7 +1463,15 @@
         </Border>
        </Grid>
        <Button x:Name="DefaultBallSize" DockPanel.Dock="Right" Width="48" Height="28" FontSize="13" Padding="0" Margin="8,0,0,0" Foreground="{DynamicResource SlUiAccentText}" Background="{DynamicResource SlTray}" ToolTip="Reset ball size to 100%" AutomationProperties.Name="Reset ball size to 100 percent"/>
-       <Slider x:Name="BallSize" Minimum="50" Maximum="150" Value="100" TickFrequency="5" SmallChange="5" LargeChange="10" AutomationProperties.Name="Ball size in percent" ToolTip="Cue ball size in Live lyrics and Record"/>
+       <Slider x:Name="BallSize" Minimum="50" Maximum="150" Value="100" IsSnapToTickEnabled="False" TickFrequency="1" SmallChange="1" LargeChange="5" AutomationProperties.Name="Ball size in percent" ToolTip="Cue ball size in Live lyrics and Record"/>
+      </DockPanel>
+      <DockPanel x:Name="PentagramSizeRow" Visibility="Collapsed">
+       <TextBlock Text="Pentagram size" FontSize="14" VerticalAlignment="Center"/>
+       <Grid Width="22" Margin="6,0,4,0">
+        <Image x:Name="PentagramSample" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+       </Grid>
+       <Button x:Name="DefaultPentagramSize" DockPanel.Dock="Right" Width="48" Height="28" FontSize="13" Padding="0" Margin="8,0,0,0" Foreground="{DynamicResource SlUiAccentText}" Background="{DynamicResource SlTray}" ToolTip="Reset pentagram size to 100%" AutomationProperties.Name="Reset pentagram size to 100 percent"/>
+       <Slider x:Name="PentagramSize" Minimum="25" Maximum="150" Value="100" IsSnapToTickEnabled="False" TickFrequency="1" SmallChange="1" LargeChange="5" AutomationProperties.Name="Pentagram size in percent" ToolTip="Pentagram size in Hellscape"/>
       </DockPanel>
       <StackPanel x:Name="ShakeOptions" ToolTipService.ShowOnDisabled="True">
        <StackPanel.Style>

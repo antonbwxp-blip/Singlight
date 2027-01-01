@@ -151,6 +151,7 @@ namespace VoiceRoom {
     public Performance Study;
     public double MatchDry=1,MatchWet=1;
     internal double BreathLevel;
+    internal double[] PhraseBalance;
     internal VocalMaster.Plan Learned;
     public double InputGain=1,OutputGain=1,MixVocalGain=1,MusicGain=1;
     public int GuideNudge,AutoShift;
@@ -273,9 +274,84 @@ namespace VoiceRoom {
         }
         Apply(vocal,channels,gain);
     }
+    // Follow phrases separately from the quick, cut-only entrance control.
+    // Compare the two tracks before their faders. A bass drop or a cymbal hit
+    // should matter less than sound competing with the singer in the midrange.
+    const int Block=Audio.Rate/20;
+    static double[] BandPower(float[] x,int channels,int start,int frames,int limit){
+        var p=new double[(frames+Block-1)/Block];
+        for(int c=0;c<channels;c++){
+            double bass=0,top=0;
+            for(int k=0;k<p.Length;k++){
+                int a=Math.Max(0,start+k*Block),b=Math.Min(limit,start+Math.Min(frames,(k+1)*Block));
+                double sum=0;
+                for(int j=a*channels+c;j<b*channels;j+=channels){
+                    double s=x[j];
+                    bass+=.017*(s-bass);top+=.48*(s-top);
+                    double mid=top-bass;
+                    sum+=mid*mid+.08*s*s;
+                }
+                if(b>a)p[k]+=sum/((b-a)*channels);
+            }
+        }
+        return p;
+    }
+    internal static double[] Phrases(float[] vocal,int channels,float[] backing,int at,int musicFrames){
+        int frames=vocal.Length/channels;
+        if(frames<2*Audio.Rate)return null;
+        var v=BandPower(vocal,channels,0,frames,frames);
+        var m=BandPower(backing,2,at,frames,musicFrames);
+        var ratios=new double[v.Length];var active=new double[v.Length];
+        int count=0;
+        for(int i=0;i<v.Length;i++){
+            if(v[i]<.025*.025||m[i]<.004*.004)continue;
+            ratios[count]=m[i]/v[i];active[count++]=v[i];
+        }
+        if(count<30)return null;
+        Array.Sort(ratios,0,count);Array.Sort(active,0,count);
+        // The take's usual balance is neutral. Limit the influence of weak
+        // syllables, and skip quiet gaps when measuring a phrase.
+        int lo=(count-1)/2,hi=count/2;
+        double center=Math.Sqrt(ratios[lo]*ratios[hi]),usual=Math.Sqrt(active[lo]*active[hi]);
+        var db=new double[v.Length];
+        for(int i=0;i<v.Length;i++){
+            double voice=0,music=0;int n=0;
+            for(int j=Math.Max(0,i-7);j<=Math.Min(v.Length-1,i+7);j++){
+                if(v[j]<usual*.08||m[j]<.004*.004)continue;
+                // Average block RMS to keep a single drum hit from steering a line.
+                voice+=Math.Sqrt(v[j]);music+=Math.Sqrt(m[j]);n++;
+            }
+            if(n<3)continue;
+            voice/=n;music/=n;
+            double error=10*Math.Log10(music*music/(center*Math.Max(voice*voice,usual*.5)));
+            double correction=Math.Sign(error)*Math.Max(0,Math.Abs(error)-.65);
+            db[i]=Bound(.88*correction,-7,6)*Bound((voice*voice/usual-.08)/.25,0,1);
+        }
+        // Zero-phase smoothing across short pauses, with a bounded slew rate.
+        for(int i=db.Length-2;i>=0;i--)db[i]=db[i+1]+Bound(.25*(db[i]-db[i+1]),-.8,.8);
+        for(int i=1;i<db.Length;i++)db[i]=db[i-1]+Bound(.25*(db[i]-db[i-1]),-.8,.8);
+        // Return to unity in rests. Limit both sides of each return so a
+        // very short gap or a sharp cutoff cannot cause a gain step.
+        for(int i=0;i<db.Length;i++){
+            double song=0,sung=0;
+            for(int j=Math.Max(0,i-2);j<=Math.Min(v.Length-1,i+2);j++){
+                song+=m[j];sung+=v[j];
+            }
+            if(song<5*.003*.003||db[i]>0&&sung<5*.012*.012)db[i]=0;
+        }
+        for(int i=db.Length-2;i>=0;i--)db[i]=Bound(db[i],db[i+1]-1,db[i+1]+1);
+        for(int i=1;i<db.Length;i++)db[i]=Bound(db[i],db[i-1]-1,db[i-1]+1);
+        return db;
+    }
+    static double PhraseDb(double[] db,int frame){
+        if(db==null||frame<0)return 0;
+        int pos=Math.Max(0,frame-Block/2),k=pos/Block;
+        if(k>=db.Length)return 0;
+        return k+1==db.Length?db[k]:db[k]+(db[k+1]-db[k])*(pos%Block)/Block;
+    }
     // Return a gain curve for the mix bus only. Measure before the user's
     // vocal fader, so raising the fader never fights a gain controller.
-    internal static double[] Ride(float[] vocal,int channels,float[] backing,int at,int musicFrames,double musicGain,double blend){
+    internal static double[] Ride(float[] vocal,int channels,float[] backing,int at,int musicFrames,double musicGain,double blend,double[] phrases=null,int offset=0){
         if(blend<=0||musicGain<=0)return null;
         int frames=vocal.Length/channels;
         var v=Power(vocal,channels,0,frames,frames);
@@ -298,7 +374,17 @@ namespace VoiceRoom {
         // syllable, with a slower release across short breaks.
         for(int i=level.Length-2;i>=0;i--)level[i]=Math.Max(level[i],level[i+1]*.93);
         for(int i=1;i<level.Length;i++)level[i]=Math.Max(level[i],level[i-1]*.973);
-        for(int i=0;i<level.Length;i++)level[i]=Math.Pow(10,-level[i]*blend/20);
+        double follow=1-(1-blend)*(1-blend);
+        for(int i=0;i<level.Length;i++){
+            double change=PhraseDb(phrases,offset+i*Hop);
+            if(change!=0){
+                // Ease back to unity through rests, including effects tails.
+                double song=Mean(m,i-32,i+32),sung=Mean(v,i-32,i+32);
+                change*=Bound(song/.000025,0,1);
+                if(change>0)change*=Bound((sung-.000225)/.000675,0,1);
+            }
+            level[i]=Math.Pow(10,(change*follow-level[i]*blend)/20);
+        }
         return level;
     }
     internal static double Gain(double[] ride,int frame){
@@ -771,7 +857,12 @@ namespace VoiceRoom {
             r.MusicGain=preview?reference.MusicGain:Limit(.14/RefLevel(backing),.14,4);
             double mg=r.MusicGain*settings.Music/80.0;
             double blend=wet*fx.Blend*.01,musicPower=0;
-            var ride=VocalBalance.Ride(mixVocal,r.VocalChannels,backing,at,musicFrames,mg,blend);
+            // Live pages share the whole take's reference and timeline. A new
+            // target on every page would reset the balance in mid-phrase.
+            if(blend>0&&mg>0&&settings.Voice>0)
+                r.PhraseBalance=preview?reference.PhraseBalance:VocalBalance.Phrases(mixVocal,r.VocalChannels,backing,at,musicFrames);
+            var ride=VocalBalance.Ride(mixVocal,r.VocalChannels,backing,at,musicFrames,mg,blend,
+                r.PhraseBalance,preview?clock-reference.From:0);
             double[] bass=new double[2],roomL=new double[1397],roomR=new double[1699];
             // Only the mixed vocal gets this correction. Keep the original
             // take, the separate mastered vocal and the instrumental intact.

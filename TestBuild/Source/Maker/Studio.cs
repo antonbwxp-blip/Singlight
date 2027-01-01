@@ -581,11 +581,18 @@ namespace Singlight {
     }
     if(CreateLive&&analyze&&Song.Lines.Count>0&&(!supplied||!Attachment.Timed)){
      Report(78,"Matching lyrics to the recorded voice");
-     VocalAlignment.Create(this,lang,heard,null,measured);
+     var edits=VocalAlignment.Create(this,lang,heard,null,measured);
+     KeepGates(W("back.pcm"),W("mix.pcm"),edits);
+     if(edits.Count>0)Song.Report+=" Kept "+edits.Count+" rhythmic effects after vocal endings.";
     }
     if(Duets&&Song.Lines.Count>1){
      Report(78,"Comparing vocal ranges and tone");
      Song.Report+=SafeFiles.Retry("Comparing singers",W("speech.raw"),()=>Duet.Label(Song.Lines,W("speech.raw"),Cancel),Cancel)?"Two voice groups suggested. Review A and B. ":"";
+    }
+    if(analyze&&CreateLive&&Song.Lines.Count>1&&(!supplied||!Attachment.Timed)){
+     var edits=VocalAlignment.ReviewTails(Song,VocalClock.RawLevels(W("speech.raw"),Cancel));
+     KeepGates(W("back.pcm"),W("mix.pcm"),edits);
+     if(edits.Count>0)Song.Report+=" Kept "+edits.Count+" rhythmic effects after vocal endings.";
     }
     int replies=KeepReplies(Song,W("back.pcm"),W("voice.pcm"),Cancel,W("clean.pcm"));
     if(replies>0){
@@ -602,6 +609,29 @@ namespace Singlight {
     SafeFiles.Retry("Preparing waveform",Song.PathFor("Wave.dat"),()=>{SaveWave();return true;},Cancel);
     Report(79,"Saving "+Song.Lines.Count+" lines to the project");Song.Save();
    }finally{Cleanup(Work);}
+  }
+  // Return only the effect between the final vocal and the decay.
+  // Crossfade to the aligned mix rather than adding a second backing.
+  internal static void KeepGates(string bed,string mix,List<Tuple<double,double>> edits){
+   if(edits.Count==0)return;
+   using(var b=File.Open(bed,FileMode.Open,FileAccess.ReadWrite))
+   using(var m=File.OpenRead(mix)){
+    foreach(var cut in edits){
+     long start=(long)Math.Round(cut.Item1*44100)*4;
+     int n=(int)Math.Round((cut.Item2-cut.Item1)*44100);
+     if(n<4410||start<0||start+4L*n>Math.Min(b.Length,m.Length))continue;
+     var data=new byte[n*4];var bg=new short[n*2];var full=new short[n*2];
+     m.Position=b.Position=start;
+     ReadBlock(b,data,data.Length);Buffer.BlockCopy(data,0,bg,0,data.Length);
+     ReadBlock(m,data,data.Length);Buffer.BlockCopy(data,0,full,0,data.Length);
+     for(int i=0;i<n;i++){
+      double u=Math.Min(1,Math.Min(i/661.5,(n-1-i)/2646.0));
+      double a=u*u*(3-2*u);
+      for(int j=2*i;j<=2*i+1;j++)bg[j]=(short)Math.Round(bg[j]+a*(full[j]-bg[j]));
+     }
+     Buffer.BlockCopy(bg,0,data,0,data.Length);b.Position=start;b.Write(data,0,data.Length);
+    }
+   }
   }
   // Work on the temporary lossless stems before the first MP3 encode.
   // Keep the separate singer intact for pitch guidance and a cappella mode.

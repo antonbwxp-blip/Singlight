@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -10,7 +11,77 @@ namespace VoiceRoom {
     float Read();
     void Set(float db);
  }
+ internal interface ISoundSwitch : IDisposable {bool Muted{get;set;}}
  internal sealed class WindowsMic : IMicGain {
+    // The default render device's System Sounds session is separate from
+    // both Singlight's audio session and the endpoint master volume.
+    [ComImport,Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISessions {
+        void GetAudioSessionControl();
+        void GetSimpleAudioVolume();
+        void GetSessionEnumerator(out ISessionList list);
+    }
+    [ComImport,Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISessionList {
+        void GetCount(out int count);
+        void GetSession(int index,[MarshalAs(UnmanagedType.IUnknown)]out object control);
+    }
+    [ComImport,Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISessionControl2 {
+        void GetState(out int state);
+        void GetDisplayName();void SetDisplayName();void GetIconPath();void SetIconPath();
+        void GetGroupingParam();void SetGroupingParam();void RegisterAudioSessionNotification();
+        void UnregisterAudioSessionNotification();void GetSessionIdentifier();void GetSessionInstanceIdentifier();
+        void GetProcessId();
+        // S_FALSE is also a successful HRESULT. Only S_OK is System Sounds.
+        [PreserveSig] int IsSystemSoundsSession();
+    }
+    [ComImport,Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISessionVolume {
+        void SetMasterVolume();void GetMasterVolume();
+        void SetMute([MarshalAs(UnmanagedType.Bool)]bool mute,IntPtr context);
+        void GetMute([MarshalAs(UnmanagedType.Bool)]out bool mute);
+    }
+    sealed class SoundSwitch : ISoundSwitch {
+        internal ISessionVolume Volume;
+        public bool Muted {
+            get{bool value;Volume.GetMute(out value);return value;}
+            set{Volume.SetMute(value,IntPtr.Zero);}
+        }
+        public void Dispose(){if(Volume!=null)Marshal.ReleaseComObject(Volume);Volume=null;}
+    }
+    internal static ISoundSwitch SystemSounds(){
+        IDevices devices=null;IEndpoint device=null;object manager=null;ISessionList list=null;
+        try{
+            devices=(IDevices)new Enumerator();
+            devices.GetDefaultAudioEndpoint(0,0,out device);
+            Guid iid=typeof(ISessions).GUID;
+            device.Activate(ref iid,23,IntPtr.Zero,out manager);
+            ((ISessions)manager).GetSessionEnumerator(out list);
+            int count;list.GetCount(out count);
+            for(int i=0;i<count;i++){
+                object item=null;
+                try{
+                    list.GetSession(i,out item);
+                    var control=(ISessionControl2)item;
+                    if(control.IsSystemSoundsSession()!=0)continue;
+                    int state;control.GetState(out state);
+                    if(state==2)continue; // expired
+                    var result=new SoundSwitch{Volume=(ISessionVolume)item};
+                    item=null;
+                    return result;
+                }catch(COMException){ /* a session may disappear during enumeration */ }
+                finally{if(item!=null)Marshal.ReleaseComObject(item);}
+            }
+            return null;
+        }finally{
+            if(list!=null)Marshal.ReleaseComObject(list);
+            if(manager!=null)Marshal.ReleaseComObject(manager);
+            if(device!=null)Marshal.ReleaseComObject(device);
+            if(devices!=null)Marshal.ReleaseComObject(devices);
+        }
+    }
+
     [ComImport,Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
     class Enumerator {}
     [ComImport,Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -154,8 +225,90 @@ namespace VoiceRoom {
         finally{input.Dispose();changed=false;}
     }
  }
+ // The existing observer owns the session mute. It waits for the actual
+ // application process as well as Stop, so a crash still releases the mute.
+ internal sealed class RecordingQuiet : IDisposable {
+    readonly EventWaitHandle begin,end,ok,failed;
+    static RecordingQuiet client;
+    static EventWaitHandle Signal(string id,string name){
+        return new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\SinglightSounds-"+id+name);
+    }
+    internal RecordingQuiet(string id){
+        begin=Signal(id,"-begin");end=Signal(id,"-end");
+        ok=Signal(id,"-ok");failed=Signal(id,"-failed");
+    }
+    public void Dispose(){begin.Dispose();end.Dispose();ok.Dispose();failed.Dispose();}
+    internal static void Prepare(string id){
+        try{client=new RecordingQuiet(id);}catch(Exception){client=null;}
+    }
+    internal static bool Request(bool mute){
+        return client!=null&&client.Send(mute);
+    }
+    bool unavailable;
+    internal bool Send(bool mute){
+        if(unavailable)return false;
+        try{
+            (mute?begin:end).Set();
+            int result=WaitHandle.WaitAny(new WaitHandle[]{ok,failed},750);
+            if(result!=WaitHandle.WaitTimeout)return result==0;
+            // Cancel a late start and never interpret a stale reply as the
+            // next recording's acknowledgement.
+            end.Set();
+        }catch(Exception){}
+        unavailable=true;return false;
+    }
+    internal static Thread Observe(string id,IntPtr process){
+        var worker=new Thread(delegate(){
+            try{
+                using(var quit=new ManualResetEvent(false))
+                using(var channel=new RecordingQuiet(id)){
+                    quit.SafeWaitHandle=new Microsoft.Win32.SafeHandles.SafeWaitHandle(process,false);
+                    channel.Serve(quit,WindowsMic.SystemSounds);
+                }
+            }catch(Exception ex){System.Diagnostics.Trace.WriteLine("Windows sounds unavailable: "+ex.Message);}
+        });
+        worker.IsBackground=true;worker.SetApartmentState(ApartmentState.MTA);
+        worker.Start();return worker;
+    }
+    internal void Serve(WaitHandle quit,Func<ISoundSwitch> open){
+        ISoundSwitch owned=null;
+        var wait=new WaitHandle[]{quit,begin,end};
+        try{
+            while(true){
+                int action=WaitHandle.WaitAny(wait);
+                if(action==0)return;
+                try{
+                    if(action==1){
+                        if(owned==null){
+                            var session=open();
+                            if(session==null){failed.Set();continue;}
+                            try{
+                                if(!session.Muted){
+                                    session.Muted=true;
+                                    owned=session;
+                                }
+                            }finally{if(owned==null)session.Dispose();}
+                        }
+                    }else Restore(ref owned);
+                    ok.Set();
+                }catch(Exception){failed.Set();}
+            }
+        }finally{Restore(ref owned);}
+    }
+    static void Restore(ref ISoundSwitch owned){
+        if(owned==null)return;
+        if(owned.Muted)owned.Muted=false;
+        owned.Dispose();owned=null;
+    }
+ }
  internal partial class Studio {
     string micWarning;
+    bool quietRequested;
+    void RestoreSounds(){
+        if(!quietRequested)return;
+        quietRequested=false;
+        if(!RecordingQuiet.Request(false))micWarning="Check System Sounds in the Windows volume mixer. Singlight could not confirm restoration.";
+    }
     bool recordingWithSpeakers;
     void InitMic(){
         var speakers=Get<CheckBox>("RecordingWithSpeakers");
@@ -180,6 +333,12 @@ namespace VoiceRoom {
             }else RefreshMic(true);
             if(!persisted)Say("Speaker setting changed for this session only.");
         };
+        var quiet=Get<CheckBox>("QuietWindows");
+        quiet.IsChecked=Preferences.Data.QuietWindows;
+        quiet.Click+=delegate{
+            Preferences.Data.QuietWindows=quiet.IsChecked==true;
+            if(!Preferences.Save())Say("Windows sound setting changed for this session only.");
+        };
         var skip=Get<CheckBox>("SkipLongIntros");
         skip.IsChecked=Preferences.Data.SkipLongIntros;
         skip.Click+=delegate{
@@ -203,6 +362,7 @@ namespace VoiceRoom {
     }
     void RefreshMic(bool idle){
         Get<CheckBox>("RecordingWithSpeakers").IsEnabled=idle&&!ToolsOpen;
+        Get<CheckBox>("QuietWindows").IsEnabled=idle;
         Get<CheckBox>("SkipLongIntros").IsEnabled=idle;
         Get<CheckBox>("SkipLongInstrumentals").IsEnabled=idle;
         var box=Get<CheckBox>("AutoMic");box.IsEnabled=idle;

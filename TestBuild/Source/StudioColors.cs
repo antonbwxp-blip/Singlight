@@ -148,7 +148,7 @@ namespace VoiceRoom {
     internal static readonly Look LegacyBlack=new Look("Black","000000 060101 020000 0C0202 100302 3C120F 240A08 210907 75241F  B60C1C B20C1B  6A211C DC383C 100303  B10C1C 000000 050101 A83C32  461512 D3363A D03539 220A08",pending:"C60A1C",accentText:"B60C1C",leadIn:"6A0A0B");
     static Look MonoWhite(){
         var look=new Look("Mono White","D4D4D4 E9E9E9 CDCDCD D3D3D3 E9E9E9 C2C2C2 D3D3D3 CACACA CECECE 7C7C7C 747474 A7A7A7 3B3B3B C0C0C0 909090 747474 C4C4C4 AAAAAA 757575 874242 6D6D6D D0D0D0",
-            pending:"949494",accentText:"8E8E8E",leadIn:"595959",recordPaper:"CBC9C9",recordLogo:"B1B1B1",playedInk:"BABABA",vinyl:"E9E9E9");
+            pending:"949494",accentText:"8E8E8E",leadIn:"595959",recordPaper:"CBC9C9",recordLogo:"B1B1B1",playedInk:"B1B1B1",vinyl:"E9E9E9");
         look.Colors["RecordingLight"]=(Color)ColorConverter.ConvertFromString("#AB3C42");
         look.Colors["RecordingOff"]=(Color)ColorConverter.ConvertFromString("#686868");
         look.Colors["LivePreview"]=(Color)ColorConverter.ConvertFromString("#C1C0C0");
@@ -172,7 +172,7 @@ namespace VoiceRoom {
         look.Colors["UiSubtle"]=(Color)ColorConverter.ConvertFromString("#808080");
         look.Colors["UiAccent"]=(Color)ColorConverter.ConvertFromString("#A7A7A7");
         look.Colors["UiSecond"]=(Color)ColorConverter.ConvertFromString("#8E8E8E");
-        look.Colors["UiAccentText"]=(Color)ColorConverter.ConvertFromString("#8A8A8A");
+        look.Colors["UiAccentText"]=(Color)ColorConverter.ConvertFromString("#404040");
         look.Colors["FolderIcon"]=(Color)ColorConverter.ConvertFromString("#4F4F4F");
         look.Colors["ButtonText"]=(Color)ColorConverter.ConvertFromString("#4F4F4F");
         look.Colors["TabHighlight"]=(Color)ColorConverter.ConvertFromString("#E9E9E9");
@@ -792,9 +792,15 @@ namespace VoiceRoom {
     void InitAppearance(){
         ThemePalette.PreserveCustomNames(Preferences.Data);
         var picker=Pick("AppColors");
+        var showHellscape=Get<System.Windows.Controls.CheckBox>("ShowHellscapeTheme");
+        showHellscape.IsChecked=!Preferences.Data.HideHellscape;
+        // Filter before grouping so the selected index is shared by the picker,
+        // customization and removal. Hidden names still belong to their owners.
+        Func<StudioColors.Look[]> choices=()=>ThemePalette.Schemes()
+            .Where(x=>Preferences.Data.ThemeVisible(x.Item.Name)).ToArray();
         var saved=Preferences.Data.Appearance;
         if(saved=="White")saved="Mono White";
-        var schemes=ThemePalette.Schemes();
+        var schemes=choices();
         int index=Array.FindIndex(schemes,x=>x.Item.Name==saved);
         if(index<0)index=Array.FindIndex(schemes,x=>x.Item.Name==StudioColors.DefaultName);
         var remove=Btn("DeleteTheme");
@@ -840,6 +846,24 @@ namespace VoiceRoom {
             FollowArtist();
             if(!Preferences.Save())Say("The color scheme changed for this session only.");
         };
+        showHellscape.Click+=delegate{
+            var prefs=Preferences.Data;
+            prefs.HideHellscape=showHellscape.IsChecked!=true;
+            var prior=schemes.FirstOrDefault(x=>x.Item.Name==prefs.Appearance);
+            schemes=choices();
+            int next=Array.FindIndex(schemes,x=>x.Item.Name==prefs.Appearance);
+            bool switchTheme=next<0;
+            if(switchTheme){
+                next=Array.FindIndex(schemes,x=>x.Item.Name==StudioColors.DefaultName);
+                prefs.Appearance=schemes[next].Item.Name;
+            }else if(prior!=null)schemes[next]=prior; // Keep the current Artist Colors palette.
+            populate(next);
+            if(switchTheme){
+                PreviewAppearance(ThemePalette.Saved(schemes[next]));
+                FollowArtist();
+            }
+            if(!Preferences.Save())Say("Theme visibility changed for this session only.");
+        };
         Get<System.Windows.Controls.Primitives.Popup>("SettingsPopup").Closed+=delegate{resetDelete();};
         remove.Click+=delegate{
             int i=picker.SelectedIndex;if(i<0)return;
@@ -860,7 +884,7 @@ namespace VoiceRoom {
                 Label("DeleteThemePrompt").Text="Couldn’t save your settings. The theme is still in your list.";
                 return;
             }
-            schemes=ThemePalette.Schemes();
+            schemes=choices();
             int next=Array.FindIndex(schemes,x=>x.Item.Name==Preferences.Data.Appearance);
             populate(next);
             PreviewAppearance(ThemePalette.Saved(schemes[next]));
@@ -883,7 +907,7 @@ namespace VoiceRoom {
             editor.Show(savedChanges=>{
                 editingArtist=false;
                 if(savedChanges){
-                    schemes=ThemePalette.Schemes();
+                    schemes=choices();
                     int selected=Array.FindIndex(schemes,x=>x.Item.Name==Preferences.Data.Appearance);
                     if(selected>=0)i=selected;
                     populate(i);

@@ -1,4 +1,6 @@
-Singlight Studio 3.1.531 TEST
+Singlight Studio 3.1.544 TEST
+
+Vocal blend now follows the backing through quiet verses and louder choruses. Open Vocal studio, choose Essentials and adjust Vocal blend while listening to Mix. To silence Windows system alerts during a take, turn on Mute Windows sounds while recording in Settings. Singlight restores the previous mute state when you stop. In Lyric graphics, Hellscape now has its own pentagram size control. The round cue ball grows a little less on intense notes.
 
 Choose Hellscape in Settings for a volcanic landscape and glowing lyrics. The pentagram now spins 20% faster. Intense vocals light the tower's eye and shake the ground more gently. Open Lyric graphics in Record to set Earthquake from 0% to 100% of word shake. Right-click to reset to 60%. At 0% the ground stays still and the eye still glows. Artist Colors is now an official theme that matches the studio to each song's artwork.
 

@@ -58,7 +58,9 @@ namespace VoiceRoom {
         if(!unavailable&&!forceFallback){
             try{
                 if(renderer==null)renderer=new SceneGL();
-                double scale=density>0?density:Math.Min(1,Math.Min(1920/w,1080/h));
+                // Keep the stone relief at native resolution through 1440p in full screen.
+                double limit=scene==Hellscape?1440:1080;
+                double scale=density>0?density:Math.Min(1,Math.Min(limit*16/(9*w),limit/h));
                 int width=Math.Max(2,(int)Math.Round(w*scale)),height=Math.Max(2,(int)Math.Round(h*scale));
                 if(bitmap==null||bitmap.PixelWidth!=width||bitmap.PixelHeight!=height)
                     // The shader always outputs alpha 1. UHD pixels are already premultiplied.
@@ -105,7 +107,7 @@ namespace VoiceRoom {
         }
     }
 
-    // Concert.bin contains the scene stills followed by the unlit fortress.
+    // Concert.bin contains the scene stills followed by the unlit fortress and a surface normal map.
     static BitmapSource ReadArt(int index){
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Concert.bin"))
         using(var data=new BinaryReader(stream)){
@@ -265,8 +267,17 @@ namespace VoiceRoom {
                     glTexSubImage2D(Tex,0,0,0,w,h,0x80E1,Byte,data);
                     glTexParameteri(Tex,0x2802,0x812F);
                     glTexParameteri(Tex,0x2803,0x812F);
+                    // Poly Haven Rock 06, CC0. https://polyhaven.com/a/rock_06
+                    var rock=new FormatConvertedBitmap(ReadArt(Hellscape+2),PixelFormats.Bgra32,null,0);
+                    w=rock.PixelWidth;h=rock.PixelHeight;
+                    data=new byte[4*w*h];
+                    rock.CopyPixels(data,w*4,0);
+                    Texture(4,w,h,RGBA,null);
+                    glTexSubImage2D(Tex,0,0,0,w,h,0x80E1,Byte,data);
+                    Load<Id>("GenerateMipmap")(Tex);
+                    glTexParameteri(Tex,0x2801,0x2703); // Trilinear filtering in the distance.
                 }
-                sample(get(p,"fortress"),3);
+                sample(get(p,"fortress"),3);sample(get(p,"stoneNormals"),4);
             }
             sceneUniform=get(p,"sceneState");firstTint=get(p,"overlayA");secondTint=get(p,"overlayB");
             var names=new[]{"a","b","ink","sky"};
@@ -332,7 +343,40 @@ float stars(vec2 v,float size,float thresh){
  return step(thresh,r)*(.55+.45*sin(70.*r+tm*(.3+r)))*(.62*glow(d,30.)+.80*(1.-smoothstep(.003,.036,d)));
 }
  #if TRACK==8
- uniform sampler2D fortress;
+ uniform sampler2D fortress,stoneNormals;
+ // Map a scanned rock surface independently of the panorama's wide-screen stretch.
+ // The normal map uses OpenGL's positive-up convention. Light comes from the valley.
+ vec3 cliffRelief(vec2 uv,vec3 base,vec2 point,float side){
+  vec2 px=1./vec2(textureSize(fortress,0));
+  vec2 dx=vec2(px.x,0.),dy=vec2(0.,px.y);
+  vec3 l=textureLod(fortress,uv-dx,0.).rgb,r=textureLod(fortress,uv+dx,0.).rgb;
+  vec3 t=textureLod(fortress,uv-dy,0.).rgb,b=textureLod(fortress,uv+dy,0.).rgb;
+  vec3 mean=.25*(l+r+t+b);
+  vec3 detail=clamp(base-mean,-.26*base,.22*base);
+  // Fade out over the cloud bank and distant, smoke-covered ridges.
+  vec2 at=uv*vec2(textureSize(fortress,0));
+  float inset=min(at.x,2172.-at.x);
+  float crest=point.x<0.?
+      85.+.40*inset+57.*smoothstep(85.,125.,inset)+44.*smoothstep(350.,440.,inset):
+      121.+.37*inset+65.*smoothstep(95.,160.,inset)+86.*smoothstep(380.,480.,inset);
+  float rock=(1.-smoothstep(.03,.13,base.r-1.98*base.g))*smoothstep(crest,crest+45.,at.y);
+  float nearWall=1.-smoothstep(215.,508.,inset);
+  float ridge=smoothstep(.014,.12,abs(l.r-r.r)+abs(t.r-b.r)+abs(base.r-mean.r));
+  float weight=side*max(rock,ridge)*(.37+.63*nearWall)*smoothstep(crest-64.,crest-24.,at.y);
+  float lod=log2(float(textureSize(stoneNormals,0).x)/layoutPx.w);
+  vec2 q=point*3.8+vec2(.14,.77);
+  q+=.13*vec2(noise(q*3.1),noise(q*2.8+8.))+.022*base.r;
+  vec3 n=textureLod(stoneNormals,q,lod+1.65).xyz*2.-1.;
+  n-=textureLod(stoneNormals,q,lod+4.8).xyz*2.-1.;
+  vec3 chip=textureLod(stoneNormals,q.yx*2.87+.32,lod+3.21).yxz*2.-1.;
+  vec2 light=vec2(-sign(point.x)*.85,-.52);
+  // Bias the fine creases towards the illuminated edges of each column.
+  float face=dot(n.xy+.82*chip.xy,light);
+  face*=.38+.62*max(nearWall*rock,ridge);
+  float relief=clamp(1.12*face,-.49,.78);
+  vec3 lit=base*(1.+relief)+vec3(.084,.014,.002)*max(0.,relief);
+  return mix(base,lit+.65*detail,weight);
+ }
  // The iris sits directly in the carved aperture. Its light falls
  // off over the surrounding stone independently of the moving pupil.
  vec3 watchEye(vec2 p,vec3 stone,vec3 fire,vec3 hot,float aa){
@@ -430,14 +474,19 @@ void main(){
   float halfWidth=.5*layoutPx.x/layoutPx.w;
   float wall=abs(x);
   float u=wall/1.512;
-  if(halfWidth>.74&&wall>.30){
-   float span=halfWidth-.30;
-   float ratio=(.74-.30)/span;
-   float lateral=wall-.30;
-   u=(.30+lateral/(1.+(1./ratio-1.)*lateral/span))/1.512;
+  if(halfWidth>.74&&wall>.24){
+   // Put most of the extra width in the hazy valley. Keep the nearest
+   // basalt columns almost 1:1 and never fold the projection on ultrawide.
+   float span=halfWidth-.24;
+   float extra=halfWidth-.74;
+   float ease=min(extra*.74,.27);
+   float lateral=wall-.24;
+   u=(.24+lateral*(1.-(extra-ease)/span)-ease*smoothstep(0.,span,lateral))/1.512;
   }
   vec2 rockUV=vec2(.501+sign(x)*u,(y+.267)/.504);
   vec3 stone=textureLod(fortress,vec2(rockUV.x,abs(rockUV.y)),0.).rgb;
+  float cliffs=smoothstep(.14,.36,u)*smoothstep(.12,.24,rockUV.y);
+  if(cliffs>0.)stone=cliffRelief(rockUV,stone,p,cliffs);
   // Continue the sky above the spire without reflecting its tip.
   if(rockUV.y<.002){
    vec2 cloudUV=vec2(.457+u,.085+rockUV.y);
@@ -461,15 +510,36 @@ void main(){
  if(bed>0.){
   float depth=1./(.13+bed);
   vec2 ground=vec2(x*depth,depth)*vec2(3.,2.);
-  float drift=fb(ground*.7+vec2(.0,t*.044));
-  float crust=fb(ground*2.3+drift*3.+vec2(.0,t*.12));
-  float fissure=abs(fb(ground+drift*2.+crust*.38)-.49);
-  float lava=glow(fissure,23.)*smoothstep(.26,.7,drift)*(.57+.35*power);
-  vec3 floorCol=coal+fire*(.06+lava*1.32+.34*glow(bed,12.))+hot*lava*lava;
-  // The light from the gate breaks up on the molten surface.
+  // Broken cooling crust moves with the flow. The fine ripples filter out
+  // towards the horizon rather than flickering as they become subpixel.
+  vec2 flow=ground+vec2(0.,t*.047);
+  float drift=fb(flow*.65);
+  float crust=fb(flow*2.25+drift*2.9+vec2(.0,t*.012));
+  float footprint=depth*max(3.,depth*length(vec2(x*3.,2.)))/layoutPx.w;
+  float lod=log2(float(textureSize(stoneNormals,0).x)*.052*footprint);
+  vec3 normal=textureLod(stoneNormals,flow*.052,lod).xyz*2.-1.;
+  vec2 eddy=flow+vec2(drift*2.,drift*1.1)+crust*.43+normal.xy*.086;
+  vec3 grit=textureLod(stoneNormals,flow*.316,lod+2.60).xyz*2.-1.;
+  float folds=dot(grit.xy,vec2(.75,.46));
+  // Finer, torn fragments of cooled crust break up the hot channels.
+  float scaleNoise=textureLod(stoneNormals,flow*1.1+normal.xy*.05,lod+4.4).y-.5;
+  float shell=smoothstep(.035,.28,folds+scaleNoise*1.3)*smoothstep(.015,.047,bed);
+  float crack=abs(fb(eddy)-.49+.026*folds);
+  float heat=smoothstep(.23,.73,drift+.12*(crust-.5));
+  float seam=abs(fb(eddy*2.52+.28*normal.xy)-.54);
+  float channel=min(crack,seam*1.45+.018+.10*smoothstep(.03,.16,crack));
+  float width=.006+.023*heat;
+  float pool=1.-smoothstep(width*.28,width+.018+min(.018,footprint*.09),channel);
+  float core=pool*heat*smoothstep(.12,.56,crust+.21*folds);
+  core*=.91+.17*folds;
+  core*=1.-.89*shell;
+  float rim=glow(channel,20.)*(.16+.78*heat)*(1.-.64*shell);
+  float bounce=clamp(.57+normal.y*1.81+.80*(crust-.5)+1.26*folds+2.15*scaleNoise,.085,1.65);
+  vec3 floorCol=coal*(.45+bounce)+fire*((.16+rim*.72)*bounce+.23*glow(bed,12.));
+  floorCol+=(fire*(rim*.74+core*1.12)+hot*core*core*.85)*(.92+.18*power);
   float shimmer=noise(vec2(x*22.,bed*210.-t*.32));
-  float path=glow(x+.052*(crust-.5),41.)*glow(bed,12.);
-  floorCol+=(fire+.24*hot)*path*(.25+.56*shimmer+.36*crust)*(.78+.19*power);
+  float path=glow(x+.052*(crust-.5),32.)*glow(bed,11.);
+  floorCol+=(fire+.24*hot)*path*(.20+.55*shimmer+.32*crust+.21*bounce)*(.78+.19*power);
   float join=smoothstep(.002,.058,bed+.016*(crust-.5));
   col=mix(col,floorCol,join);
  }

@@ -208,6 +208,38 @@ namespace VoiceRoom {
         Check(!Singlight.VocalAlignment.Grid(new[]{0.0,.3,.9,1.2}),"nonuniform timing protected");
         Console.WriteLine("PASS isolated vocal release, sustained words, editable projects, protected marks and letter matching");
     }
+    sealed class MockSounds : ISoundSwitch {
+        internal bool Value,Disposed;
+        internal int Writes;
+        public bool Muted{get{return Value;}set{Writes++;Value=value;}}
+        public void Dispose(){Disposed=true;}
+    }
+    static void QuietChecks(){
+        var id=Guid.NewGuid().ToString("N");
+        using(var quit=new ManualResetEvent(false))
+        using(var app=new RecordingQuiet(id))
+        using(var observer=new RecordingQuiet(id)){
+            var channel=new MockSounds();
+            var worker=new Thread(delegate(){observer.Serve(quit,()=>channel);});
+            worker.IsBackground=true;worker.Start();
+            try{
+                Check(app.Send(true)&&channel.Value&&channel.Writes==1,"mute Windows sounds for take");
+                Check(app.Send(false)&&!channel.Value&&channel.Disposed&&channel.Writes==2,"restore on stop or abandoned start");
+                channel=new MockSounds{Value=true};
+                Check(app.Send(true)&&app.Send(false)&&channel.Value&&channel.Writes==0&&channel.Disposed,"preserve existing mute");
+                channel=null;
+                Check(!app.Send(true),"missing endpoint leaves sound unchanged");
+                channel=new MockSounds();
+                Check(app.Send(true)&&channel.Value,"subsequent recording after missing device");
+                channel.Value=false;
+                Check(app.Send(false)&&channel.Writes==1,"respect manual unmute");
+                channel=new MockSounds();
+                Check(app.Send(true)&&channel.Value,"record before unexpected exit");
+            }finally{quit.Set();Check(worker.Join(2000),"observer exit");}
+            Check(channel.Disposed&&!channel.Value&&channel.Writes==2,"restore on application exit");
+        }
+        Console.WriteLine("PASS recording alert mute, previous state, unavailable output and exit recovery");
+    }
     static void VocalBalanceChecks(){
         const int r=Audio.Rate;
         var voice=new float[2*r];
@@ -237,6 +269,26 @@ namespace VoiceRoom {
         var late=VocalBalance.Ride(voice,2,backing,r-241,r,1,1);
         Check(VocalBalance.Gain(late,r-1)==1&&VocalBalance.Gain(late,-1)==1,"offset beyond accompaniment");
         Console.WriteLine("PASS abrupt vocal attacks, stereo link, phrase balance, offsets and quiet vocals");
+        // A constant singer over three backing levels, then a long room tail.
+        var lead=new float[8*r];var bed=new float[18*r];
+        for(int i=0;i<lead.Length;i++){
+            double tone=Math.Sin(2*Math.PI*500*i/r);
+            lead[i]=(float)(tone*(i<6*r?.09:.003));
+            bed[2*(i+r)]=bed[2*(i+r)+1]=(float)(tone*(i<2*r?.04:i<4*r?.1:.22));
+        }
+        var phrases=VocalBalance.Phrases(lead,1,bed,r,9*r);
+        var curve=VocalBalance.Ride(lead,1,bed,r,9*r,1,.4,phrases);
+        Check(VocalBalance.Gain(curve,r)<.8&&VocalBalance.Gain(curve,5*r)>1.2,"follow arrangement in both directions");
+        var entranceOnly=VocalBalance.Ride(lead,1,bed,r,9*r,1,.4);
+        Check(Math.Abs(VocalBalance.Gain(curve,3*r)-VocalBalance.Gain(entranceOnly,3*r))<.01,"neutral phrase retains entrance control");
+        Check(VocalBalance.Gain(curve,7*r)==VocalBalance.Gain(entranceOnly,7*r),"no lift in quiet gap");
+        var jumps=curve.Zip(curve.Skip(1),(a,b)=>Math.Abs(a-b)).ToArray();
+        Check(curve.All(g=>g>.5&&g<1.6)&&jumps.Max()<.015,"smooth bounded phrase ride "+jumps.Max()+" at "+Array.IndexOf(jumps,jumps.Max())+" range "+curve.Min()+" "+curve.Max());
+        Check(VocalBalance.Ride(lead,1,bed,r,9*r,1,0,phrases)==null,"phrase balance off");
+        Check(VocalBalance.Phrases(lead,1,new float[16*r],0,8*r)==null&&VocalBalance.Phrases(new float[8*r],1,bed,-r,9*r)==null,"no balance from missing source");
+        var page=VocalBalance.Ride(lead.Skip(4*r).Take(2*r).ToArray(),1,bed,5*r,9*r,1,.4,phrases,4*r);
+        Check(Math.Abs(VocalBalance.Gain(page,r)-VocalBalance.Gain(curve,5*r))<1e-6,"preview uses take-wide phrase position");
+        Console.WriteLine("PASS phrase balance, preview continuity, rests and blend bypass");
     }
     static void ReleaseAndRoomChecks(){
         const int r=Audio.Rate;
@@ -949,6 +1001,7 @@ namespace VoiceRoom {
         EntranceChecks();
         PlaybackChecks();
         LyricGateChecks();ReleaseAndRoomChecks();
+        QuietChecks();
         VocalBalanceChecks();
         VocalTimingChecks();
         WordChecks();ParagraphChecks();

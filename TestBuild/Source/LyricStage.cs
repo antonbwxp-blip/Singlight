@@ -694,6 +694,10 @@ namespace VoiceRoom {
             var hot=new LinearGradientBrush(Blend(ink,Color.FromRgb(255,216,111),.85),rim.Color,90);
             dc.DrawGeometry(null,new Pen(new SolidColorBrush(Color.FromArgb(108,255,48,0)),.31){LineJoin=PenLineJoin.Round},star);
             dc.DrawGeometry(null,new Pen(hot,.148){LineJoin=PenLineJoin.Round},star);
+            // One hotter point makes the rotation legible at cue size.
+            var spark=new Point(0,1);
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(120,255,91,12)),null,spark,.33,.33);
+            dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(255,229,139)),null,spark,.175,.175);
         }
         var image=new DrawingImage(art);
         image.Freeze();
@@ -792,13 +796,13 @@ namespace VoiceRoom {
             filament=new Pen(new SolidColorBrush(c),.105){LineJoin=PenLineJoin.Round};filament.Freeze();
             reflection=new Pen(new SolidColorBrush(shade),.081){LineJoin=PenLineJoin.Round};reflection.Freeze();
         }
-        void DrawBall(DrawingContext dc,Point center,double rx,double ry,double soft,double strands,double time){
+        void DrawBall(DrawingContext dc,Point center,double rx,double ry,double soft,double strands,double time,double turn){
             if(rx<=0||ry<=0)return;
             if(stage.backdrop.IsHellscape){
                 if(pentagram==null)pentagram=Pentagram(tintColor);
-                // Leave room for the open star at small sizes. Anchor its lower
-                // rim to the same moving contact point as the round cue.
-                double scaleFactor=2.48+.95*Fade((1-Preferences.Data.CueBallPercent*.01)/.5);
+                // Use a fixed artwork scale so doubling the slider doubles the star.
+                // Keep the lower rim on the same contact point as the round cue.
+                const double scaleFactor=2.48;
                 double x=rx*scaleFactor,y=ry*scaleFactor;
                 center.Y+=ry-y*1.08;
                 if(strands>0){
@@ -810,10 +814,10 @@ namespace VoiceRoom {
                     dc.Pop();dc.Pop();
                 }
                 dc.PushOpacity(1-.38*soft);
-                // 54 degrees per second of song time. Rotate before
+                // Use the song clock so seeks and exports match playback. Rotate before
                 // applying the landing squash so the rim never wobbles.
                 var pose=Matrix.Identity;
-                pose.Rotate((time%20)*54);
+                pose.Rotate(turn);
                 pose.Scale(x,y);
                 pose.Translate(center.X,center.Y);
                 dc.PushTransform(new MatrixTransform(pose));
@@ -828,6 +832,8 @@ namespace VoiceRoom {
             double small=Fade((1-Preferences.Data.CueBallPercent*.01)/.5);
             double spread=Fade(strands/.86);
             double scale=1+(1.23+1.08*small)*spread;
+            // Ease the outer strands down by up to 8% on the strongest notes.
+            scale*=1-.08*Fade(2*spread-1);
             double core=1-.30*spread;
             center.Y-=ry*(scale-1);
             if(soft>0){
@@ -856,6 +862,15 @@ namespace VoiceRoom {
         }
         internal static double Fraction(PartWord w,double time){
             return Math.Max(0,Math.Min(1,(time-w.Start)/Math.Max(.000001,w.End-w.Start)));
+        }
+        // A steady spin plus a bounded roll as the cue crosses each word.
+        // Keep the phase continuous even when a word is very short.
+        internal static double Roll(PartWord word){
+            return Math.Max(0,Math.Min(128,(word.End-word.Start)*160));
+        }
+        internal static double Angle(PartWord word,double now,double prior,bool rtl){
+            double turn=180*now+prior+Roll(word)*Fraction(word,now);
+            return (rtl?-1:1)*(turn%360);
         }
         internal static double WordX(PartWord w,Rect box,double time,bool rtl){
             double f=Fraction(w,time);
@@ -973,7 +988,7 @@ namespace VoiceRoom {
             if(i<row.First||i>row.Last||row.Line.Opacity<=0||now>=w.End||lead>Singlight.Timing.LyricLead||now<s.revealAt[i]||!Target(i,out box))return;
             Tint(s.RoleInk(w.Role));
             bool motion=SystemParameters.ClientAreaAnimation;
-            double ballScale=Preferences.Data.CueBallPercent*.01;
+            double ballScale=(s.backdrop.IsHellscape?Preferences.Data.StarSize:Preferences.Data.CueBallPercent)*.01;
             double em=box.Height*.77,r=Math.Max(1.85,Math.Min(3.55,em*.086))*ballScale;
             bool rtl=s.sweep.StartPoint.X==1;
             var aim=Aim(row,i,box,now,rtl);
@@ -1039,7 +1054,8 @@ namespace VoiceRoom {
                 cx+=offset.X;cy+=offset.Y;
             }
             dc.PushOpacity(row.CueOpacity);
-            DrawBall(dc,new Point(cx,cy),r*(1-.04*arc+.15*impact),ry,soft,strands,motion?now:0);
+            DrawBall(dc,new Point(cx,cy),r*(1-.04*arc+.15*impact),ry,soft,strands,motion?now:0,
+                motion&&s.backdrop.IsHellscape?Angle(w,now,s.rollBefore[i],rtl):0);
             dc.Pop();
         }
     }
@@ -2485,7 +2501,8 @@ namespace VoiceRoom {
         var choice=LyricFontChoice.Current;
         var font=choice==null?null:choice.Bundled;
         double size=score.Size*scale;
-        textSize=Math.Max(12,Math.Min(130,size*(font==null?1:font.Scale)));
+        double faceScale=font==null?1:font.Scale;
+        textSize=Math.Max(12,Math.Min(130,size*faceScale));
         lineWeight=font!=null?font.At((int)Math.Round(size)):LiveControls?FontWeights.Normal:FontWeights.SemiBold;
         if(RecordViewer){
             // Keep the scene and vinyl on their own surfaces so moving text
@@ -2496,8 +2513,18 @@ namespace VoiceRoom {
             }
             phraseStart=new bool[display.Words.Length];
             measured=new bool[display.Words.Length];
-            extraHeight=Math.Max(0,textSize*family.LineSpacing-54);
-            lyrics.Height=186+2*extraHeight;
+            // The record, Viewbox and both row centers use the song's 100%
+            // layout. Only the glyphs and their word wrapping follow +/-.
+            double baseSize=Math.Max(12,Math.Min(130,score.Size*faceScale));
+            double maxSize=Math.Min(130,baseSize*1.8);
+            // The normal pitch is 65 units. Reserve enough for descenders
+            // above the next line's capitals even at maximum magnification.
+            extraHeight=Math.Max(0,Math.Max(baseSize*family.LineSpacing-54,maxSize*1.08-65));
+            // Leave half a maximum-size line below the lower center, even
+            // with the position slider all the way down. The two rows then
+            // stay the same size through a handoff, including after reflow.
+            double maxLine=maxSize*family.LineSpacing;
+            lyrics.Height=Math.Max(186+2*extraHeight,155+1.5*extraHeight+maxLine*.5+1);
         }
         holder.Visibility=style==VideoStyle.NoLyrics?Visibility.Collapsed:Visibility.Visible;
         countSlot.Visibility=Karaoke?Visibility.Visible:Visibility.Collapsed;
@@ -2511,6 +2538,7 @@ namespace VoiceRoom {
         mine.Light(0);second.Light(0);
         lyrics.Children.Clear();leaving=finished=active=coming=prepared=null;
         Place();
+        InvalidateArrange();
     }
     internal void PreviewPalette(bool preview=true){
         if(score==null)return;
@@ -2654,7 +2682,7 @@ namespace VoiceRoom {
     }
     // Measure rests on the complete score. Filtering out the other singer
     // must not turn a sung verse into an instrumental break.
-    double[] revealAt;
+    double[] revealAt,rollBefore;
     double[] fadeLead;
     double WaitingOpacity{get{return room.Visibility==Visibility.Visible||tv.Visibility==Visibility.Visible?.48:.15;}}
     const double ShortRest=1.5,LongLead=4;
@@ -2664,6 +2692,9 @@ namespace VoiceRoom {
     void PrepareEntrances(){
         revealAt=new double[display.Words.Length];
         fadeLead=new double[revealAt.Length];
+        rollBefore=new double[revealAt.Length];
+        for(int i=1;i<rollBefore.Length;i++)
+            rollBefore[i]=(rollBefore[i-1]+CueLight.Roll(display.Words[i-1]))%360;
         int visible=0;
         double priorEnd=0,shownEnd=0,earliest=double.NegativeInfinity;
         foreach(var w in score.Words){
@@ -2736,7 +2767,8 @@ namespace VoiceRoom {
         row.ContentHeight=line.DesiredSize.Height;
         if(line.TextWrapping==TextWrapping.Wrap)
             row.ContentHeight-=Math.Max(0,line.LineHeight-line.FontFamily.LineSpacing*line.FontSize);
-        row.Zoom=Math.Min(1,Math.Min((WidthUnits-12)/Math.Max(1,line.DesiredSize.Width),(74+extraHeight)/Math.Max(1,row.ContentHeight)));
+        double lineCapacity=RecordViewer?74+Math.Max(0,textSize*family.LineSpacing-54):74;
+        row.Zoom=Math.Min(1,Math.Min((WidthUnits-12)/Math.Max(1,line.DesiredSize.Width),lineCapacity/Math.Max(1,row.ContentHeight)));
         // Scale after fitting so long and wrapped lines get the same margins.
         if(style==VideoStyle.Lyrics)row.Zoom*=.78;
         if(effects||showBall||outerGlow&&!complete){

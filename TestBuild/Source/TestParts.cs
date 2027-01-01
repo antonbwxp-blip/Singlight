@@ -15,7 +15,80 @@ namespace VoiceRoom {
     internal static void Must(bool b,string what){if(!b)throw new Exception(what);}
     internal static string[] files;
     static string[] search(string path){return Directory.GetFiles(path,"*.singlight",SearchOption.AllDirectories);}
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool DrawIconEx(IntPtr dc,int x,int y,IntPtr icon,int w,int h,uint frame,IntPtr brush,uint flags);
+    static void CheckTaskbarColor(int size,string name){
+        var cursor=TaskbarCursor.LoadHand(size,name);
+        Must(cursor!=IntPtr.Zero,"load full-color taskbar cursor");
+        try{
+            using(var bitmap=new System.Drawing.Bitmap(size,size,System.Drawing.Imaging.PixelFormat.Format24bppRgb)){
+                using(var g=System.Drawing.Graphics.FromImage(bitmap)){
+                    g.Clear(System.Drawing.Color.FromArgb(35,29,29));
+                    var dc=g.GetHdc();
+                    try{Must(DrawIconEx(dc,0,0,cursor,size,size,0,IntPtr.Zero,3),"draw taskbar cursor");}
+                    finally{g.ReleaseHdc(dc);}
+                }
+                int red=0,peak=0;
+                for(int y=0;y<size;y++)for(int x=0;x<size;x++){
+                    var pixel=bitmap.GetPixel(x,y);
+                    peak=Math.Max(peak,(int)pixel.R);
+                    if(pixel.R>100&&pixel.R>pixel.G*1.4)red++;
+                }
+                Must(peak>=175&&peak<=200&&red>size*size/10&&bitmap.GetPixel(0,size-1).R==35,"subdued red hand and transparent corners");
+            }
+        }finally{TaskbarCursor.DestroyCursor(cursor);}
+    }
+    static void LeadChecks(){
+        var p=new Project{Duration=10,LyricSource="Automatic transcription"};
+        var l=new Line(1,3,"High in the air"){EstimatedMarks=true,Marks=new[]{0.0,.6,.7,.8}};
+        var m=new Line(4,6,"Take an SOS"){EstimatedMarks=true,Marks=new[]{0.0,.26,.34}};
+        p.Lines.Add(l);p.Lines.Add(m);
+        var h="HAXIKINAS".Select((a,i)=>new VocalAlignment.Peak{Letter=a,Confidence=.9,
+            Time=new[]{1.08,1.65,1.77,2.27,4.22,4.30,4.34,4.60,4.64}[i]}).ToArray();
+        var file=Path.GetTempFileName();
+        try{
+            Action<double> tone=at=>{
+                using(var f=new BinaryWriter(File.Create(file)))for(int i=0;i<48000;i++)
+                    f.Write((short)(5200*Math.Sin(2*Math.PI*(i<at*16000?550:150)*i/16000)));
+            };
+            tone(0);
+            Must(VocalAlignment.ReviewLead(p,h,file)==1&&l.A==1&&m.Marks[1]<.14&&m.Marks[2]==.26,"hold real onset, unmerge article");
+            tone(1.62);l.Check="Edited";
+            Must(VocalAlignment.ReviewLead(p,h,file)==0,"lead edit retained");
+            l.Check="Aligned";
+            Must(VocalAlignment.ReviewLead(p,h,file)==1&&l.A==1.6&&Math.Abs(l.A+l.Marks[1]*(l.B-l.A)-2.2)<.0001&&
+                VocalAlignment.ReviewLead(p,h,file)==0,"separate high intro, preserve following words");
+        }finally{File.Delete(file);}
+        Console.WriteLine("PASS vocal register transition and article before letter names");
+        p.Lines.Clear();
+        var e=new double[600];
+        for(int j=0;j<2;j++){
+            int k=50+250*j;
+            p.Lines.Add(new Line(k*.02,k*.02+2.84,"In the air"){Marks=new[]{0.0,.2,.35},EstimatedMarks=true});
+            for(int i=k;i<k+135;i++)e[i]=.08;
+            for(int i=0;i<3;i++)e[k+108+i*9]=.005;
+        }
+        e[408]=.08;
+        Must(VocalAlignment.ReviewTails(p,e).Count==0,"single stutter is insufficient");
+        e[408]=.005;
+        Must(VocalAlignment.ReviewTails(p,e).Count==2&&Math.Abs(p.Lines[0].B-3.17)<.001&&
+            VocalAlignment.ReviewTails(p,e).Count==0,"separate matching gated repeats once");
+        Must(HellscapeCursor.FrameHit(2)&&HellscapeCursor.FrameHit(15)&&!HellscapeCursor.FrameHit(1),"non-client cursor only");
+        Console.WriteLine("PASS repeated gated vocal effects and Hellscape window frame");
+        p.Lines.Clear();
+        e=Enumerable.Repeat(.1,600).ToArray();
+        var gaps=new List<VocalAlignment.Peak>();
+        for(int i=0;i<3;i++){
+            p.Lines.Add(new Line(i*3,i*3+2,"In a moment"){Marks=new[]{0.0,.3,.48},EstimatedMarks=true});
+            e[i*150+25]=.02;
+            gaps.Add(new VocalAlignment.Peak{Letter='|',Time=i*3+.5,Confidence=.8});
+        }
+        Must(VocalAlignment.ReviewLead(p,gaps.ToArray(),null,e)==3&&p.Lines.All(r=>Math.Abs(2*r.Marks[2]-.53)<.001)
+            &&VocalAlignment.ReviewLead(p,gaps.ToArray(),null,e)==0,"repeat-specific pickup");
+        Console.WriteLine("PASS repeated short articles follow each performance");
+    }
     static void OnsetChecks(){
+        LeadChecks();
         var p=new Project{Hash=new string('A',64),Duration=5};
         var e=Enumerable.Range(0,250).Select(i=>i%25<12?.01:.10).ToArray();
         var track=OnsetNet.Extract(p,e,new[]{1.0},true);
@@ -930,6 +1003,17 @@ namespace VoiceRoom {
         var official=new[]{"Mono White","Mono Black","Mono Grey","Dark Red","Studio","Afterglow",ArtistColors.Name,"Listening Room","Listening Room Night"};
         Must(StudioColors.All.Take(official.Length).Select(x=>x.Item.Name).SequenceEqual(official),"scheme order");
         var grouped=ThemePalette.Schemes().GroupBy(x=>x.Item.ThemeGroup).ToArray();
+        var visibility=new Preferences{Appearance="My copy"};
+        visibility.ThemeBases["My copy"]="Dark Red";
+        Must(visibility.Hellscape&&visibility.ThemeVisible("Dark Red"),"Hellscape available by default");
+        visibility.HideHellscape=true;
+        var restoredPrefs=Singlight.Studio.Json().Deserialize<Preferences>(Singlight.Studio.Json().Serialize(visibility));
+        Must(!restoredPrefs.Hellscape&&restoredPrefs.ThemeScene==0&&!restoredPrefs.ThemeVisible("My copy")&&
+            !restoredPrefs.ThemeVisible("Dark Red")&&official.Where(n=>n!="Dark Red").All(restoredPrefs.ThemeVisible),
+            "hide Hellscape including saved variants only");
+        restoredPrefs.HideHellscape=false;
+        Must(restoredPrefs.Hellscape&&restoredPrefs.ThemeVisible("My copy"),"custom themes preserved");
+        Console.WriteLine("PASS Hellscape visibility, saved custom variants and default availability");
         var roomPrefs=new Preferences{Appearance="Listening Room"};
         var roomInk=StudioColors.All.First(x=>x.Item.Name=="Listening Room").Colors;
         Color[] pasted;
@@ -1045,10 +1129,14 @@ namespace VoiceRoom {
         Must(hell.ActiveOverlays()=="Starfield|Echo Rings|Fireflies|Pulse Bars","switch to unrestricted theme");
         Console.WriteLine("PASS Hellscape overlay filtering, clear and restoration");
         foreach(string name in new[]{"Claw.cur","ClawLink.cur"}){
-            using(var stream=typeof(HellscapeCursor).Assembly.GetManifestResourceStream(name))
+            using(var stream=HellscapeCursor.Artwork(name))
             using(var hand=new Cursor(stream,true))
                 Must(hand!=null,"load embedded hand cursor");
+            foreach(int size in new[]{32,40,48,56,64,72,80,96,128})CheckTaskbarColor(size,name);
         }
+        Console.WriteLine("PASS Hellscape pointer and link highlights and transparency at all nine sizes");
+        Must(TaskbarCursor.IsTray("Shell_TrayWnd")&&TaskbarCursor.IsTray("Shell_SecondaryTrayWnd")&&
+                !TaskbarCursor.IsTray("Progman")&&!TaskbarCursor.IsTray("CabinetWClass"),"restrict cursor to taskbars");
         Console.WriteLine("PASS native Hellscape cursors");
         var unchanged=new PartRequest{Score=new Arrangement{Words=new[]{new PartWord{Text="test",Start=1,End=2,Role=PartRole.Me}}}};
         var scoreCopy=unchanged.Score.Copy();
@@ -1804,10 +1892,22 @@ namespace VoiceRoom {
                     a.Height=pct;stage.RepositionLyrics();layout();
                     double dy=pos(stage.active)-normal;
                     PartChecks.Must(Math.Abs(em()-height)<.01&&(pct==50?Math.Abs(dy)<.01:dy*(pct-50)>0),"move lyrics without zoom "+size+" "+pct+" offset "+dy);
+                    Func<Row,double> center=r=>r.Line.TranslatePoint(new Point(0,r.ContentHeight*.5),stage).Y;
+                    foreach(double at in new[]{2.0,8.0}){
+                        stage.Paint(at);layout();
+                        double lead=center(stage.active),next=center(stage.coming);
+                        foreach(int zoom in new[]{50,110,150,180,100}){
+                            stage.SetScale(zoom);stage.Paint(at);layout();
+                            PartChecks.Must(Math.Abs(center(stage.active)-lead)<.1&&Math.Abs(center(stage.coming)-next)<.1,
+                                "fixed Record lyric centers "+size+" "+pct+" "+zoom);
+                            if(zoom>100)PartChecks.Must(center(stage.coming)+stage.coming.ContentHeight*.5*stage.coming.Transform.Matrix.M22*stage.lyricUnit<=size.Height+.1,"preview fits at "+zoom);
+                        }
+                    }
+                    stage.Paint(2);layout();
                 }
             }
         }finally{Preferences.Data.LineSpacingPercent=spacing;}
-        Console.WriteLine("PASS line spacing and independent vertical positioning across three aspect ratios");
+        Console.WriteLine("PASS Record lyric zoom, spacing and vertical position stay independent across three aspect ratios");
     }
     static void CheckRecordZoom(){
         CheckLyricPlacement();
@@ -2777,10 +2877,10 @@ namespace VoiceRoom {
             PartChecks.Must(stage.glint.Color==stage.sung.Color,"plain fill without glow");
             // With no sparkle or trail the overlay bounds are exactly the ball.
             stage.UpdateLayout();
-            int saved=Preferences.Data.CueBallPercent;
+            double saved=Preferences.Data.CueBallPercent;
             try{
                 Rect normal=Rect.Empty;
-                foreach(int percent in new[]{100,50,150,100}){
+                foreach(double percent in new[]{100,50,74.5,75,75.5,150,100}){
                     Preferences.Data.CueBallPercent=percent;
                     stage.RefreshCueBall();stage.UpdateLayout();
                     var cue=VisualTreeHelper.GetDrawing(stage.lightCue).Bounds;
@@ -2926,10 +3026,29 @@ namespace VoiceRoom {
                 if(group.Children.OfType<ImageDrawing>().Any())return group.Transform.Value;
                 return starPose(group.Children.OfType<DrawingGroup>().First(child=>hasStar(child)));
             };
+            double savedStar=prefs.PentagramPercent,roundSize=prefs.CueBallPercent;
+            try{
+                Func<double,double> diameter=percent=>{
+                    prefs.PentagramPercent=percent;viewer.RefreshCueBall();viewer.UpdateLayout();
+                    var pose=starPose(VisualTreeHelper.GetDrawing(viewer.lightCue));
+                    return Math.Sqrt(pose.M11*pose.M11+pose.M21*pose.M21);
+                };
+                double half=diameter(50),quarter=diameter(25);
+                foreach(double pct in new[]{40,50,65,74.5,75,75.5,90,100,125,150})
+                    PartChecks.Must(Math.Abs(diameter(pct)-half*pct/50)<.001,"proportional pentagram sizing");
+                PartChecks.Must(quarter>0&&Math.Abs(quarter*2-half)<.001&&prefs.CueBallPercent==roundSize,
+                    "25 percent pentagram halves old minimum without resizing round cue");
+            }finally{prefs.PentagramPercent=savedStar;viewer.RefreshCueBall();viewer.UpdateLayout();}
             var firstPose=starPose(VisualTreeHelper.GetDrawing(viewer.lightCue));
             viewer.Paint(1.75);viewer.UpdateLayout();
             var nextPose=starPose(VisualTreeHelper.GetDrawing(viewer.lightCue));
-            PartChecks.Must(Math.Abs(Math.Atan2(-nextPose.M21,nextPose.M11)-Math.Atan2(-firstPose.M21,firstPose.M11)-(motion?Math.PI*54/720:0))<.0001,"pentagram spin respects reduced motion");
+            var delta=Math.Atan2(-nextPose.M21,nextPose.M11)-Math.Atan2(-firstPose.M21,firstPose.M11);
+            PartChecks.Must(Math.Abs(Math.Atan2(Math.Sin(delta),Math.Cos(delta))-(motion?Math.PI*205.6/720:0))<.0001,"pentagram spin respects reduced motion");
+            var shortCue=new PartWord{Start=1,End=1.25};
+            var nextCue=new PartWord{Start=1.25,End=1.75};
+            double endAngle=CueLight.Angle(shortCue,1.25,0,false);
+            PartChecks.Must(endAngle==265&&endAngle==CueLight.Angle(nextCue,1.25,CueLight.Roll(shortCue),false)&&
+                endAngle==-CueLight.Angle(shortCue,1.25,0,true),"forward travel, continuous handoff and RTL roll");
             viewer.Paint(1.5);viewer.UpdateLayout();
             var seekPose=starPose(VisualTreeHelper.GetDrawing(viewer.lightCue));
             PartChecks.Must(Math.Abs(Math.Atan2(-seekPose.M21,seekPose.M11)-Math.Atan2(-firstPose.M21,firstPose.M11))<.0001,"pentagram seek");
@@ -3525,6 +3644,12 @@ namespace VoiceRoom {
         Console.WriteLine("PASS three tabs, all "+StudioColors.All.Length+" themes and phrase assignments");
         Slide("Monitor").Value=0;
 #if PARTCHECK
+        var quiet=Get<CheckBox>("QuietWindows");
+        if(new Preferences().QuietWindows)throw new Exception("system mute must be opt-in");
+        quiet.IsChecked=true;quiet.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!Preferences.Load().QuietWindows)throw new Exception("Windows sounds preference");
+        quiet.IsChecked=false;quiet.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(Preferences.Load().QuietWindows)throw new Exception("Windows sounds off");
         var skip=Get<CheckBox>("SkipLongIntros");
         skip.IsChecked=true;skip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(!Preferences.Load().SkipLongIntros)throw new Exception("intro preference");

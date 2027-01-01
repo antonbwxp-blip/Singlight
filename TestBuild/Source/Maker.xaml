@@ -21,11 +21,7 @@
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="90"/><ColumnDefinition Width="142"/></Grid.ColumnDefinitions>
     <Grid Height="44" SnapsToDevicePixels="True">
      <Border CornerRadius="8" Background="{DynamicResource SwitchRim}" Opacity=".45"/>
-     <Border Margin="2" CornerRadius="6" BorderThickness="1" Background="{DynamicResource SlTray}">
-      <Border.Style><Style TargetType="Border">
-       <Setter Property="BorderBrush" Value="{DynamicResource SlEdge}"/>
-       <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource SlHandle}"/></Trigger></Style.Triggers>
-      </Style></Border.Style>
+     <Border Margin="2" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource SlEdge}" Background="{DynamicResource SlTray}">
       <Grid>
        <Border Background="{DynamicResource PickerShade}" CornerRadius="5" IsHitTestVisible="False"/>
        <Grid Margin="10,0">
