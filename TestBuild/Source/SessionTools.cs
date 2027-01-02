@@ -11,6 +11,29 @@ using System.Text.RegularExpressions;
 using Project=Singlight.Project;
 namespace VoiceRoom {
  internal static class SongKey {
+    // An isolated reference pitch, independent of the song and the recorded vocal.
+    // Anchor the original root in octave 4, then keep the signed offset.
+    // Wrapping to a pitch class is only appropriate for the key spelling.
+    static int ReferenceMidi(int original,int shift){
+        return MusicalKey.Valid(original)<0?-1:60+original%12+shift;
+    }
+    internal static string ReferenceName(int original,int shift){
+        int midi=ReferenceMidi(original,shift);
+        return midi<0?"Unknown":MusicalKey.Name(MusicalKey.Move(original,shift)).Split(' ')[0]+(midi/12-1);
+    }
+    internal static float[] ReferenceTone(int original,int shift=0){
+        int midi=ReferenceMidi(original,shift);
+        if(midi<0)return null;
+        double hz=440*Math.Pow(2,(midi-69)/12.0);
+        var samples=new float[Audio.Rate*6/5];
+        for(int i=0;i<samples.Length;i++){
+            double t=i/(double)Audio.Rate,phase=2*Math.PI*hz*t;
+            double edge=Math.Min(1,Math.Min(t/.014,(samples.Length-1-i)/(.18*Audio.Rate)));
+            double gain=.18*edge*edge*(3-2*edge)*Math.Exp(-1.25*t);
+            samples[i]=(float)(gain*(Math.Sin(phase)+.14*Math.Sin(2*phase)+.04*Math.Sin(3*phase)));
+        }
+        return samples;
+    }
     internal static readonly string[] Labels=Enumerable.Range(-6,13).Select(Label).ToArray();
     internal static int Clamp(int n){return Math.Max(-6,Math.Min(6,n));}
     internal static string Label(int n){return n==0?"Original":n.ToString("+0;-0",CultureInfo.InvariantCulture);}
@@ -60,8 +83,6 @@ namespace VoiceRoom {
                 "Sing "+(Math.Abs(Octaves)==1?"one octave":"two octaves")+(Octaves<0?" below":" above")+" the guide.";
             string range=p.LowNote>0&&p.HighNote>=p.LowNote?
                 "\nYour usual notes are "+MusicalKey.Note(p.LowNote)+" to "+MusicalKey.Note(p.HighNote)+".":"";
-            if(Backing>0&&Octaves<0)
-                voice+="\nYour melody is "+(-12*Octaves-Backing)+" semitones below the original vocal.";
             if(LowerBacking.HasValue)
                 voice+="\nOr try "+MusicalKey.Target(original,LowerBacking.Value)+" and sing one octave below that guide.";
             return music+"\n"+voice+range;
@@ -272,7 +293,7 @@ namespace VoiceRoom {
         if(cachedProject&&!p.KeepVocals&&(!p.VocalsOnly&&SongKey.SameFile(path,p.PathFor("Karaoke.mp4"))||
             SongKey.SameFile(path,p.PathFor("Instrumental.mp3"))))stripped=data;
         else if(previous!=null&&previous.Length==data.Length)stripped=previous;
-        settingKey=true;Pick("BackingKey").SelectedIndex=6+key;settingKey=false;
+        settingKey=true;Pick("BackingKey").SelectedIndex=KeyChoice.IndexFor(key);settingKey=false;
         UpdateKeyHint();
     }
     void ClearPriorTake(){
@@ -291,9 +312,59 @@ namespace VoiceRoom {
         Btn("SuggestKey").Visibility=suggestion!=null&&suggestion.Backing!=sessionKey?Visibility.Visible:Visibility.Collapsed;
         if(suggestion!=null)Btn("SuggestKey").Content=suggestion.Backing==0?"Use original key":"Try "+MusicalKey.Target(recordKeys.Original,suggestion.Backing);
     }
+    Device keyNote;
+    void StopKeyNote(){
+        if(keyNote==null)return;
+        keyNote.Dispose();keyNote=null;
+    }
+    Button keyNoteButton;
+    bool notePanelActive,noteOpenFailed;
+    DateTime noteUntil;
+    void OpenKeyOutput(){
+        if(keyNote!=null&&!keyNote.Ended)return;
+        StopKeyNote();
+        try{
+            keyNote=Device.NoteOutput(PreviewGain);
+            keyNote.Start();
+        }catch{StopKeyNote();throw;}
+    }
+    void TickKeyOutput(){
+        bool active=OnRecord&&Win.IsActive&&Win.WindowState!=WindowState.Minimized&&
+            keyNoteButton.IsVisible&&keyNoteButton.IsEnabled&&!Locked;
+        if(!active){
+            notePanelActive=noteOpenFailed=false;
+            StopKeyNote();return;
+        }
+        // Warm up as the panel opens or the singer approaches its controls.
+        // Release the endpoint after inactivity instead of keeping it all day.
+        var now=DateTime.UtcNow;
+        if(!notePanelActive||Get<Expander>("KeyGroup").IsMouseOver||trackPreview!=null||play!=null)
+            noteUntil=now.AddSeconds(15);
+        notePanelActive=true;
+        if(now>=noteUntil){StopKeyNote();noteOpenFailed=false;return;}
+        if(keyNote!=null&&keyNote.Ended){StopKeyNote();noteOpenFailed=true;}
+        if(keyNote!=null||noteOpenFailed)return;
+        try{OpenKeyOutput();}
+        catch(Exception){noteOpenFailed=true;} // Retry and report only on an explicit press.
+    }
+    void PlayKeyNote(){
+        if(Locked||!HasTrack||recordKeys.Original<0)return;
+        noteUntil=DateTime.UtcNow.AddSeconds(15);
+        try{
+            OpenKeyOutput();
+            keyNote.TriggerNote(SongKey.ReferenceTone(recordKeys.Original,sessionKey));
+        }catch(Exception ex){StopKeyNote();Alert(ex);}
+    }
     void RefreshSessions(bool idle){
         Get<StackPanel>("KeyPanel").Visibility=HasTrack?Visibility.Visible:Visibility.Collapsed;
         Pick("BackingKey").IsEnabled=Btn("SuggestKey").IsEnabled=idle&&HasTrack;
+        var note=Btn("PlayKeyNote");
+        int key=recordKeys.Original;
+        note.IsEnabled=idle&&HasTrack&&key>=0;
+        if(!note.IsEnabled)StopKeyNote();
+        string hint=key<0?"The song key is unknown.":"Play "+SongKey.ReferenceName(key,sessionKey)+" (root note)";
+        note.ToolTip=hint;
+        System.Windows.Automation.AutomationProperties.SetName(note,hint);
         Get<StackPanel>("RecentItems").IsEnabled=idle;
         Btn("RecoverProjects").IsEnabled=idle&&!recoveringProjects;
         if(HasTrack&&suggestedFor!=CurrentProfile())UpdateKeyHint();
@@ -310,21 +381,33 @@ namespace VoiceRoom {
         keyGroup.Expanded+=delegate{Preferences.Data.HideKey=false;Preferences.Save();};
         keyGroup.Collapsed+=delegate{Preferences.Data.HideKey=true;Preferences.Save();};
         recordKeys=new KeyChoice(Label("BackingOriginal"),Pick("BackingKey"));
+        keyNoteButton=Btn("PlayKeyNote");
+        keyNoteButton.Click+=delegate{PlayKeyNote();};
+        keyNoteButton.GotKeyboardFocus+=delegate{noteUntil=DateTime.UtcNow.AddSeconds(15);};
+        Win.Closed+=delegate{StopKeyNote();};
         Pick("BackingKey").SelectionChanged+=async delegate{
+            StopKeyNote();
             if(recordKeys.Updating||settingKey||Locked||!HasTrack||backingPath==null||Pick("BackingKey").SelectedIndex<0)return;
-            int requested=Pick("BackingKey").SelectedIndex-6;
+            int requested=KeyChoice.ShiftAt(Pick("BackingKey").SelectedIndex);
             if(requested==sessionKey)return;
             bool remix=Have&&selected!=0;
+            bool resume=trackPreview!=null||LivePreviewPlaying&&livePane.PlayingTrack;
+            double at=trackPreview!=null?trackPreview.Seconds:LivePreviewPlaying?livePane.AudioTime:trackTime;
+            if(LivePreviewPlaying)livePane.PauseAudio();
             if(fileOriginal!=null)await SwitchFileMix(fileMode,requested);
             else await LoadTrack(backingPath,songProject,false,requested,false,recordParts,alternate);
             if(sessionKey==requested&&backingPath!=null){
                 Preferences.Data.RememberKey(songProject==null?backingPath:songProject.PathFor("Song.singlight"),requested);
                 if(!Preferences.Save())Say("Key changed, but could not save it for next time.");
             }
-            settingKey=true;Pick("BackingKey").SelectedIndex=sessionKey+6;settingKey=false;
-            if(remix&&Have&&!Locked&&dirty&&sessionKey==requested)Apply();
+            settingKey=true;Pick("BackingKey").SelectedIndex=KeyChoice.IndexFor(sessionKey);settingKey=false;
+            if(remix&&Have&&!Locked&&dirty&&sessionKey==requested){
+                if(!resume){Apply();return;}
+                await UpdateBackingMix();
+            }
+            if(!Locked&&OnRecord&&recordParts!=null)SeekTrack(at,resume);
         };
-        Btn("SuggestKey").Click+=delegate{if(suggestion!=null&&!Locked)Pick("BackingKey").SelectedIndex=6+suggestion.Backing;};
+        Btn("SuggestKey").Click+=delegate{if(suggestion!=null&&!Locked)Pick("BackingKey").SelectedIndex=KeyChoice.IndexFor(suggestion.Backing);};
         Win.KeyDown+=(sender,e)=>{
             if(!OnRecord||Locked||ToolsOpen||!Get<StackPanel>("RecentItems").IsEnabled||
                 e.Key!=System.Windows.Input.Key.O||System.Windows.Input.Keyboard.Modifiers!=System.Windows.Input.ModifierKeys.Control)return;

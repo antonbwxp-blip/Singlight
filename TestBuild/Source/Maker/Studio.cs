@@ -334,6 +334,15 @@ namespace Singlight {
   public int DetectedKey=-1,OriginalKey=-1;
   public string VideoSheet;
   internal LyricInput Attachment;
+  internal byte[] ImportedCover;
+  internal bool SaveImportedCover(){
+   if(ImportedCover==null)return false;
+   try{
+    using(var dest=new FileStream(Song.PathFor("Cover.png"),FileMode.CreateNew,FileAccess.Write))
+     dest.Write(ImportedCover,0,ImportedCover.Length);
+    return true;
+   }catch(IOException){return false;}
+  }
   public CancellationToken Cancel;
   public string Work;
   public Project Song;
@@ -478,7 +487,7 @@ namespace Singlight {
     for(int n=2;Directory.Exists(folder)||File.Exists(folder);n++)folder=stem+" ("+n+")";
     Directory.CreateDirectory(folder);
     Song=new Project{SkipHarmonies=SkipHarmonies,DetectedLanguages=LanguagePreview,OutputsSelected=true,NoVideo=SkipVideo,LiveAudio=CreateLive,VideoOnly=!CreateLive,DetectedKey=DetectedKey,OriginalKey=OriginalKey,NamedVideo=true,ACappella=ACappella,VocalsOnly=VocalsOnly,Dual=!KeepVocals&&!InstrumentalOnly,KeepVocals=KeepVocals,ExplicitVocalName=KeepVocals,UltraRemoval=ultra,EnhancedRemoval=hq,VocalMode=KeepVocals?2:hq?1:0,Original=file,Hash=sig,Title=title,Artist=artist,AudioStem=SongName.Stem(artist,title),Duration=duration,Folder=folder,Theme=theme,Height=height};
-    try{FF(input+" -map 0:v:0 -an -frames:v 1 -vf scale=640:640:force_original_aspect_ratio=increase,crop=640:640 cover.png");if(File.Exists(W("cover.png")))File.Copy(W("cover.png"),Song.PathFor("Cover.png"));}catch(Exception){Cancel.ThrowIfCancellationRequested();}
+    if(!SaveImportedCover())try{FF(input+" -map 0:v:0 -an -frames:v 1 -vf scale=640:640:force_original_aspect_ratio=increase,crop=640:640 cover.png");if(File.Exists(W("cover.png")))File.Copy(W("cover.png"),Song.PathFor("Cover.png"));}catch(Exception){Cancel.ThrowIfCancellationRequested();}
     bool supplied=Attachment!=null,automatic=lrc==null&&!supplied;
     if(supplied){
      if(Attachment.Timed)Attachment.Apply(Song,null,Cancel);
@@ -502,6 +511,8 @@ namespace Singlight {
     // down the editor, and cancellation never starts a replacement worker.
     RunSeparation(options,show);
     if(new FileInfo(W("back.pcm")).Length!=new FileInfo(W("mix.pcm")).Length)throw new Exception("The audio length changed during separation.");
+    Report(57,"Softening residual vocals in the instrumental");
+    CleanBacking(W("back.pcm"),W("voice.pcm"),Cancel);
     }
     // Separation and timing use PCM decoded directly from the source. Only
     // the portable project needs a compatible MP3 copy of the original mix.
@@ -609,6 +620,80 @@ namespace Singlight {
     SafeFiles.Retry("Preparing waveform",Song.PathFor("Wave.dat"),()=>{SaveWave();return true;},Cancel);
     Report(79,"Saving "+Song.Lines.Count+" lines to the project");Song.Save();
    }finally{Cleanup(Work);}
+  }
+  // Only edit the separator's temporary 44.1 kHz stereo bed. The singer
+  // guides attenuation but is never mixed in. Run before effects and backing
+  // replies are deliberately restored, and before the first lossy encode.
+  internal static void CleanBacking(string bed,string singer,CancellationToken cancel){
+   const int n=2048,hop=n/2,bytes=hop*4;
+   cancel.ThrowIfCancellationRequested();
+   using(var voice=File.OpenRead(singer))
+   using(var music=File.Open(bed,FileMode.Open,FileAccess.ReadWrite)){
+    if(music.Length!=voice.Length||music.Length%4!=0)throw new InvalidDataException("The separated tracks are out of sync.");
+    var fft=new VoiceRoom.VoiceMask();
+    var window=new double[n];var tail=new double[hop];var smooth=new double[hop];
+    var real=new double[n];var imag=new double[n];var x=new double[n];var y=new double[n];
+    var center=new double[hop+1];var sides=new double[hop+1];var vocal=new double[hop+1];
+    var pcm=new short[2*n];var guide=new short[2*n];var data=new byte[bytes];
+    // Half-overlapped sine windows sum to unity after analysis and synthesis.
+    for(int i=0;i<n;i++)window[i]=Math.Sin(Math.PI*(i+.5)/n);
+    long length=music.Length;
+    for(long pos=0;pos<length+bytes;pos+=bytes){
+     cancel.ThrowIfCancellationRequested();
+     int read=(int)Math.Max(0,Math.Min(bytes,length-pos));
+     Array.Clear(pcm,n,n);Array.Clear(guide,n,n);
+     if(read!=0){
+      music.Position=pos;ReadBlock(music,data,read);Buffer.BlockCopy(data,0,pcm,bytes,read);
+      ReadBlock(voice,data,read);Buffer.BlockCopy(data,0,guide,bytes,read);
+     }
+     for(int i=0;i<n;i++){
+      double scale=window[i]/65536;
+      real[i]=(pcm[2*i]+pcm[2*i+1])*scale;imag[i]=0;
+      x[i]=(pcm[2*i]-pcm[2*i+1])*scale;y[i]=0;
+     }
+     fft.Fft(real,imag,false);fft.Fft(x,y,false);
+     for(int k=0;k<=hop;k++){
+      center[k]=real[k]*real[k]+imag[k]*imag[k];
+      sides[k]=x[k]*x[k]+y[k]*y[k];
+     }
+     for(int i=0;i<n;i++){x[i]=(guide[2*i]+guide[2*i+1])*window[i]/65536;y[i]=0;}
+     fft.Fft(x,y,false);
+     for(int k=0;k<=hop;k++)vocal[k]=x[k]*x[k]+y[k]*y[k];
+     // Pool adjacent bins to avoid little holes in sustained instruments.
+     // Require a meaningful, dominant lead in this band. Leave the bass,
+     // stereo ambience and strong instrumental notes alone.
+     for(int k=0;k<=hop;k++){
+      double cut=0;
+      if(k>=12&&k<620){
+       double v=2*vocal[k]+vocal[k-1]+vocal[k+1];
+       double m=2*center[k]+center[k-1]+center[k+1];
+       double s=2*sides[k]+sides[k-1]+sides[k+1];
+       double evidence=Math.Max(0,(v-1.5*m)/(v+3*m+4*s+.003));
+       double band=Math.Min(1,(k-12)/24.0)*Math.Min(1,(620-k)/160.0);
+       double target=band*(.27+.21*Math.Min(1,(k-12)/110.0))*evidence;
+       smooth[k]+=(target-smooth[k])*(target>smooth[k]?.55:.34);
+       // Ease off immediately when a piano note or drum attack takes over.
+       cut=Math.Min(smooth[k],target*1.3)*m/(m+2*s+1e-10);
+      }
+      real[k]*=cut;imag[k]*=cut;
+      if(k>0&&k<hop){real[n-k]=real[k];imag[n-k]=-imag[k];}
+     }
+     fft.Fft(real,imag,true);
+     int write=(int)Math.Min(bytes,length+bytes-pos);
+     for(int i=0;i<hop;i++){
+      int delta=(int)Math.Round((tail[i]+real[i]*window[i])*32768/n);
+      // Apply one mid-channel correction to both sides, with headroom.
+      int a=pcm[2*i],b=pcm[2*i+1];
+      delta=Math.Max(Math.Max(a,b)-32767,Math.Min(Math.Min(a,b)+32768,delta));
+      pcm[2*i]=(short)(a-delta);pcm[2*i+1]=(short)(b-delta);
+      tail[i]=real[i+hop]*window[i+hop];
+     }
+     if(pos>0){
+      Buffer.BlockCopy(pcm,0,data,0,write);music.Position=pos-bytes;music.Write(data,0,write);
+     }
+     Buffer.BlockCopy(pcm,bytes,pcm,0,bytes);Buffer.BlockCopy(guide,bytes,guide,0,bytes);
+    }
+   }
   }
   // Return only the effect between the final vocal and the decay.
   // Crossfade to the aligned mix rather than adding a second backing.

@@ -399,7 +399,8 @@ namespace VoiceRoom {
     public string MagicSound=FinishTone.DefaultMagic;
     public Snapshot Last;
     public SingerProfile Singer;
-    public bool UseSinger,AutoMic=true,QuietWindows,SkipLongIntros,SkipLongInstrumentals,HideKey;
+    public bool UseSinger,AutoMic=true,QuietWindows,SkipLongIntros,HideKey;
+    public volatile bool SkipLongInstrumentals;
     public string InputDevice;
     public MicCalibration Calibration;
     public int FontPercent=100;
@@ -915,6 +916,7 @@ namespace VoiceRoom {
             if(!Recording&&play!=null)play.Volume=ListeningVolume();
             if(trackPreview!=null)trackPreview.Volume=PreviewGain;
             if(toolPlayer!=null)toolPlayer.Volume=PreviewGain;
+            if(keyNote!=null)keyNote.Volume=PreviewGain;
         };
     }
     void RememberVolume(Slider slider,double saved,Action<double> update){

@@ -18,7 +18,7 @@ using Path=System.IO.Path;
 using Line=System.Windows.Shapes.Line;
 [assembly:AssemblyTitle("Singlight Studio")]
 [assembly:AssemblyDescription("Karaoke video maker, recorder and vocal mastering")]
-[assembly:AssemblyVersion("3.1.544.0")]
+[assembly:AssemblyVersion("3.1.567.0")]
 namespace VoiceRoom {
  // Cut only the headphone feed. Keep absolute song positions for the
  // display and restore the missing frames in the mic take after recording.
@@ -32,13 +32,13 @@ namespace VoiceRoom {
     internal void Add(double start,double end,double duration){
         if(!(start>=0&&end>=start&&end<=duration+.1))return;
         // Let the phrase decay for a second, blend for two, then leave
-        // eight clear seconds to hear the beat before the next entrance.
+        // four clear seconds to hear the beat before the next entrance.
         if(lastEnd>=0&&start-lastEnd>=14){
             if(BackingCues!=null)for(int j=0;j+1<BackingCues.Length;j+=2){
                 if(BackingCues[j]<start&&BackingCues[j+1]>lastEnd){lastEnd=end;return;}
             }
             int from=(int)Math.Round((lastEnd+2)*R);
-            int to=(int)Math.Round((start-9)*R);
+            int to=(int)Math.Round((start-4-1)*R); // midpoint, one second before fade ends
             gaps.Add(new Gap{At=from-removed,Length=to-from});
             removed+=to-from;
         }
@@ -51,6 +51,56 @@ namespace VoiceRoom {
             result+=gap.Length;
         }
         return result;
+    }
+    // Make a fresh decision at the start of each crossfade. A seek into a
+    // break deliberately plays it, and a running fade always finishes.
+    internal static PreviewMap ForPreview(Arrangement score,Singlight.Project song,double duration,double start){
+        var map=new InstrumentalSkips{BackingCues=song==null?null:song.BackingCues};
+        foreach(var w in score.Words)if(w.End+1>=start)map.Add(w.Start,w.End,duration);
+        return map.gaps.Count==0?null:new PreviewMap(map);
+    }
+    internal sealed class PreviewMap {
+        readonly Gap[] pending,taken;
+        int next,shift;
+        volatile int used;
+        internal PreviewMap(InstrumentalSkips map){
+            pending=map.gaps.ToArray();taken=new Gap[pending.Length];
+            int delta=0;
+            for(int i=0;i<pending.Length;i++){
+                pending[i].At+=delta;delta+=pending[i].Length;
+            }
+        }
+        // Only the playback thread writes decisions. Publish the completed
+        // entry before advancing the count read by the lyric and seek clocks.
+        internal int Source(int frame,int count,bool enabled,out int jump,out int fade){
+            jump=fade=0;
+            while(next<pending.Length){
+                var gap=pending[next];
+                int phase=frame+shift-gap.At+R;
+                if(phase+count<=0)break;
+                if(phase<2*R&&(phase<=0||jumping)){
+                    if(!jumping){
+                        if(!enabled){next++;continue;}
+                        taken[used]=new Gap{At=gap.At-shift,Length=gap.Length};
+                        used++;jumping=true;
+                    }
+                    jump=gap.Length;fade=phase;break;
+                }
+                if(jumping)shift+=gap.Length;
+                jumping=false;next++;
+            }
+            return frame+shift;
+        }
+        bool jumping;
+        internal int SongFrame(int frame){
+            int result=frame,n=used;
+            for(int i=0;i<n&&frame>=taken[i].At;i++)result+=taken[i].Length;
+            return result;
+        }
+    }
+    internal static float FadeWeight(int frame,int length){
+        float t=frame/(float)(length-1);
+        return t*t*(3-2*t);
     }
     static void Fade(float[] x,int frame,int channels,bool after){
         const int n=480;
@@ -66,8 +116,7 @@ namespace VoiceRoom {
     static void Crossfade(float[] source,float[] output,int from,int to,int at){
         int half=Math.Min(R,Math.Min(at,output.Length/2-at));
         for(int i=-half;i<half;i++){
-            float t=(i+half)/(float)(2*half-1);
-            float mix=t*t*(3-2*t);
+            float mix=FadeWeight(i+half,2*half);
             for(int c=0;c<2;c++){
                 float before=source[2*(from+i)+c],after=source[2*(to+i)+c];
                 output[2*(at+i)+c]=before*(1-mix)+after*mix;
@@ -171,7 +220,7 @@ namespace VoiceRoom {
     }
     int RecordCue(){
         if(!HasTrack||!Preferences.Data.SkipLongIntros)return 0;
-        if(recordParts!=null)return IntroCue(true,recordParts.Score.Words[0].Start,back.Length/96000.0,0,recordParts.Song==null?null:recordParts.Song.BackingCues);
+        if(recordParts!=null)return recordParts.Score.Words.Length==0?0:IntroCue(true,recordParts.Score.Words[0].Start,back.Length/96000.0,0,recordParts.Song==null?null:recordParts.Song.BackingCues);
         if(songProject==null||songProject.Lines==null||songProject.Lines.Count==0)return 0;
         // Only a Singlight video has the extra three-second countdown.
         bool movie=VideoStage.Candidate(backingPath);
@@ -245,7 +294,7 @@ namespace VoiceRoom {
         });
         InitProjects();
         InitTrackPreview();
-        Get<System.Windows.Controls.Primitives.ToggleButton>("TrackLoop").IsChecked=Preferences.Data.RepeatRecord;
+
         maker.CompletedSound=delegate{
             if(!Locked&&play==null&&trackPreview==null&&(stage==null||!stage.Previewing)&&(livePane==null||!livePane.IsPlaying))FinishTone.Play(maker.Revealing);
         };
@@ -509,6 +558,32 @@ namespace VoiceRoom {
             TakeStart=HasTrack?takeStart:0,MicDelay=HasTrack?takeDelay:0,Study=result!=null&&result.Input!=null&&result.Input.Target==RenderInput&&result.ReferenceGuide==guide&&result.Lyrics==gate&&(gate==null||result.LyricDelay==(takeShift??0))?result.Study:null,SongGuide=guide,Personal=CurrentProfile(),CutIn=cutIn,CutOut=cutOut,TrimMusic=trimMusic,Voice=(int)Slide("VoiceGain").Value,Fx=current,Reduction=(int)Slide("Reduce").Value,Music=(int)Slide("Music").Value,Delay=takeShift??0,AutoTiming=HasTrack&&!takeShift.HasValue,Trim=true,Bypass=Get<CheckBox>("Filters").IsChecked!=true};
     }
     bool NeedsSave{get{return Have&&(unsaved||!saved[selected]);}}
+    // Whole-take peaks use a constant physical pitch. Distributing spare
+    // pixels across hundreds of strokes makes a visible band of soft edges.
+    internal struct WaveBarGrid {
+        internal readonly int Count;
+        internal readonly double First,Step,Thickness;
+        internal WaveBarGrid(double width,double scale,double origin){
+            int pitch=Math.Max(2,(int)Math.Round(3*scale,MidpointRounding.AwayFromZero));
+            int bar=Math.Max(1,Math.Min(pitch-1,(int)Math.Round(pitch*.64)));
+            double left=Math.Ceiling(origin-1e-6),right=Math.Floor(origin+width*scale+1e-6);
+            Count=Math.Max(1,(int)((right-left+pitch-bar)/pitch));
+            double spare=right-left-(Count-1)*pitch-bar;
+            First=(left-origin+Math.Floor(spare*.5)+bar*.5)/scale;
+            Step=pitch/scale;Thickness=bar/scale;
+        }
+    }
+    WaveBarGrid OverviewGrid(double width){
+        var source=PresentationSource.FromVisual(wave);
+        var root=source==null?null:source.RootVisual as Visual;
+        if(root==null||source.CompositionTarget==null)return new WaveBarGrid(width,1,0);
+        // Include workspace zoom as well as Windows display scaling.
+        var map=wave.TransformToAncestor(root);
+        var pixels=source.CompositionTarget.TransformToDevice;
+        double x=pixels.Transform(map.Transform(new Point())).X;
+        double dx=pixels.Transform(map.Transform(new Point(1,0))).X-x;
+        return new WaveBarGrid(width,dx>0?dx:1,x);
+    }
     WeakReference peakSource=new WeakReference(null);
     double[] cachedPeaks;
     int peakBegin,peakLimit;
@@ -527,6 +602,7 @@ namespace VoiceRoom {
         int begin=(int)Math.Round(viewStart*48000),limit=Math.Min(data.Length/ch,(int)Math.Round((viewStart+SpanSeconds)*48000));
         int len=limit-begin;
         bool detail=len<=w*2;
+        double stroke=detail?1.5:1;
         using(var ctx=shape.Open()){
             if(detail){
                 for(int j=0;j<len;j++){
@@ -536,7 +612,12 @@ namespace VoiceRoom {
                     if(j==0)ctx.BeginFigure(pt,false,false);else ctx.LineTo(pt,true,false);
                 }
             }else{
-                int cols=Math.Max(1,(int)(w/(viewSpan>0?1:3)));
+                int cols=Math.Max(1,(int)w);
+                double step=w/cols,first=step*.5;
+                if(viewSpan<=0){
+                    var grid=OverviewGrid(w);
+                    cols=grid.Count;first=grid.First;step=grid.Step;stroke=grid.Thickness;
+                }
                 if(peakSource.Target!=data||cachedPeaks==null||cachedPeaks.Length!=cols||peakBegin!=begin||peakLimit!=limit){
                     peakSource.Target=data;cachedPeaks=new double[cols];peakBegin=begin;peakLimit=limit;
                     for(int k=0;k<cols;k++){
@@ -547,12 +628,12 @@ namespace VoiceRoom {
                     }
                 }
                 for(int k=0;k<cols;k++){
-                    double height=Math.Max(.9,cachedPeaks[k]*Math.Max(1,h*.5-9)),x=(k+.5)*w/cols;
+                    double height=Math.Max(.9,cachedPeaks[k]*Math.Max(1,h*.5-9)),x=first+k*step;
                     ctx.BeginFigure(new Point(x,h*.5-height),false,false);ctx.LineTo(new Point(x,h*.5+height),true,false);
                 }
             }
         }
-        shape.Freeze();wave.Children.Add(new System.Windows.Shapes.Path{Data=shape,Stroke=selected==0?BrushFor("Subtle"):selected==1?lilac:mint,StrokeThickness=detail?1.5:viewSpan>0?1:1.9});
+        shape.Freeze();wave.Children.Add(new System.Windows.Shapes.Path{Data=shape,Stroke=selected==0?BrushFor("Subtle"):selected==1?lilac:mint,StrokeThickness=stroke});
         markBand=new Rectangle{Fill=BrushFor("Second"),Opacity=.35,Height=h,IsHitTestVisible=false};
         wave.Children.Add(markBand);DrawWaveMarks(h);UpdateEditor();
         cursor=new Line{RenderTransform=cursorMove,Stroke=coral,Y1=2,Y2=h-2,StrokeThickness=2};wave.Children.Add(cursor);
@@ -697,6 +778,7 @@ namespace VoiceRoom {
         }
     }
     void Tick(){
+        TickKeyOutput();
         var interval=TimeSpan.FromMilliseconds((recordDisplay!=null&&(trackPreview!=null||play!=null||followingLive)||takingInEditor)?16:40);
         if(tick.Interval!=interval)tick.Interval=interval;
         CrashReports.UiTick();
@@ -1123,8 +1205,9 @@ namespace VoiceRoom {
                 project==null?path:project.PathFor("Song.singlight"))??renderedKey);
             if(currentKey!=renderedKey)Say("Changing the key to "+SongKey.Label(currentKey)+". This can take a few seconds.");
             if(checkVideo)initial=new Frames(path,0);
-            var data=await Task.Run(()=>{
-                if(arrangement!=null)return arrangement.Render(currentKey);
+            var prepared=livePane==null?null:livePane.PreparedMonitor(arrangement,currentKey);
+            var data=prepared!=null?await prepared:await Task.Run(()=>{
+                if(arrangement!=null)return arrangement.Preview(currentKey);
                 string media=project!=null&&!checkVideo&&SongKey.SameFile(path,project.PathFor("Instrumental.mp3"))?project.ForListening("Instrumental.mp3"):path;
                 // A reference mix is shifted after the stems have been combined.
                 // Decode only for its length here, avoiding a redundant full shift.
@@ -1132,8 +1215,10 @@ namespace VoiceRoom {
                 var samples=Audio.Decode(media,true,checkVideo,0,0,referenceMix?0:currentKey-renderedKey,checkVideo&&project!=null);
                 return referenceMix?ReferenceAudio(project,reference,currentKey,samples.Length,checkVideo):samples;
             });
-            // Prepare both tracks before replacing the current session. A key
-            // change must transpose both from the original audio.
+            // Prepare preview and output independently. The original listening
+            // reference can have a different key from the final accompaniment.
+            if(prepared!=null&&arrangement.Mode==0&&arrangement.Plan==null)
+                arrangement.Plan=await Task.Run(()=>new PartPlan(arrangement.Score,0,arrangement.Audio.Shared,arrangement.Audio));
             int keepOutput=arrangement==null&&!switchProject&&pair!=null&&pair==project?finalIndex:-1;
             var output=arrangement!=null?await Task.Run(()=>arrangement.FinalAudio(currentKey,data)):
                 keepOutput<0?data:currentKey==sessionKey&&MixMusic.Length==data.Length?MixMusic:
@@ -1142,7 +1227,12 @@ namespace VoiceRoom {
             var shiftedTake=sameTrack?await PrepareTakeKey(currentKey):null;
             int detected=sameTrack?recordKeys.Detected:project==null?-1:MusicalKey.Valid(project.DetectedKey);
             int original=sameTrack?recordKeys.Manual:project==null?-1:MusicalKey.Valid(project.OriginalKey);
-            if(!sameTrack&&detected<0)detected=await Task.Run(()=>MusicalKey.Move(MusicalKey.Estimate(data,2),-currentKey));
+            if(!sameTrack&&detected<0&&original<0){
+                var stems=arrangement==null?null:arrangement.Audio;
+                int previewShift=arrangement!=null&&arrangement.Mode==1?0:currentKey;
+                detected=await Task.Run(()=>MusicalKey.DetectOriginal(data,previewShift,
+                    stems==null?null:stems.Music,stems==null?null:stems.Original));
+            }
             var names=project!=null?new Singlight.SongName{Artist=project.Artist,Title=project.Title}:await Task.Run(()=>Singlight.SongName.Read(path));
             ClearVideo();
             if(selected==2)Choose(result!=null?1:0);
@@ -1188,7 +1278,7 @@ namespace VoiceRoom {
         ForgetRecognition();
         cutIn=cutOut=-1;trimMusic=false;
         ClearSmart();
-        learned=false;source=data;selected=0;result=null;dirty=true;unsaved=true;saved=new bool[3];
+        profileIssue=null;learned=false;source=data;selected=0;result=null;dirty=true;unsaved=true;saved=new bool[3];
         position=0;seconds=data.Length/48000.0;
         RememberTake(restored,recorded);
     }
@@ -1217,7 +1307,7 @@ namespace VoiceRoom {
                 punch=PreparePunch();
                 if(punch==null)return;
             }else punch=null;
-            BeforeRecordPlayback();FinishTone.Stop();CancelUpdate();StopPlaying();StopTrackPreview(true);
+            StopKeyNote();BeforeRecordPlayback();FinishTone.Stop();CancelUpdate();StopPlaying();StopTrackPreview(true);
             try{
                 recordingStart=punch==null?RecordCue():punch.Cue;
                 breaks=RecordingBreaks();
@@ -1225,7 +1315,10 @@ namespace VoiceRoom {
                     Working("Preparing track");Say("Preparing headphone playback.");
                     double from=recordingStart/(double)Audio.Rate;
                     if(stage!=null)await stage.Cue(from);
-                    var headphones=breaks==null?back:await Task.Run(()=>breaks.Monitor(back));
+                    var monitor=back;
+                    if(recordParts!=null&&recordParts.Mode==1&&sessionKey!=0)
+                        monitor=recordParts.FinalMode==1?MixMusic:await Task.Run(()=>recordParts.Render(sessionKey));
+                    var headphones=breaks==null?monitor:await Task.Run(()=>breaks.Monitor(monitor));
                     play=Device.Playback(headphones,2,from,MonitorGain,visualize:recordParts!=null,
                         fadeIn:punch==null&&recordingStart>0);
                     play.Skips=breaks;
@@ -1279,8 +1372,8 @@ namespace VoiceRoom {
                 if(input.Auto!=null&&input.Auto.RestoreFailed)micWarning="Check Windows mic level. The starting gain could not be restored.";
                 else if(input.Clipped)micWarning="The mic hit its limit. If you hear crackling, lower the gain and try that line again.";
                 if(punch!=null){
-                    if(input.Error!=null||input.Samples<input.SampleRate/12){CancelPunch(input.Error??"Stopped too soon.");return;}
-                    await FinishPunch(await Task.Run(()=>input.Take()));
+                    if(input.Samples==0){CancelPunch(input.Error??"No microphone audio received.");return;}
+                    await FinishPunch(await Task.Run(()=>input.Take()),input.Error);
                     return;
                 }
                 if(input.Samples<8000)throw new Exception(input.Error??"Record for at least a second. Check the selected input if the meter stays flat.");

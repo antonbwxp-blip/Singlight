@@ -72,7 +72,7 @@ namespace VoiceRoom {
         return Preferences.Save();
     }
     internal float[] FinalAudio(int key,float[] monitor){
-        if(Mode==FinalMode)return monitor;
+        if(Mode==FinalMode&&(Mode!=1||key==0))return monitor;
         var output=WithMode(FinalMode);
         var samples=output.Render(key);
         if(FinalMode==0)Plan=output.Plan;
@@ -101,14 +101,51 @@ namespace VoiceRoom {
         return new PartRequest{Audio=source,Score=book.Active,Song=song,File=file,
             Mode=ValidMode(Preferences.Data.LiveMonitorMode),FinalMode=ValidMode(Preferences.Data.LiveFinalMode),Plan=new PartPlan(book.Active,0,source.Shared,source)};
     }
+    // Original mix is a listening reference. A recording and its actual
+    // accompaniment still need the same pitch as the singer's selected key.
+    internal float[] Preview(int key){
+        return Render(Mode==1?0:key);
+    }
+    internal sealed class Prepared {
+        internal int Mode,Key;
+        internal Arrangement Score;
+        internal PartPlan Plan;
+        internal float[] Samples;
+    }
+    internal float[] Reuse(int key){
+        if(key==0)return Mode==1?Audio.Original:Mode==3?Audio.Music:null;
+        lock(Audio.Mixes){
+            foreach(var entry in Audio.Mixes){
+                if(entry.Mode!=Mode||entry.Key!=key||Mode==0&&!MatchesScore(entry.Score))continue;
+                if(Mode==0)Plan=entry.Plan;
+                return entry.Samples;
+            }
+        }
+        return null;
+    }
     internal float[] Render(int key){
+        var cached=Reuse(key);
+        if(cached!=null)return cached;
         float[] mixed;
         if(Mode==0){
             if(Plan==null)Plan=new PartPlan(Score,0,Audio.Shared,Audio);
             mixed=Audio.Render(Plan);
         }else mixed=Audio.Reference(Mode);
         if(key==0)return mixed;
-        return Shift(mixed,key);
+        var data=Shift(mixed,key);
+        // One key per source, capped even for very long songs. Do not hold the
+        // lock while rendering, decoding or writing a temporary WAV.
+        const int budget=288*1024*1024/sizeof(float);
+        if(data.Length<=budget){
+            var entry=new Prepared{Mode=Mode,Key=key,Score=Mode==0?Score.Copy():null,
+                Plan=Mode==0?Plan:null,Samples=data};
+            lock(Audio.Mixes){
+                Audio.Mixes.RemoveAll(e=>e.Mode==Mode);
+                while(Audio.Mixes.Sum(e=>e.Samples.Length)>budget-data.Length)Audio.Mixes.RemoveAt(0);
+                Audio.Mixes.Add(entry);
+            }
+        }
+        return data;
     }
     internal static float[] Shift(float[] mixed,int key){
         if(key==0)return mixed;
@@ -181,9 +218,7 @@ namespace VoiceRoom {
         prefs.LastStudioPage=pages.SelectedIndex;
         prefs.LastStudioProject=OnLive&&livePane!=null?livePane.CurrentFile:
             OnRecord&&songProject!=null&&!String.IsNullOrEmpty(songProject.Folder)?songProject.PathFor("Song.singlight"):null;
-        prefs.RepeatRecord=Get<System.Windows.Controls.Primitives.ToggleButton>("TrackLoop").IsChecked==true;
-        // The editor is created lazily. Leave its preference alone if it was never opened.
-        if(livePane!=null)prefs.RepeatLive=((System.Windows.Controls.Primitives.ToggleButton)livePane.View.FindName("LiveLoop")).IsChecked==true;
+        prefs.RepeatRecord=prefs.RepeatLive=Get<System.Windows.Controls.Primitives.ToggleButton>("TrackLoop").IsChecked==true;
     }
     internal void ShowPlayerOnStart(bool forceLive=false){
         Win.Loaded+=delegate{
@@ -233,6 +268,8 @@ namespace VoiceRoom {
     void ActivateParts(bool fromRecord){
         if(livePane==null){
             livePane=new LiveLyricsPane(Win,ExpandParts,RecordFromEditor);
+            LinkSkips(livePane.View,"First","LiveBreaks");
+            LinkRepeat(livePane.View);
             livePane.ArtworkChanged=FollowArtist;
             LinkVolume((Slider)livePane.View.FindName("LiveMonitor"),Slide("Monitor"));
             LinkVolume((Slider)livePane.View.FindName("Volume"),Slide("PreviewVolume"));
@@ -240,6 +277,11 @@ namespace VoiceRoom {
             livePane.TakeForSong=()=>livePane.HasTakeForSong()&&result!=null&&result.Mix!=null?result:null;
             livePane.TakeCue=()=>takeStart/(double)Audio.Rate;
             livePane.PrepareReview=PrepareLiveReview;
+            livePane.KeyForPreview=KeyForPreview;
+            livePane.RecordBuffer=RecordBuffer;
+            livePane.FollowMode=mode=>{
+                if(trackPreview!=null&&SamePreviewSong&&!Locked)Pick("BackingMode").SelectedIndex=mode;
+            };
             livePane.BeforePlayback=delegate{PauseRecordAudio();if(maker.Playing)maker.Stop();};
             livePane.PauseRecord=PauseRecordAudio;
             Get<ContentControl>("LivePane").Content=livePane.View;
@@ -317,6 +359,17 @@ namespace VoiceRoom {
             if(recordParts==request&&Have&&result!=null&&dirty&&!Locked)await UpdateBackingMix();
         }catch(Exception ex){Alert(ex);}
     }
+    int KeyForPreview(string file){
+        if(songProject!=null&&HasTrack&&SongKey.SameFile(file,songProject.PathFor("Song.singlight")))return sessionKey;
+        return Preferences.Data.SingingKey(file)??0;
+    }
+    float[] RecordBuffer(int mode,int key){
+        if(key!=sessionKey||!SamePreviewSong||!HasTrack||recordParts.Song.SkipHarmonies!=livePane.SkipHarmony)return null;
+        if(mode==0&&!livePane.MatchesRecord(recordParts))return null;
+        if(mode==recordParts.Mode)return back;
+        if(mode==1)return recordParts.Audio.Original;
+        return mode==recordParts.FinalMode?MixMusic:recordParts.WithMode(mode).Reuse(key);
+    }
     async void BringPartsToRecord(){
         if(sendingParts||livePane==null||Locked)return;
         if(Have&&(recordParts==null||!SongKey.SameFile(recordParts.File,livePane.CurrentFile)))return;
@@ -325,6 +378,17 @@ namespace VoiceRoom {
         if(pending!=livePane.Ready||back!=prior||play!=null||trackPreview!=null||stage!=null&&stage.Previewing)return;
         if(!OnRecord||Locked||sendingParts||Win==null||!Win.IsLoaded)return;
         var request=livePane.Request(recordParts,false);
+        // A monitor change isn't an arrangement edit. Keep the loaded take,
+        // final mix and preview clock when returning from the editor.
+        if(request!=null&&recordParts!=null&&request.FinalMode==recordParts.FinalMode&&
+            livePane.MatchesRecord(recordParts)&&recordParts.MatchesScore(request.Score)){
+            var ready=livePane.PreparedMonitor(request,sessionKey);
+            if(ready!=null&&ready.Status==TaskStatus.RanToCompletion&&ready.Result.Length==back.Length){
+                recordParts=recordParts.WithMode(request.Mode);back=ready.Result;
+                SetLiveMode(recordParts);DrawTrack(livePane.IsPlaying?livePane.AudioTime:trackTime);
+            }else Pick("BackingMode").SelectedIndex=request.Mode;
+            return;
+        }
         if(request!=null)SendParts(request);
     }
     void SetLiveMode(PartRequest request){
@@ -395,7 +459,8 @@ namespace VoiceRoom {
         guide=SongKey.Guide(originalGuide,key);UpdateKeyHint();
         stripped=null;
         SetLiveMode(r);
-        Say("Preview the Record with track or press Record to start singing.");
+        Say(r.Mode==1&&key!=0?"Original mix previews in its original key. Recording uses your singing key.":
+            "Preview the Record with track or press Record to start singing.");
     }
     void ClearParts(){
         if(recordFull)SetRecordFull(false);

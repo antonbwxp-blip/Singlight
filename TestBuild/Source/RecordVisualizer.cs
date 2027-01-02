@@ -105,6 +105,18 @@ namespace VoiceRoom {
     internal Vector Quake{get{return scene.Quake;}}
     internal double EyeGlow{get{return scene.EyeGlow;}}
 #endif
+    int previewLevel;
+    internal int PreviewLevel{
+        set{
+            previewLevel=value;
+            if(scene!=null)scene.PreviewLevel=value;
+            UpdateScaling();
+            InvalidateVisual();
+        }
+    }
+    void UpdateScaling(){
+        RenderOptions.SetBitmapScalingMode(this,previewLevel>0&&scene!=null?BitmapScalingMode.Linear:BitmapScalingMode.NearestNeighbor);
+    }
     internal bool IsHellscape{get{return sceneId==ConcertScene.Hellscape;}}
     internal void SetHellscape(Vector offset,double glow){
         if(!IsHellscape||scene.Quake==offset&&scene.EyeGlow==glow)return;
@@ -218,7 +230,8 @@ namespace VoiceRoom {
         bool sceneChange=sceneId!=sceneIndex||density!=resolution;
         if(sceneChange){
             sceneId=sceneIndex;density=resolution;
-            scene=sceneIndex==0?null:new ConcertScene(sceneIndex);
+            scene=sceneIndex==0?null:new ConcertScene(sceneIndex){PreviewLevel=resolution>0?0:previewLevel};
+            UpdateScaling();
         }
         bool palette=reflection!=StudioColors.StageLight||a!=left||b!=right||paper!=light||(previewVeil&&!preview);
         // The app palette can change independently of the song and scene.
@@ -431,7 +444,7 @@ namespace VoiceRoom {
         }
     }
     void Fireflies(DrawingContext dc,double w,double h){
-        int count=layers<=2?66:42;
+        int count=previewLevel==2?23:previewLevel==1?35:layers<=2?66:42;
         double scale=Math.Max(.62,Math.Min(1.45,h/720))*(paper?.78:1);
         for(int i=0;i<count;i++){
             double z=phase[i]+travel*(.041+.008*(i%6));
@@ -476,7 +489,8 @@ namespace VoiceRoom {
             double x=side*w,sign=side==0?1:-1;
             double t=travel*1.18+side*1.86;
             for(int i=0;i<12;i++){
-                if(layers>=3&&i!=5&&i!=6&&i%2==1)continue;
+                if(previewLevel==2&&i!=2&&i!=5&&i!=6&&i!=10)continue;
+                if((previewLevel>0||layers>=3)&&i!=5&&i!=6&&i%2==1)continue;
                 double f=(i-5.5)/5.5;
                 double p=t+f*.74;
                 double start=y+rise*(.93*Math.Sin(p)+.60*f+.15);
@@ -518,7 +532,7 @@ namespace VoiceRoom {
     }
     void Sky(DrawingContext dc,double w,double h,double y){
         double distance=Math.Sqrt(w*w*.25+Math.Pow(Math.Max(y,h-y),2));
-        int count=layers<=1?Stars:layers<=3?166:114;
+        int count=previewLevel==2?60:previewLevel==1?102:layers<=1?Stars:layers<=3?166:114;
         for(int i=0;i<count;i++){
             double z=phase[i]+travel*(.093+.021*(i%4));
             z-=Math.Floor(z);
@@ -647,6 +661,7 @@ namespace VoiceRoom {
     internal void SetPicture(ImageBrush value){
         picture=value;last=-10;spin.Angle=0;orbit.Angle=0;spectrum.Clear();InvalidateVisual();
     }
+    internal bool Lightweight;
     double barOpacity=1;
     internal void Palette(Color accent,Color alternate,bool paper,bool preview=false,Color? label=null,Color? logo=null,Color? disc=null){
         double opacity=disc.HasValue&&StudioColors.DimVinylBars?.58:1;
@@ -673,7 +688,7 @@ namespace VoiceRoom {
         hole=red?Stroke(Color.FromArgb(190,171,25,22),.65):Hole;
         highlight=red?Stroke(Color.FromArgb(164,reflection.R,reflection.G,reflection.B),.85):Highlight;
         halo=Bloom(accent,alternate,preview?96:576);
-        if(Exporting){
+        {
             bloomInk=new ImageBrush(halo);
             bloomLayer=new DrawingGroup();
             RenderOptions.SetBitmapScalingMode(bloomLayer,BitmapScalingMode.NearestNeighbor);
@@ -853,7 +868,7 @@ namespace VoiceRoom {
         average/=RecordSpectrum.Bands;
         double glow=(light?.34:.56)+bass*(light?.28:.44);
         if(barOpacity<1)glow*=.65;
-        if(Exporting){bloomInk.Opacity=glow;dc.DrawDrawing(bloomLayer);}
+        if(Exporting||Lightweight){bloomInk.Opacity=glow;dc.DrawDrawing(bloomLayer);}
         else{dc.PushOpacity(glow);dc.DrawImage(halo,Light);dc.Pop();}
         // Mirror each band left to right, from the low end to the highs.
         // Smooth neighboring heights and keep both the cue and the cover clear.

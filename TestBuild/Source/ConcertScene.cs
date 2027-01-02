@@ -40,6 +40,7 @@ namespace VoiceRoom {
     readonly Brush cue;
     WriteableBitmap bitmap;
     BitmapSource still;
+    internal int PreviewLevel;
     internal bool Hardware{get{return bitmap!=null;}}
     internal ConcertScene(int n){
         scene=n;
@@ -59,12 +60,12 @@ namespace VoiceRoom {
             try{
                 if(renderer==null)renderer=new SceneGL();
                 // Keep the stone relief at native resolution through 1440p in full screen.
-                double limit=scene==Hellscape?1440:1080;
+                double limit=PreviewLevel==2?540:PreviewLevel==1?810:scene==Hellscape?1440:1080;
                 double scale=density>0?density:Math.Min(1,Math.Min(limit*16/(9*w),limit/h));
                 int width=Math.Max(2,(int)Math.Round(w*scale)),height=Math.Max(2,(int)Math.Round(h*scale));
                 if(bitmap==null||bitmap.PixelWidth!=width||bitmap.PixelHeight!=height)
                     // The shader always outputs alpha 1. UHD pixels are already premultiplied.
-                    bitmap=new WriteableBitmap(width,height,96,96,density==2?PixelFormats.Pbgra32:PixelFormats.Bgra32,null);
+                    bitmap=new WriteableBitmap(width,height,96,96,density==2||density==0&&PreviewLevel>0?PixelFormats.Pbgra32:PixelFormats.Bgra32,null);
                 for(int i=0;i<bands.Length;i++)bands[i]=(byte)(255*Math.Max(0,Math.Min(1,spectrum[i])));
                 renderer.Draw(scene,bitmap,(float)(y*scale),(float)(unit*scale),(float)seconds,(float)bass,(float)power,bands,road,meteors,OverlayA,OverlayB,Quake/unit,EyeGlow);
                 dc.DrawImage(bitmap,new Rect(0,0,w,h));

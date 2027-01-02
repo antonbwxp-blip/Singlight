@@ -175,6 +175,34 @@ namespace VoiceRoom {
         }
     }
  }
+ // The note button feeds a running stereo output. Only the pump changes
+ // the playhead, so the first press and later presses use the same queue.
+ internal sealed class NoteStream {
+    internal const int Frames=Audio.Rate*6/1000;
+    readonly float[] block=new float[Frames*2];
+    float[] current,pending;
+    int position;
+    internal void Trigger(float[] samples){Interlocked.Exchange(ref pending,samples);}
+    internal int Read(byte[] pcm,float volume){
+        var next=Interlocked.Exchange(ref pending,null);
+        if(current==null){
+            Array.Clear(pcm,0,pcm.Length);
+        }else{
+            for(int i=0;i<Frames;i++){
+                float sample=position<current.Length?current[position++]:0;
+                if(next!=null){
+                    double t=i/(Frames-1.0);
+                    sample*=(float)(1-t*t*(3-2*t));
+                }
+                block[2*i]=block[2*i+1]=sample;
+            }
+            Audio.Pack(block,0,pcm,volume);
+            if(position>=current.Length)current=null;
+        }
+        if(next!=null){current=next;position=0;}
+        return pcm.Length;
+    }
+ }
  // Pinned native wave buffers stay valid until unprepared. No callback enters the CLR from WinMM.
  internal sealed class Device:IDisposable {
     [StructLayout(LayoutKind.Sequential,Pack=2)] struct Format {
@@ -248,6 +276,11 @@ namespace VoiceRoom {
     byte[] buffer;
     MemoryStream captureBuffer;
     float[] playback;
+    NoteStream note;
+    internal void TriggerNote(float[] samples){note.Trigger(samples);}
+    internal static Device NoteOutput(float volume){
+        return Playback(new float[0],2,0,volume,referenceNote:true);
+    }
     LiveFeed initialFeed;
     internal LiveFeed Feed{get{return requestedLoop==null?initialFeed:null;}}
     sealed class LoopTake {
@@ -338,6 +371,7 @@ namespace VoiceRoom {
     public double Seconds{get{
         int at=Samples;
         if(Skips!=null)return Skips.SongFrame(at/channels)/(double)rate;
+        if(parts!=null&&parts.Preview!=null)return parts.Preview.SongFrame(at/channels)/(double)rate;
         if(RepeatingSelection){
             int phase=(at-repeatStart)%repeatLength;
             var take=requestedLoop;
@@ -387,9 +421,10 @@ namespace VoiceRoom {
         }catch{d.Dispose();throw;}
     }
     public volatile float Volume=1f;
-    public static Device Playback(float[] samples,int channels,double seconds,float volume=1f,LiveFeed feed=null,PartPipe pipe=null,bool visualize=false,int repeatEnd=-1,bool fadeIn=false){
+    public static Device Playback(float[] samples,int channels,double seconds,float volume=1f,LiveFeed feed=null,PartPipe pipe=null,bool visualize=false,int repeatEnd=-1,bool fadeIn=false,bool referenceNote=false){
         var d=new Device{rate=48000,channels=feed==null?channels:2,playback=samples,Volume=volume,initialFeed=feed,parts=pipe};
         try{
+            if(referenceNote)d.note=new NoteStream();
             d.offset=Math.Max(0,Math.Min(feed==null?samples.Length:feed.Frames*2,(int)(seconds*d.rate)*d.channels));d.Samples=d.offset;
             if(repeatEnd>=0){
                 int first=(int)Math.Round(seconds*d.rate);
@@ -409,7 +444,7 @@ namespace VoiceRoom {
         }catch{d.Dispose();throw;}
     }
     void Allocate(){
-        chunk=(rate/(Feed==null&&parts==null?50:100))*2*channels;buffer=new byte[chunk];
+        chunk=(note!=null?NoteStream.Frames:rate/(Feed==null&&parts==null?50:100))*2*channels;buffer=new byte[chunk];
         for(int i=0;i<heads.Length;i++){
             data[i]=Marshal.AllocHGlobal(chunk);heads[i]=Marshal.AllocHGlobal(size);
             Header a=new Header{data=data[i],length=(uint)chunk};Marshal.StructureToPtr(a,heads[i],false);
@@ -434,7 +469,8 @@ namespace VoiceRoom {
     void Queue(int i){
         if(capture)Check(waveInAddBuffer(handle,heads[i],size),true);
         else{
-            int n=RepeatingSelection?FillLoop():
+            int n=note!=null?note.Read(buffer,Volume):
+                RepeatingSelection?FillLoop():
                 parts!=null?parts.Read(offset/2,buffer,Volume):Feed==null?Audio.Pack(playback,offset,buffer,Volume):Feed.Read(offset/2,buffer,Volume);if(n==0)return;
             if(fadeStart>=0){
                 FadeIntro(buffer,n,(offset-fadeStart)/channels,channels);

@@ -341,17 +341,20 @@ namespace VoiceRoom {
         };
         var skip=Get<CheckBox>("SkipLongIntros");
         skip.IsChecked=Preferences.Data.SkipLongIntros;
-        skip.Click+=delegate{
+        RoutedEventHandler introChanged=delegate{
             Preferences.Data.SkipLongIntros=skip.IsChecked==true;
             if(!Preferences.Save())Say("Intro setting changed for this session only.");
             Refresh();
         };
+        skip.Checked+=introChanged;skip.Unchecked+=introChanged;
         var breaks=Get<CheckBox>("SkipLongInstrumentals");
         breaks.IsChecked=Preferences.Data.SkipLongInstrumentals;
-        breaks.Click+=delegate{
+        RoutedEventHandler breaksChanged=delegate{
             Preferences.Data.SkipLongInstrumentals=breaks.IsChecked==true;
             if(!Preferences.Save())Say("Instrumental setting changed for this session only.");
         };
+        breaks.Checked+=breaksChanged;breaks.Unchecked+=breaksChanged;
+        LinkSkips(Win,"TrackFirst","TrackBreaks");
         var box=Get<CheckBox>("AutoMic");
         box.IsChecked=Preferences.Data.AutoMic;
         box.Click+=delegate{

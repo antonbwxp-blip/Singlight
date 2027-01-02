@@ -13,6 +13,7 @@ using Project=Singlight.Project;
 namespace VoiceRoom {
  internal partial class Studio {
     Device trackPreview;
+    PartPipe trackPipe;
     double trackTime;
     bool drawingTrack,scrubbingTrack,resumePreview;
     int alternate,finalIndex=-1;
@@ -75,29 +76,55 @@ namespace VoiceRoom {
         trackTime=Math.Max(0,Math.Min(TrackSeconds,VideoPosition(position)));
         DrawTrack(trackTime);
     }
+    // Settings owns both switches. A new tab follows the stored state
+    // without seeking or starting audio when its bindings initialize.
+    void LinkSkips(FrameworkElement root,string first,string breaks){
+        Action<string,string> link=(name,option)=>{
+            var button=(ToggleButton)root.FindName(name);
+            button.SetBinding(ToggleButton.IsCheckedProperty,new System.Windows.Data.Binding("IsChecked"){
+                Source=Get<CheckBox>(option),Mode=System.Windows.Data.BindingMode.TwoWay});
+        };
+        link(first,"SkipLongIntros");link(breaks,"SkipLongInstrumentals");
+    }
+    void LinkRepeat(FrameworkElement live){
+        ((ToggleButton)live.FindName("LiveLoop")).SetBinding(ToggleButton.IsCheckedProperty,
+            new System.Windows.Data.Binding("IsChecked"){
+                Source=Get<ToggleButton>("TrackLoop"),Mode=System.Windows.Data.BindingMode.TwoWay});
+    }
     void InitTrackPreview(){
+        // Old builds saved one flag per tab. Start with the last player used.
+        var repeat=Get<ToggleButton>("TrackLoop");
+        var prefs=Preferences.Data;
+        repeat.IsChecked=prefs.RepeatLive=prefs.RepeatRecord=prefs.LastStudioPage==2?prefs.RepeatLive:prefs.RepeatRecord;
+        RoutedEventHandler changed=delegate{
+            Preferences.Data.RepeatRecord=Preferences.Data.RepeatLive=repeat.IsChecked==true;
+            if(!Preferences.Save())Say("Repeat changed for this session only.");
+        };
+        repeat.Checked+=changed;repeat.Unchecked+=changed;
         Btn("TrackPreview").Click+=delegate{ToggleTrackPreview();};
         Btn("TrackStart").Click+=delegate{SeekTrack(0,trackPreview!=null||LivePreviewPlaying);};
-        Btn("TrackFirst").Click+=delegate{
-            if(recordParts!=null)SeekTrack(recordParts.Score.FirstLineCue,true);
+        var first=Get<ToggleButton>("TrackFirst");
+        first.Click+=delegate{
+            if(first.IsChecked==true&&recordParts!=null)SeekTrack(recordParts.Score.FirstLineCue,true);
         };
         var transport=Get<Grid>("RecordTransport");
         transport.SizeChanged+=delegate{
             // Keep the seek bar usable when Session and Vocal studio are open.
             double width=transport.ActualWidth;
             var volumes=Get<StackPanel>("RecordVolumes");
-            bool separate=width<(recordFull?1100:830);
+            bool separate=width<(recordFull?1210:940);
             Grid.SetRow(volumes,separate?2:1);
             Grid.SetColumn(volumes,separate?0:2);
             Grid.SetColumnSpan(volumes,separate?3:1);
-            double available=width-(recordFull?250:0)-(separate?0:435);
+            double available=width-(recordFull?250:0)-(separate?0:545);
             Slide("Monitor").Width=Slide("PreviewVolume").Width=Math.Max(54,Math.Min(154,Math.Floor((available-174)/2)));
-            bool stacked=width<450;
+            bool stacked=width<560;
             var bar=Get<DockPanel>("AudioPreviewBar");
             Grid.SetRow(bar,stacked?0:1);
             Grid.SetColumn(bar,stacked?0:1);
             Grid.SetColumnSpan(bar,stacked?3:1);
-            Btn("TrackPreview").Width=width<520?74:90;
+            Btn("TrackPreview").Width=width<540?74:90;
+            Get<StackPanel>("TrackControls").LayoutTransform=width>0&&width<350?new ScaleTransform(width/350,width/350):Transform.Identity;
         };
         var slider=Slide("TrackSeek");
         slider.Unloaded+=delegate{StopRail();};
@@ -160,7 +187,7 @@ namespace VoiceRoom {
         var controls=Get<StackPanel>("TrackControls");
         controls.Visibility=bar.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
         controls.IsEnabled=bar.IsEnabled=idle;
-        Btn("TrackFirst").Visibility=recordParts!=null&&recordParts.Score.Words.Length>0?Visibility.Visible:Visibility.Collapsed;
+        Get<ToggleButton>("TrackFirst").Visibility=Get<ToggleButton>("TrackBreaks").Visibility=recordParts!=null&&recordParts.Score.Words.Length>0?Visibility.Visible:Visibility.Collapsed;
         if(!visible)return;
         Btn("TrackPreview").Content=trackPreview==null&&!LivePreviewPlaying?"Preview":"Pause";
         drawingTrack=true;
@@ -232,7 +259,7 @@ namespace VoiceRoom {
             double? time=trackPreview!=null?(double?)trackTime:VideoClock();
             livePane.FollowPreview(time.HasValue&&SamePreviewSong?time:null);
         }
-        bool follow=OnRecord&&!Locked&&!scrubbingTrack&&LivePreviewPlaying;
+        bool follow=OnRecord&&!scrubbingTrack&&LivePreviewPlaying;
         if(follow){trackTime=livePane.AudioTime;DrawTrack(trackTime,livePane.PreviewDevice,livePane.PreviewOrigin);}
         if(followingLive!=follow){followingLive=follow;Btn("TrackPreview").Content=follow||trackPreview!=null?"Pause":"Preview";}
     }
@@ -254,7 +281,7 @@ namespace VoiceRoom {
     void StopTrackPreview(bool reset){
         if(trackPreview!=null){
             trackTime=trackPreview.Seconds;
-            trackPreview.Dispose();trackPreview=null;
+            trackPreview.Dispose();trackPreview=null;trackPipe=null;
             Btn("TrackPreview").Content="Preview";
         }
         if(reset){trackTime=0;scrubbingTrack=resumePreview=false;}
@@ -262,9 +289,9 @@ namespace VoiceRoom {
     void ToggleTrackPreview(){
         if(LivePreviewPlaying){trackTime=livePane.AudioTime;livePane.PauseAudio();Refresh();return;}
         if(trackPreview!=null){StopTrackPreview(false);Refresh();return;}
-        SeekTrack(trackTime,true);
+        SeekTrack(trackTime,true,false,true);
     }
-    void SeekTrack(double at,bool run,bool repeat=false){
+    void SeekTrack(double at,bool run,bool repeat=false,bool starting=false){
         if((!OnRecord&&!repeat)||Locked||!HasTrack||stage!=null||ToolsOpen)return;
         if(play!=null)position=play.Seconds;
         StopPlaying();
@@ -273,8 +300,15 @@ namespace VoiceRoom {
         try{
             if(run){
                 BeforeRecordPlayback();FinishTone.Stop();
-                trackPreview=Device.Playback(back,2,trackTime,PreviewGain,visualize:recordDisplay!=null);
-                trackPreview.Start();
+                PartPipe pipe=null;
+                if(recordParts!=null){
+                    var score=recordParts.Score;
+                    if((starting||repeat)&&trackTime==0&&Preferences.Data.SkipLongIntros)trackTime=score.FirstLineCue;
+                    var gaps=InstrumentalSkips.ForPreview(score,recordParts.Song,TrackSeconds,trackTime);
+                    pipe=new PartPipe(back,gaps);
+                }
+                trackPreview=Device.Playback(back,2,trackTime,PreviewGain,pipe:pipe,visualize:recordDisplay!=null);
+                trackPipe=pipe;trackPreview.Start();
             }
         }catch(Exception e){StopTrackPreview(false);Say("Could not preview this track. "+e.Message);}
         Refresh();
@@ -370,14 +404,29 @@ namespace VoiceRoom {
         if(live!=null){
             if(mode==live.Mode)return;
             var next=live.WithMode(mode);
-            Working("Preparing headphone playback");
+            // Keep the device playing through source changes. PartPipe
+            // crossfades the new buffer without resetting the skip clock.
+            bool waiting=false;
             try{
-                back=mode==finalIndex?MixMusic:await Task.Run(()=>next.Render(sessionKey));
-                recordParts=next;
-                Say(PartRequest.RememberModes(mode,next.FinalMode)?"Song preview and headphones updated. Your final mix is unchanged.":"Headphones updated for this session only.");
+                var data=mode==finalIndex&&mode!=1?MixMusic:next.Reuse(mode==1?0:sessionKey);
+                if(data==null){
+                    waiting=busy=true;Refresh();
+                    data=await Task.Run(()=>next.Preview(sessionKey));
+                }
+                if(recordParts!=live)return;
+                recordParts=next;back=data;
+                if(trackPipe!=null)trackPipe.Stereo=data;
+                bool savedModes=PartRequest.RememberModes(mode,next.FinalMode);
+                Say(!savedModes?"Headphones updated for this session only.":
+                    mode==1&&sessionKey!=0?"Original mix previews in its original key. Recording uses your singing key.":
+                    "Song preview and headphones updated. Your final mix is unchanged.");
             }finally{
-                SetLiveMode(recordParts);busy=false;Refresh();
+                if(waiting)busy=false;
+                SetLiveMode(recordParts);Refresh();
             }
+            if(LivePreviewPlaying&&livePane.PlayingTrack)SeekTrack(livePane.AudioTime,true);
+            else if(OnRecord)DrawTrack(trackPreview==null?trackTime:trackPreview.Seconds);
+            return;
         }else{
             string file=versionsForSong[mode];
             int fallback=versionAudio[mode];

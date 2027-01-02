@@ -705,8 +705,8 @@ namespace VoiceRoom {
         bevel.GradientStops.Add(new GradientStop(tabTint((byte)(124*lift)),1));
         bevel.Freeze();next["SlSelectorBevel"]=bevel;
         bool room=IsRoom(theme);
-        next["SlMakerPaper"]=room?next["SlRecordPaper"]:PaletteItem.Solid(Color.FromRgb(255,146,118));
-        next["SlMakerMark"]=room?next["SlRecordLogo"]:PaletteItem.Solid(Color.FromRgb(53,30,45));
+        next["SlMakerPaper"]=room?next["SlRecordPaper"]:PaletteItem.Solid((Color)ColorConverter.ConvertFromString(LogoTile));
+        next["SlMakerMark"]=room?next["SlRecordLogo"]:PaletteItem.Solid((Color)ColorConverter.ConvertFromString(LogoWave));
         next["SlAssignMe"]=next[theme=="Listening Room"?"SlSheetMe":"SlUiAccentText"];
         next["SlAssignSecond"]=next[theme=="Listening Room"?"SlSheetSecond":"SlUiSecond"];
         next["SlBrushedMetal"]=room?leather.Value:

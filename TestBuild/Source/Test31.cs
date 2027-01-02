@@ -307,8 +307,60 @@ namespace VoiceRoom {
         var page=new float[r];Array.Copy(source,r*3,page,0,r);
         cfg.GuideOffset=3*r;
         Check(Master.Render(page,null,cfg,n=>{},result).Vocal.SequenceEqual(page),"use resolved release on preview page");
+        // Compare identical denoising with and without the resolved hold.
+        var held=result.ResolvedGate;
+        var testTone=(float[])source.Clone();
+        var random=new Random(556);
+        for(int i=r;i<4*r;i++){
+            bool consonant=i>=3*r&&i<3*r+r/4;
+            testTone[i]+=(float)((random.NextDouble()-.5)*(consonant?.08:.004));
+        }
+        var mask=new VoiceMask();
+        var normal=mask.Clean(testTone,.3,n=>{});
+        var fixedTail=mask.Clean(testTone,.3,n=>{},null,held,0,.07);
+        Check(normal.Take(r*2-r/10).SequenceEqual(fixedTail.Take(r*2-r/10))&&
+              normal.Skip(3*r+r/10).Take(r/20).SequenceEqual(fixedTail.Skip(3*r+r/10).Take(r/20)),
+              "preserve lyric and clear consonant inside hold");
+        double prior=0,after=0,low=0,lowAfter=0;
+        for(int i=5*r/2;i<5*r/2+r/4;i++){
+            prior+=Math.Pow(normal[i+1]+normal[i-1]-2*normal[i],2);
+            after+=Math.Pow(fixedTail[i+1]+fixedTail[i-1]-2*fixedTail[i],2);
+            low+=normal[i]*source[i];lowAfter+=fixedTail[i]*source[i];
+        }
+        Check(after<.2*prior&&Math.Abs(lowAfter/low-1)<.001,"clean treble without shortening note");
+        Check(held.HeldTails(5*r/2,480,20).All(x=>x==1)&&gate.HeldTails(0,480,20)==null,
+              "same tail on preview page and no cleanup without extended hold");
+        Console.WriteLine("PASS held-note rustle, vowel and consonant protection, preview clock");
         var other=(float[])source.Clone();gate.Apply(other,1,0);
         Check(other.Skip(3*r).Take(r).All(x=>x==0),"other takes retain their own mute windows");
+        // A new backing note is also periodic. It must not inherit the
+        // singer's release or keep the mic open until the time limit.
+        var spill=new float[7*r];
+        var music=new float[2*spill.Length];
+        for(int i=r;i<5*r;i++){
+            double t=i/(double)r;
+            float piano=(float)(.08*Math.Sin(2*Math.PI*278*t));
+            if(t<2)spill[i]=(float)((t<1.75?.095:.009)*Math.Sin(2*Math.PI*178*t));
+            else{
+                spill[i]=piano*.5f;
+                music[2*i]=music[2*i+1]=piano;
+            }
+        }
+        cfg.GuideOffset=0;
+        var oldSpill=(float[])spill.Clone();var oldMusic=(float[])music.Clone();
+        var only=Master.Render(spill,null,cfg,n=>{}).Vocal;
+        Check(only.Skip(3*r).Take(2*r).All(x=>x==0),"new note cannot hold the gate open");
+        var fixedTake=Master.Render(spill,music,cfg,n=>{});
+        Check(fixedTake.Vocal.Skip(2*r+r/20).Take(2*r).All(x=>x==0)&&
+            fixedTake.Vocal.Take(r+r/2).SequenceEqual(spill.Take(r+r/2))&&
+            fixedTake.Mix.Skip(6*r).Take(r).Any(x=>x!=0),"backing attack stays in music only");
+        Check(spill.SequenceEqual(oldSpill)&&music.SequenceEqual(oldMusic),"mute leaves both sources untouched");
+        var rest=new float[r];Array.Copy(spill,3*r,rest,0,r);
+        var offset=cfg.Copy();offset.GuideOffset=3*r;
+        Check(Master.Render(rest,null,offset,n=>{},fixedTake).Vocal.All(x=>x==0),"same mute on a preview page");
+        var open=cfg.Copy();open.Lyrics=null;
+        Check(Master.Render(spill,null,open,n=>{}).Vocal.SequenceEqual(spill),"mic mute off");
+        Console.WriteLine("PASS mute ignores new backing pitches and monitor attacks, including preview and bypass");
         var fx=Effects.Preset(0);fx.Reverb=fx.Width=fx.Echo=0;
         int ch;Check(VocalProcessor.Space(source,fx,out ch)==source&&ch==1,"zero room is dry");
         fx.Reverb=11;var wet=VocalProcessor.Space(source,fx,out ch);
@@ -465,6 +517,20 @@ namespace VoiceRoom {
         Check(plan.Cue==2*r&&plan.Stitch(patch,2*r)==null,"no silent punch");
         for(int i=0;i<patch.Length;i++)patch[i]=(float)(.003*Math.Sin(i*2*Math.PI*60/r));
         Check(plan.Stitch(patch,2*r)==null,"constant room tone rejected");
+        var soft=new float[4*r];
+        for(int i=2*r;i<soft.Length;i++)soft[i]=(float)(.0011*Math.Sin(i*.02));
+        var quietJoin=plan.Stitch(soft,2*r);
+        Check(quietJoin!=null&&Math.Abs(quietJoin.Samples[2*r+5000])<.002,"soft correction after quiet count-in");
+        Check(plan.Clip(new float[4*r],2*r)==null&&plan.Clip(original.Take(r).ToArray(),2*r)==null,
+            "never publish empty microphone or count-in");
+        var tiny=plan.Clip(soft.Take(2*r+1800).ToArray(),2*r);
+        Check(tiny.Origin==4*r&&tiny.PunchClip&&tiny.Raw.Length==8000&&
+            tiny.Raw.Take(1800).SequenceEqual(soft.Skip(2*r).Take(1800))&&tiny.Raw.Skip(1800).All(v=>v==0),
+            "partial capture keeps short correction aligned");
+        var spare=plan.Clip(original,2*r-480);
+        Check(spare.Origin==4*r&&spare.Raw.SequenceEqual(original.Skip(2*r+480).Take(2*r)),
+            "punch clip excludes count-in and overrun with latency");
+        Console.WriteLine("PASS quiet punch-in, empty capture, short correction and clip bounds");
         Array.Clear(patch,0,patch.Length);
         int offset=40*ms;
         for(int i=2*r;i<4*r;i++)patch[i+offset]=-original[i];
@@ -801,18 +867,46 @@ namespace VoiceRoom {
         shortGap.Add(1,2,60);shortGap.Add(15.99,16,60);
         Check(shortGap.SongFrame(30*r)==30*r,"no jump for a short instrumental");
         m.Add(38,40,60);m.Add(57,58,60);
-        Check(m.SongFrame(26*r-1)==26*r-1&&m.SongFrame(26*r)==29*r&&m.SongFrame(39*r)==48*r,"instrumental jump points");
+        Check(m.SongFrame(26*r-1)==26*r-1&&m.SongFrame(26*r)==33*r&&m.SongFrame(35*r)==52*r,"instrumental jump points");
+        Check(m.SongFrame(27*r)==(38-4)*r&&m.SongFrame(36*r)==(57-4)*r,"four clear seconds after each crossfade");
         var song=new float[120*r];
-        song[2*30*r]=.75f;song[2*49*r+1]=.5f;
+        song[2*34*r]=.75f;song[2*53*r+1]=.5f;
         var shortened=m.Monitor(song);
-        Check(shortened.Length==102*r&&shortened[2*27*r]==.75f&&shortened[2*40*r+1]==.5f,"stereo break cuts");
+        Check(shortened.Length==86*r&&shortened[2*27*r]==.75f&&shortened[2*36*r+1]==.5f,"stereo break cuts");
         // Two different stereo levels on either side of each skipped break.
         for(int i=0;i<60*r;i++){
             float level=i<28*r?.8f:i<45*r?.2f:.6f;
             song[2*i]=level;song[2*i+1]=-level;
         }
         var smooth=m.Monitor(song);
-        foreach(int seam in new[]{26*r,39*r}){
+        // Both preview transports stream the same shortened audio, including
+        // partial buffers through a fade. The original song clock stays absolute.
+        bool previous=Preferences.Data.SkipLongInstrumentals;
+        try{
+            Preferences.Data.SkipLongInstrumentals=true;
+            var preview=new PartPipe(song,new InstrumentalSkips.PreviewMap(m));
+            var actual=new byte[4*479];var expected=new byte[actual.Length];
+            int pos=24*r+107;
+            while(pos<smooth.Length/2){
+                int n=preview.Read(pos,actual,1);
+                Check(n>0&&n==Audio.Pack(smooth,pos*2,expected)&&actual.SequenceEqual(expected),"preview crossfade samples");
+                Check(preview.Preview.SongFrame(pos)==m.SongFrame(pos),"preview lyric time");
+                pos+=n/4;
+            }
+            Check(preview.Read(pos,actual,1)==0,"preview duration");
+            var live=new InstrumentalSkips.PreviewMap(m);
+            int jump,phase;
+            live.Source(25*r,480,false,out jump,out phase);
+            Check(jump==0,"disabled gap stays intact");
+            live.Source(41*r,480,true,out jump,out phase);
+            Check(jump==10*r&&live.SongFrame(42*r)==52*r,"switch on before later gap");
+            live.Source(42*r,480,false,out jump,out phase);
+            Check(jump==10*r&&phase==r,"finish active crossfade after switch off");
+            var seek=new InstrumentalSkips.PreviewMap(m);
+            Check(seek.Source(26*r,480,true,out jump,out phase)==26*r&&jump==0,"manual seek into a break");
+        }finally{Preferences.Data.SkipLongInstrumentals=previous;}
+        Console.WriteLine("PASS preview gap switches, audio and absolute lyric clock");
+        foreach(int seam in new[]{26*r,35*r}){
             Check(Math.Abs(smooth[2*seam]-(seam==26*r?.5f:.4f))<.001,"both sources audible at cut");
             Check(Math.Abs(smooth[2*(seam-r/2)]-smooth[2*(seam-r)])>.02,"gradual blend starts early");
             for(int i=seam-r;i<=seam+r;i++){
@@ -834,10 +928,10 @@ namespace VoiceRoom {
         }
         Check(prior==24575,"full monitor gain before first lyric");
         int origin=8*r-1500;
-        var mic=new float[50*r-origin];
-        mic[27*r-origin]=.5f;mic[40*r-origin]=.8f;
+        var mic=new float[42*r-origin];
+        mic[27*r-origin]=.5f;mic[36*r-origin]=.8f;
         var saved=m.Restore(mic,origin);
-        Check(saved.Length==59*r-origin&&saved[30*r-origin]==.5f&&saved[49*r-origin]==.8f&&saved[45*r-origin]==0,"mic delay, intro and multiple gaps");
+        Check(saved.Length==59*r-origin&&saved[34*r-origin]==.5f&&saved[53*r-origin]==.8f&&saved[45*r-origin]==0,"mic delay, intro and multiple gaps");
         Check(m.Restore(new float[25*r-origin],origin).Length==25*r-origin,"early stop before break");
         Console.WriteLine("PASS recording instrumental jumps, stereo playback and full take alignment");
     }
@@ -1043,6 +1137,8 @@ namespace VoiceRoom {
         reference.Original=(float[])mixed.Clone();
         reference.Original[20024]+=.2f;
         Check(request.Render(0).SequenceEqual(reference.Original),"original mix must use original audio on Me");
+        Check(request.Preview(-3)==reference.Original&&request.Preview(4)==reference.Original,
+            "Original mix preview follows the source independently of the singing key");
         Check(request.WithMode(0).Render(0)[20024]==reference.Music[20024],"switch back to arrangement");
         var voices=request.WithMode(2).Render(0);
         Check(voices.SequenceEqual(reference.Lead.Zip(reference.Backing,(x,y)=>x+y)),"voices only, no music");

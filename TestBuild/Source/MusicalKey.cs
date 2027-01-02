@@ -19,7 +19,15 @@ namespace VoiceRoom {
     }
     internal static string Target(int source,int offset){
         string steps=offset==0?"0":SongKey.Label(offset);
-        return Valid(source)<0?(offset==0?"Original":steps+" semitones"):Name(Move(source,offset))+"  ("+steps+")";
+        return Valid(source)<0?(offset==0?"Original":steps):Name(Move(source,offset))+"  ("+steps+")";
+    }
+    // The reference or isolated vocal may be ambiguous. The live stems
+    // are already decoded in the original key, independent of Sing In.
+    internal static int DetectOriginal(float[] preview,int previewShift,float[] backing,float[] original){
+        int key=Estimate(backing,2);
+        if(key<0&&original!=backing)key=Estimate(original,2);
+        if(key<0&&preview!=backing&&preview!=original)key=Move(Estimate(preview,2),-previewShift);
+        return key;
     }
     internal static int FromFile(string path){
         try{return Estimate(Audio.Decode(path,false,false,0,90),1);}catch(Exception){return -1;}
@@ -110,6 +118,12 @@ namespace VoiceRoom {
     }
  }
  internal sealed class KeyChoice {
+    // Only the display order is reversed. All stored values are signed shifts.
+    internal static int IndexFor(int shift){return 6-SongKey.Clamp(shift);}
+    internal static int ShiftAt(int index){return 6-index;}
+    internal static string[] Options(int original){
+        return Enumerable.Range(0,13).Select(i=>MusicalKey.Target(original,ShiftAt(i))).ToArray();
+    }
     readonly ComboBox target;
     readonly TextBlock originalLabel;
     int savedKey=-1;
@@ -125,8 +139,8 @@ namespace VoiceRoom {
     void SetTargets(int offset){
         updating=true;
         try{
-            target.ItemsSource=Enumerable.Range(-6,13).Select(n=>MusicalKey.Target(Original,n)).ToArray();
-            target.SelectedIndex=SongKey.Clamp(offset)+6;
+            target.ItemsSource=Options(Original);
+            target.SelectedIndex=IndexFor(offset);
         }finally{updating=false;}
     }
     internal void Reset(int guess,int manual,int offset){

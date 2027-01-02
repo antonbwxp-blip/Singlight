@@ -9,6 +9,23 @@ namespace VoiceRoom {
     public double[] Curve=new double[7];
     public double Center,Spread,Highs,LowNote,HighNote;
     public bool Usable(){return Count>0&&Curve!=null&&Curve.Length==7&&Curve.All(x=>Math.Abs(x)<6);}
+    internal SingerProfile LearnTake(float[] raw,out string issue){
+        issue="Use at least three seconds of clear, varied solo singing.";
+        if(raw==null||raw.Length<3*Audio.Rate)return null;
+        foreach(float sample in raw){
+            if(!(Math.Abs(sample)<.9999)){
+                issue="The recording clipped. Try another take with less mic gain.";
+                return null;
+            }
+        }
+        var analysis=new TakeAnalysis();
+        Smart.Inspect(raw,0,raw.Length,Effects.Preset(0),0,analysis);
+        if(!analysis.HasCurve)return null;
+        var study=Performance.Listen(raw,null,0);
+        if(study.Voiced<150)return null;
+        issue=null;
+        return Learn(analysis,study);
+    }
     public SingerProfile Learn(TakeAnalysis a,Performance study){
         var next=new SingerProfile();
         double weight=1.0/(Math.Min(11,Count)+1);

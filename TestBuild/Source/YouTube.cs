@@ -154,10 +154,11 @@ namespace Singlight {
         if(File.Exists(path))return path;
         return LocalCover(Path.GetDirectoryName(p.Folder),p.Artist,p.Title,p.Duration);
     }
-    static byte[] FetchJpeg(string url,CancellationToken token){
+    internal static byte[] FetchPicture(string url,CancellationToken token,string accept){
+        ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
         var req=(HttpWebRequest)WebRequest.Create(url);
         req.Timeout=req.ReadWriteTimeout=2300;req.AllowAutoRedirect=false;
-        req.UserAgent="Singlight Studio";req.Accept="image/jpeg";
+        req.UserAgent="Singlight Studio";req.Accept=accept;
         const int limit=4*1024*1024;
         using(token.Register(req.Abort))
         using(var res=(HttpWebResponse)req.GetResponse()){
@@ -229,7 +230,7 @@ namespace Singlight {
         if(compare!=null){
             mp3=CompareImport(mp3,link,m,job.Cancel,compare);
             job.Cancel.ThrowIfCancellationRequested();
-            mp3=AttachCover(job,link,m,artist,title,mp3,FetchJpeg);
+            mp3=AttachCover(job,link,m,artist,title,mp3,(url,ct)=>FetchPicture(url,ct,"image/jpeg"));
         }
         Directory.CreateDirectory(root);
         string stem=SongName.Stem(artist,title),dest=Path.Combine(root,stem+".mp3");

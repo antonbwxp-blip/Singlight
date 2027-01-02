@@ -23,7 +23,7 @@ namespace VoiceRoom {
  public sealed class Arrangement {
     public string Title="My part",Lead;
     public PartWord[] Words;
-    internal double FirstLineCue{get{return Words==null||Words.Length==0?0:Math.Max(0,Words[0].Start-1.5);}}
+    internal double FirstLineCue{get{return Words==null||Words.Length==0?0:Math.Max(0,Words[0].Start-4.0);}}
     public bool Glow=true;
     public double Size=44,Height=50;
     public int Color,Font;

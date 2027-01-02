@@ -127,6 +127,9 @@ namespace VoiceRoom {
  }
  // All inputs start at song time zero. No video preroll or separate media clocks.
  internal sealed class PartAudio {
+    // Share prepared stereo sources across monitor requests for this song only.
+    internal readonly System.Collections.Generic.List<PartRequest.Prepared> Mixes=
+        new System.Collections.Generic.List<PartRequest.Prepared>();
     readonly System.Collections.Generic.Dictionary<double,double> harmony=new System.Collections.Generic.Dictionary<double,double>();
     internal void AddHarmonyStop(double wordStart,double stop){harmony[wordStart]=stop;}
     internal bool ApplyStops(PartBook book){
@@ -707,14 +710,43 @@ namespace VoiceRoom {
     PartPlan last;readonly float[] scratch=new float[4096],prior=new float[4096];
     internal int Stop;
     internal PartPipe(PartAudio source,PartPlan plan,int until){audio=source;last=Plan=plan;Stop=Math.Min(until,source.Frames);}
+    internal InstrumentalSkips.PreviewMap Preview;
+    // Shifted editor previews replace only the stereo source. Keep the
+    // current audio device, source clock and any in-progress skip fade.
+    internal volatile float[] Stereo;
+    float[] lastStereo;
+    float[] incoming;
+    internal PartPipe(float[] backing,InstrumentalSkips.PreviewMap map){
+        lastStereo=Stereo=backing;Stop=backing.Length/2;Preview=map;
+    }
+    void Fill(int start,float[] dst,int count,PartPlan plan,float[] stereo){
+        if(audio==null)Array.Copy(stereo,2*start,dst,0,2*count);
+        else audio.Mix(start,dst,count,plan);
+    }
+    void Mix(int start,float[] dst,int count,PartPlan plan,int jump,int phase,float[] stereo){
+        Fill(start,dst,count,plan,stereo);
+        if(jump==0)return;
+        if(incoming==null)incoming=new float[scratch.Length];
+        Fill(start+jump,incoming,count,plan,stereo);
+        for(int i=Math.Max(0,-phase);i<count;i++){
+            int t=phase+i;
+            float mix=t>=2*Audio.Rate?1:InstrumentalSkips.FadeWeight(t,2*Audio.Rate);
+            for(int j=i*2;j<i*2+2;j++)dst[j]=dst[j]*(1-mix)+incoming[j]*mix;
+        }
+    }
     internal int Read(int offset,byte[] bytes,float gain){
         int count=Math.Min(Stop-offset,Math.Min(bytes.Length/4,scratch.Length/2));if(count<=0)return 0;
-        var current=Plan;
-        audio.Mix(offset,scratch,count,current);
-        if(last!=current){
-            audio.Mix(offset,prior,count,last);
+        int jump=0,phase=0;
+        if(Preview!=null){
+            offset=Preview.Source(offset,count,Preferences.Data.SkipLongInstrumentals,out jump,out phase);
+            count=Math.Min(count,Stop-offset);if(count<=0)return 0;
+        }
+        var current=Plan;var stereo=Stereo;
+        Mix(offset,scratch,count,current,jump,phase,stereo);
+        if(last!=current||lastStereo!=stereo){
+            Mix(offset,prior,count,last,jump,phase,lastStereo);
             for(int i=0;i<count*2;i++)scratch[i]=prior[i]+(scratch[i]-prior[i])*(i/2+1)/(float)count;
-            last=current;
+            last=current;lastStereo=stereo;
         }
         return Audio.Pack(scratch,0,bytes,gain,count*2);
     }

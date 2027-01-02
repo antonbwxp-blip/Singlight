@@ -67,7 +67,7 @@
         <Button x:Name="Redo" Height="33" Padding="9,0" Margin="5,0,0,0" Content="Redo" FontSize="14" ToolTip="Ctrl+Y"/>
        </StackPanel>
        <Button x:Name="Corrections" VerticalAlignment="Bottom" HorizontalAlignment="Right" Height="33" Width="46" Padding="0" AutomationProperties.Name="Lyric corrections" ToolTip="Lyric corrections">
-        <Border Tag="GearIcon" Background="Transparent" Width="22" Height="22"><Path Width="18" Height="18" Data="{DynamicResource SettingsGear}" Stroke="{DynamicResource SlGearIcon}" StrokeThickness="1.4" StrokeLineJoin="Round"/></Border>
+        <Border Tag="GearIcon" Background="Transparent" Width="22" Height="22"><Path Width="18" Height="18" Data="{DynamicResource SettingsGear}" Stroke="{DynamicResource SlGearIcon}" StrokeThickness="{DynamicResource DetailIconStroke}" StrokeLineJoin="Round"/></Border>
        </Button>
       </Grid>
       <Grid Grid.Row="2" x:Name="Sheet" Margin="0,85,0,0">
@@ -97,11 +97,13 @@
     <Grid x:Name="Player" Height="56" TextElement.FontSize="14">
      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
      <StackPanel x:Name="Transport" Orientation="Horizontal" VerticalAlignment="Center">
-      <Button x:Name="Play" Tag="LivePreviewButton" MinWidth="100" Padding="10,0" Margin="0,0,12,0" Background="{DynamicResource SlLivePreview}" Foreground="{DynamicResource SlLivePreviewText}" Content="Preview" ToolTip="Play the Record with track without your take (Space)"/>
-      <Button x:Name="RecordHere" ContentTemplate="{DynamicResource RecordingIndicator}" Width="110" Margin="0,0,12,0" Padding="6,0" Content="Record" Background="{DynamicResource SlCoral}" Foreground="{DynamicResource SlOnCoral}" ToolTip="Record this mix from the start (Ctrl + R)"/>
-      <Button x:Name="PreviewTake" Visibility="Collapsed" Content="Play mastered mix" ToolTip="Hear your processed take with the final backing" MinWidth="155" Margin="0,0,12,0" Padding="6,0" Background="{DynamicResource SlSecondWash}" Foreground="{DynamicResource SlUiSecond}"/>
-      <Button x:Name="First" Content="First line" Padding="12,0" ToolTip="Jump to the end of the intro"/>
-      <ToggleButton x:Name="LiveLoop" Style="{DynamicResource LoopButton}" Height="38" Width="40" Margin="12,0,0,0" AutomationProperties.Name="Loop Live lyrics playback"/>
+      <Button x:Name="Play" Tag="LivePreviewButton" MinWidth="100" Padding="10,0" Margin="0,0,6,0" Background="{DynamicResource SlLivePreview}" Foreground="{DynamicResource SlLivePreviewText}" Content="Preview" ToolTip="Play the Record with track without your take (Space)"/>
+      <ToggleButton x:Name="First" Style="{DynamicResource SkipButton}" Height="38" Margin="0" Content="First line" AutomationProperties.Name="Skip long intros" ToolTip="Preview from 4 seconds before the first line. Skip long intros on future starts and recordings. The saved mix keeps the full song."/>
+      <ToggleButton x:Name="LiveBreaks" Style="{DynamicResource SkipButton}" Height="38" Margin="6,0,0,0" Content="Skip Instrum." AutomationProperties.Name="Skip long instrumentals" ToolTip="Skip instrumentals of 14 seconds or more. Leave 4 seconds before the next line. Applies to previews and recording. The saved mix keeps the full song."/>
+      <ToggleButton x:Name="LiveLoop" Style="{DynamicResource LoopButton}" Height="38" Width="40" Margin="6,0,0,0" AutomationProperties.Name="Loop Live lyrics playback"/>
+      <Border Width="1" Height="24" VerticalAlignment="Center" Background="{DynamicResource SlUiText}" Opacity=".29" Margin="10,0" SnapsToDevicePixels="True" IsHitTestVisible="False"/>
+      <Button x:Name="RecordHere" ContentTemplate="{DynamicResource RecordingIndicator}" Width="110" Margin="0,0,6,0" Padding="6,0" Content="Record" Background="{DynamicResource SlCoral}" Foreground="{DynamicResource SlOnCoral}" ToolTip="Record this mix from the start (Ctrl + R)"/>
+      <Button x:Name="PreviewTake" Visibility="Collapsed" Content="Play mastered mix" ToolTip="Hear your processed take with the final backing" MinWidth="155" Margin="0" Padding="6,0" Background="{DynamicResource SlSecondWash}" Foreground="{DynamicResource SlUiSecond}"/>
      </StackPanel>
      <Grid Grid.Column="1" x:Name="PlaybackSliders" MaxWidth="704" Margin="24,0">
       <Grid.ColumnDefinitions><ColumnDefinition Width="54"/><ColumnDefinition Width="*"/><ColumnDefinition Width="54"/></Grid.ColumnDefinitions>

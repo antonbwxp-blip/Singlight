@@ -5,6 +5,8 @@
   <shell:WindowChrome CaptionHeight="28" CornerRadius="0" GlassFrameThickness="0" ResizeBorderThickness="6" UseAeroCaptionButtons="False"/>
  </shell:WindowChrome.WindowChrome>
  <Window.Resources>
+   <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="StudioIconStroke">1.15</sys:Double>
+   <sys:Double xmlns:sys="clr-namespace:System;assembly=mscorlib" x:Key="DetailIconStroke">1.03</sys:Double>
    <PathGeometry x:Key="ExpandCorners" Figures="M1,5 V1 H5 M9,1 H13 V5 M13,9 V13 H9 M5,13 H1 V9"/>
    <PathGeometry x:Key="RestoreCorners" Figures="M1,5 H5 V1 M9,1 V5 H13 M13,9 H9 V13 M5,13 V9 H1"/>
    <PathGeometry x:Key="SettingsGear" Figures="M7.04,3.22 L7.47,1.55 Q7.6,1 8.18,1 L9.82,1 Q10.4,1 10.53,1.55 L10.96,3.22 A6.1,6.1 0 0 1 11.7,3.53
@@ -117,7 +119,7 @@
            <Border CornerRadius="4" Background="{DynamicResource SlRaisedHighlight}" IsHitTestVisible="False"/>
            <Border x:Name="BadgeLight" CornerRadius="4" BorderBrush="#24000000" BorderThickness="1" Background="{DynamicResource RaisedLight}"/>
            <Border Margin="1" CornerRadius="3" Background="{DynamicResource SlBrushedMetal}" IsHitTestVisible="False"/>
-           <Path x:Name="Chevron" Stroke="{DynamicResource SlGearIcon}" Data="M4.75,6.5 L8,9.75 11.25,6.5" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+           <Path x:Name="Chevron" Stroke="{DynamicResource SlGearIcon}" Data="M4.75,6.5 L8,9.75 11.25,6.5" StrokeThickness="{StaticResource StudioIconStroke}" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
           </Grid>
          </Border>
          <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
@@ -168,7 +170,7 @@
    <ControlTemplate x:Key="CardOption" TargetType="MenuItem">
     <Border x:Name="Row" CornerRadius="7" Padding="12,8" Background="Transparent">
      <DockPanel>
-      <Path x:Name="Check" Visibility="Collapsed" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.6" Margin="0,0,9,0" Data="M0,5 L4,9 12,1" VerticalAlignment="Center"/>
+      <Path x:Name="Check" Visibility="Collapsed" Stroke="{TemplateBinding Foreground}" StrokeThickness="{StaticResource StudioIconStroke}" Margin="0,0,9,0" Data="M0,5 L4,9 12,1" VerticalAlignment="Center"/>
       <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
      </DockPanel>
     </Border>
@@ -186,7 +188,7 @@
    <ControlTemplate x:Key="ProjectDelete" TargetType="MenuItem">
     <Border x:Name="Action" Background="Transparent" CornerRadius="7" Padding="10,8">
      <StackPanel Orientation="Horizontal">
-      <Path Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+      <Path Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center" Stroke="{TemplateBinding Foreground}" StrokeThickness="{StaticResource StudioIconStroke}" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
        Data="M1.5,4 H14.5 M5.5,4 V1.5 H10.5 V4 M3,4 L4,14.5 H12 L13,4 M6.5,7 V11.5 M9.5,7 V11.5"/>
       <ContentPresenter ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True"/>
      </StackPanel>
@@ -328,21 +330,34 @@
     <Setter Property="Foreground" Value="{DynamicResource SlUiText}"/>
     <Setter Property="Template" Value="{StaticResource RaisedButton}"/>
    </Style>
+   <Style x:Key="SkipButton" TargetType="ToggleButton">
+    <Setter Property="Template" Value="{StaticResource RaisedButton}"/>
+    <Setter Property="Background" Value="{DynamicResource SlControl}"/>
+    <Setter Property="Foreground" Value="{DynamicResource SlButtonText}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
+     <Grid Height="{Binding ActualHeight,RelativeSource={RelativeSource AncestorType=ToggleButton}}">
+      <TextBlock Text="{Binding}" Margin="10,0,17,0" VerticalAlignment="Center"/>
+      <ContentPresenter Content="{Binding IsChecked,RelativeSource={RelativeSource AncestorType=ToggleButton}}" ContentTemplate="{StaticResource StatusLight}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,5,0"/>
+     </Grid>
+    </DataTemplate></Setter.Value></Setter>
+   </Style>
    <Style x:Key="LoopButton" TargetType="ToggleButton">
     <Setter Property="Content" Value="Loop"/>
     <Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
      <Grid Width="{Binding ActualWidth,RelativeSource={RelativeSource AncestorType=ToggleButton}}" Height="{Binding ActualHeight,RelativeSource={RelativeSource AncestorType=ToggleButton}}">
-      <Path x:Name="LoopArrows" Data="M13,2 L16,5 13,8 M16,5 H6 Q2,5 2,9 V11 M7,18 L4,15 7,12 M4,15 H14 Q18,15 18,11 V9" Margin="0,3,3,0" Width="15" Height="15" Stretch="Uniform" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+      <Path x:Name="LoopArrows" Data="M13,2 L16,5 13,8 M16,5 H6 Q2,5 2,9 V11 M7,18 L4,15 7,12 M4,15 H14 Q18,15 18,11 V9" Margin="0,3,3,0" Width="15" Height="15" Stretch="Uniform" Stroke="{Binding Foreground,RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="{StaticResource StudioIconStroke}" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
       <ContentPresenter x:Name="LoopIndicator" Content="{Binding IsChecked,RelativeSource={RelativeSource AncestorType=ToggleButton}}" ContentTemplate="{StaticResource StatusLight}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,5,0"/>
      </Grid>
      <DataTemplate.Triggers>
       <DataTrigger Binding="{Binding Width,RelativeSource={RelativeSource AncestorType=ToggleButton}}" Value="32">
        <Setter TargetName="LoopIndicator" Property="Margin" Value="0,4,4,0"/>
-       <Setter TargetName="LoopIndicator" Property="LayoutTransform"><Setter.Value><ScaleTransform ScaleX=".75" ScaleY=".75"/></Setter.Value></Setter>
        <Setter TargetName="LoopArrows" Property="Width" Value="12"/>
        <Setter TargetName="LoopArrows" Property="Height" Value="12"/>
        <Setter TargetName="LoopArrows" Property="StrokeThickness" Value="1.3"/>
-       <Setter TargetName="LoopArrows" Property="Margin" Value="0,2,0,0"/>
+       <Setter TargetName="LoopArrows" Property="Margin" Value="0,4,3,0"/>
       </DataTrigger>
      </DataTemplate.Triggers>
     </DataTemplate></Setter.Value></Setter>
@@ -437,7 +452,7 @@
         </Border>
         <TextBlock x:Name="PlainChoice" Margin="28,0" TextAlignment="Center" VerticalAlignment="Center" Text="{Binding SelectionBoxItem,RelativeSource={RelativeSource TemplatedParent}}" TextTrimming="CharacterEllipsis"/>
         <ContentPresenter x:Name="PaletteChoice" Visibility="Collapsed" Margin="15,0,30,0" VerticalAlignment="Center" Content="{TemplateBinding SelectedItem}" ContentTemplate="{TemplateBinding ItemTemplate}"/>
-        <Path x:Name="Arrow" Data="M 0 0 L 4 4 8 0" Stroke="{DynamicResource SlSubtle}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0"/>
+        <Path x:Name="Arrow" Data="M 0 0 L 4 4 8 0" Stroke="{DynamicResource SlSubtle}" StrokeThickness="{StaticResource StudioIconStroke}" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0"/>
        </Grid>
        <ToggleButton Focusable="False" Cursor="Hand" IsChecked="{Binding IsDropDownOpen,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}">
         <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent"/></ControlTemplate></ToggleButton.Template>
@@ -729,12 +744,12 @@
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <Button x:Name="SettingsButton" Grid.Column="1" Width="32" Height="32" Padding="0"
               Background="{DynamicResource SlTray}" ToolTip="Settings" AutomationProperties.Name="Settings">
-       <Viewbox Width="21" Height="21"><Border Tag="GearIcon" Background="Transparent" Width="22" Height="22"><Path Width="18" Height="18" Data="{DynamicResource SettingsGear}" Stroke="{DynamicResource SlGearIcon}" StrokeThickness="1.4" StrokeLineJoin="Round"/></Border></Viewbox>
+       <Viewbox Width="21" Height="21"><Border Tag="GearIcon" Background="Transparent" Width="22" Height="22"><Path Width="18" Height="18" Data="{DynamicResource SettingsGear}" Stroke="{DynamicResource SlGearIcon}" StrokeThickness="{StaticResource DetailIconStroke}" StrokeLineJoin="Round"/></Border></Viewbox>
       </Button>
       <StackPanel x:Name="RecordTools" Margin="0,0,8,0" Orientation="Horizontal" Visibility="Collapsed">
       <Button x:Name="Import" Height="32" Padding="11,0" FontSize="14" Background="{DynamicResource SlTray}" ToolTip="Open an existing recording for mastering">Import take</Button>
       <Button x:Name="Folder" Height="32" Padding="11,0" FontSize="14" Margin="8,0,0,0" Background="{DynamicResource SlTray}" ToolTip="Open the last audio export folder"><StackPanel Orientation="Horizontal">
-       <Border Tag="FolderIcon" Background="Transparent" Width="22" Height="24" Margin="-3,0,3,0"><Viewbox Width="16"><Path Stroke="{DynamicResource SlFolderIcon}" StrokeThickness="1.6" StrokeLineJoin="Round" Data="M1,14 L1,2 7,2 9,5 18,5 18,15 1,15 Z M2,7 L17,7"/></Viewbox></Border><TextBlock VerticalAlignment="Center" Text="Open folder"/></StackPanel></Button>
+       <Border Tag="FolderIcon" Background="Transparent" Width="22" Height="24" Margin="-3,0,3,0"><Path Width="16" Height="13" Stretch="Uniform" Stroke="{DynamicResource SlFolderIcon}" StrokeThickness="{StaticResource StudioIconStroke}" StrokeLineJoin="Round" Data="M1,14 L1,2 7,2 9,5 18,5 18,15 1,15 Z M2,7 L17,7"/></Border><TextBlock VerticalAlignment="Center" Text="Open folder"/></StackPanel></Button>
       </StackPanel>
       <Button HorizontalAlignment="Right" x:Name="LoadProject" Margin="0,0,10,0" Background="{DynamicResource SlTray}">Open project</Button>
      </Grid>
@@ -806,7 +821,7 @@
        <Button x:Name="RecoverProjects" Width="28" Height="26" Padding="0" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,0,2,0"
                Background="{DynamicResource SlSecondWash}" AutomationProperties.Name="Recover missing projects"
                ToolTip="Find missing projects, or browse for a saved project if none are found">
-        <Path Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource SlSecond}" StrokeThickness="1.65" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+        <Path Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource SlSecond}" StrokeThickness="{StaticResource StudioIconStroke}" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
               Data="M 3,4 L 3,10 L 9,10 M 3,10 A 9,9 0 1 1 5,18 M 12,7 L 12,12 L 15,14"/>
        </Button>
        </Grid>
@@ -830,7 +845,12 @@
          <TextBlock Text="Original" FontSize="12" Foreground="{DynamicResource SlUiSubtle}" VerticalAlignment="Center"/>
          <TextBlock Grid.Column="1" x:Name="BackingOriginal" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource SlUiSecond}" AutomationProperties.Name="Original backing key" ToolTip="Original key from the project or audio estimate"/>
          <TextBlock Grid.Row="1" Text="Sing In" Foreground="{DynamicResource SlUiAccentText}" FontSize="12" VerticalAlignment="Center"/>
-         <ComboBox Grid.Row="1" Grid.Column="1" x:Name="BackingKey" FontSize="13" Height="34" AutomationProperties.Name="Sing In" ToolTip="Transpose the music and melody guide. The number is the change in semitones. Your recorded voice stays as sung."/>
+        <DockPanel Grid.Row="1" Grid.Column="1">
+         <Button DockPanel.Dock="Right" x:Name="PlayKeyNote" Width="34" Height="34" Margin="6,0,0,0" Padding="0" AutomationProperties.Name="Play root note" ToolTipService.ShowOnDisabled="True">
+          <Path Data="M1,0 L10,5.5 1,11 Z" Margin="2,0,0,0" Fill="{DynamicResource SlButtonText}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+         </Button>
+          <ComboBox x:Name="BackingKey" FontSize="13" Height="34" AutomationProperties.Name="Sing In" ToolTip="Choose the key for the music and melody guide. Your recorded voice stays as sung."/>
+        </DockPanel>
         </Grid>
         <TextBlock x:Name="KeyHint" TextWrapping="Wrap" Foreground="{DynamicResource SlUiSubtle}" Margin="0,6" FontSize="12"/>
         <Button x:Name="SuggestKey" Height="32" Padding="9,0" Foreground="{DynamicResource SlUiAccentText}" Background="{DynamicResource SlAccentWash}" ToolTip="Preview the recommended key before you record">Try suggested key</Button>
@@ -892,7 +912,7 @@
          <CheckBox x:Name="ProfileOn" Foreground="{DynamicResource SlUiSecond}" Margin="0,11,0,11" VerticalContentAlignment="Center" FontSize="13" ToolTip="Personalize Auto EQ and Adapt to input with saved averages.">Use my profile</CheckBox>
          <DockPanel>
           <Button DockPanel.Dock="Right" x:Name="ForgetVoice" FontSize="12" Padding="11,0" Height="33" Margin="6,0,0,0">Clear</Button>
-          <Button x:Name="LearnVoice" Foreground="{DynamicResource SlUiAccentText}" FontSize="12" Padding="10,0" Height="33" ToolTip="Use at least three seconds of clear, unclipped singing. Let the sound finish updating first.">Learn this take</Button>
+          <Button x:Name="LearnVoice" Foreground="{DynamicResource SlUiAccentText}" FontSize="12" Padding="10,0" Height="33" ToolTip="Learn from the original take in its recorded key. Use at least three seconds of clear solo singing without clipping.">Learn this take</Button>
          </DockPanel>
         </StackPanel>
        </Expander>
@@ -911,20 +931,20 @@
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
          <StackPanel x:Name="RecordLyricSize" VerticalAlignment="Bottom" Visibility="Collapsed" Orientation="Horizontal" Margin="0,0,10,0">
           <Button x:Name="RecordGraphics" Width="32" Height="32" Margin="0,0,6,0" Padding="0" Background="{DynamicResource SlControl}" ToolTip="Lyric graphics" AutomationProperties.Name="Lyric graphics">
-           <Border Tag="GearIcon" Background="Transparent" Width="22" Height="22"><Path Width="18" Height="18" Data="{DynamicResource SettingsGear}" Stroke="{DynamicResource SlGearIcon}" StrokeThickness="1.4" StrokeLineJoin="Round"/></Border>
+           <Border Tag="GearIcon" Background="Transparent" Width="22" Height="22"><Path Width="18" Height="18" Data="{DynamicResource SettingsGear}" Stroke="{DynamicResource SlGearIcon}" StrokeThickness="{StaticResource DetailIconStroke}" StrokeLineJoin="Round"/></Border>
           </Button>
           <Button x:Name="RecordArt" Width="32" Height="32" Margin="0,0,8,0" Padding="0" Background="{DynamicResource SlControl}" ToolTip="Change cover art for this project" AutomationProperties.Name="Change cover art">
-           <Path Data="M3,1 H15 Q17,1 17,3 V13 Q17,15 15,15 H3 Q1,15 1,13 V3 Q1,1 3,1 Z M1,12 L6,7 L10,11 L13,8 L17,12 M13.5,5 A1.25,1.25 0 1 1 11,5 A1.25,1.25 0 1 1 13.5,5" Stroke="{DynamicResource SlButtonText}" StrokeThickness="1.4" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+           <Path Data="M3,1 H15 Q17,1 17,3 V13 Q17,15 15,15 H3 Q1,15 1,13 V3 Q1,1 3,1 Z M1,12 L6,7 L10,11 L13,8 L17,12 M13.5,5 A1.25,1.25 0 1 1 11,5 A1.25,1.25 0 1 1 13.5,5" Stroke="{DynamicResource SlButtonText}" StrokeThickness="{StaticResource DetailIconStroke}" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Button>
           <Button x:Name="RecordSmaller" Height="32" Width="32" Padding="0" FontSize="18" Background="{DynamicResource SlControl}" ToolTip="Smaller lyrics" AutomationProperties.Name="Decrease recording lyric size">
            <Grid Width="10" Height="10" IsHitTestVisible="False" SnapsToDevicePixels="False">
-            <Rectangle Height="1.4" VerticalAlignment="Center" Fill="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/>
+            <Rectangle Height="{StaticResource StudioIconStroke}" VerticalAlignment="Center" Fill="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/>
            </Grid>
           </Button>
           <Button x:Name="RecordLarger" Height="32" Width="32" Padding="0" FontSize="18" Background="{DynamicResource SlControl}" Margin="5,0,0,0" ToolTip="Larger lyrics" AutomationProperties.Name="Increase recording lyric size">
            <Grid Width="10" Height="10" IsHitTestVisible="False" SnapsToDevicePixels="False">
-            <Rectangle Height="1.4" VerticalAlignment="Center" Fill="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/>
-            <Rectangle Width="1.4" HorizontalAlignment="Center" Fill="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/>
+            <Rectangle Height="{StaticResource StudioIconStroke}" VerticalAlignment="Center" Fill="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/>
+            <Rectangle Width="{StaticResource StudioIconStroke}" HorizontalAlignment="Center" Fill="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/>
            </Grid>
           </Button>
          </StackPanel>
@@ -954,7 +974,8 @@
         <Button x:Name="TrackPreview" Width="90" Height="32" FontSize="14" Padding="8,0" Background="{DynamicResource SlAccentWash}" Foreground="{DynamicResource SlButtonText}" ToolTip="Listen without starting the microphone  ·  Space">Preview</Button>
         <Button x:Name="TrackStart" FontFamily="Segoe MDL2 Assets" Width="32" Height="32" FontSize="12" Padding="0" Margin="5,0,0,0" ToolTip="Restart the backing track" AutomationProperties.Name="Restart preview">&#xE892;</Button>
         <ToggleButton x:Name="TrackLoop" Style="{StaticResource LoopButton}" Margin="5,0,0,0" AutomationProperties.Name="Loop Record playback"/>
-        <Button x:Name="TrackFirst" Visibility="Collapsed" Height="32" Margin="5,0,0,0" Padding="9,0" FontSize="14" Background="{DynamicResource SlControl}" ToolTip="Preview from 1.5 seconds before the first lyric">First line</Button>
+        <ToggleButton x:Name="TrackFirst" Style="{DynamicResource SkipButton}" Height="32" Margin="5,0,0,0" Visibility="Collapsed" Content="First line" AutomationProperties.Name="Skip long intros" ToolTip="Preview from 4 seconds before the first line. Skip long intros on future starts and recordings. The saved mix keeps the full song."/>
+        <ToggleButton x:Name="TrackBreaks" Style="{DynamicResource SkipButton}" Height="32" Margin="5,0,0,0" Visibility="Collapsed" Content="Skip Instrum." AutomationProperties.Name="Skip long instrumentals" ToolTip="Skip instrumentals of 14 seconds or more. Leave 4 seconds before the next line. Applies to previews and recording. The saved mix keeps the full song."/>
        </StackPanel>
        <DockPanel x:Name="AudioPreviewBar" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Visibility="Collapsed">
         <TextBlock x:Name="TrackNow" FontSize="12" FontFamily="Consolas" Margin="10,0,7,0" Foreground="{DynamicResource SlUiSubtle}">0:00</TextBlock>
@@ -975,7 +996,7 @@
         <Button x:Name="FullRecord" ContentTemplate="{StaticResource RecordingIndicator}" Tag="{Binding Tag, ElementName=Record}" Content="{Binding Content, ElementName=Record}" MinWidth="104" IsEnabled="{Binding IsEnabled, ElementName=Record}" Height="32" FontSize="14" Margin="6,0,0,0" Padding="12,0" Background="{DynamicResource SlCoral}" Foreground="{DynamicResource SlOnCoral}" ToolTip="Record or stop (Ctrl+R)"/>
        </StackPanel>
        <Button x:Name="RecordFull" Width="32" Height="32" Padding="0" Margin="4,0,0,0" Visibility="Collapsed" ToolTip="Full screen (F11)" AutomationProperties.Name="Full screen lyrics">
-        <Path Width="14" Height="14" Data="{StaticResource ExpandCorners}" Stroke="{DynamicResource SlButtonText}" StrokeThickness="1.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+        <Path Width="14" Height="14" Data="{StaticResource ExpandCorners}" Stroke="{DynamicResource SlButtonText}" StrokeThickness="{StaticResource StudioIconStroke}" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
        </Button>
        </StackPanel>
       </Grid>
@@ -1105,7 +1126,7 @@
       </DockPanel>     <ProgressBar x:Name="Progress" Minimum="0" Maximum="100" Height="3" VerticalAlignment="Bottom" Visibility="Hidden" Foreground="{DynamicResource SlSecond}" Background="{DynamicResource SlTrack}" BorderThickness="0"/></Grid>
     </Grid>
     <Button x:Name="ToggleVocalStudio" Grid.Column="2" Width="18" Height="34" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="0" ToolTip="Hide Vocal studio" AutomationProperties.Name="Hide Vocal studio">
-     <Path x:Name="StudioChevron" Width="6" Height="10" Data="M 1,1 L 5,5 L 1,9" Stroke="{DynamicResource SlButtonText}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" RenderTransformOrigin=".5,.5"/>
+     <Path x:Name="StudioChevron" Width="6" Height="10" Data="M 1,1 L 5,5 L 1,9" Stroke="{DynamicResource SlButtonText}" StrokeThickness="{StaticResource StudioIconStroke}" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" RenderTransformOrigin=".5,.5"/>
     </Button>
     <Border Grid.Column="3" x:Name="VocalStudioPanel" Style="{StaticResource panel}" Padding="17,14">
      <Grid>
@@ -1164,7 +1185,7 @@
    <Grid x:Name="RecordFullView" Visibility="Collapsed" Margin="8">
     <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Button x:Name="FullGraphics" Width="32" Height="32" Margin="12" HorizontalAlignment="Right" VerticalAlignment="Top" Panel.ZIndex="2" Padding="0" Background="{DynamicResource SlControl}" ToolTip="Lyric graphics" AutomationProperties.Name="Lyric graphics">
-     <Border Tag="GearIcon" Background="Transparent" Width="22" Height="22"><Path Width="18" Height="18" Data="{DynamicResource SettingsGear}" Stroke="{DynamicResource SlGearIcon}" StrokeThickness="1.4" StrokeLineJoin="Round"/></Border>
+     <Border Tag="GearIcon" Background="Transparent" Width="22" Height="22"><Path Width="18" Height="18" Data="{DynamicResource SettingsGear}" Stroke="{DynamicResource SlGearIcon}" StrokeThickness="{StaticResource DetailIconStroke}" StrokeLineJoin="Round"/></Border>
     </Button>
    </Grid>
    <Grid x:Name="TrimView" Background="{DynamicResource SlCanvas}" Visibility="Collapsed" Margin="24,8">
@@ -1338,12 +1359,12 @@
      <CheckBox x:Name="QuietWindows" Margin="0,14,0,0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlUiAccentText}">Mute Windows sounds while recording</CheckBox>
      <TextBlock FontSize="13" Foreground="{DynamicResource SlUiSubtle}" TextWrapping="Wrap" Margin="0,6,0,0" LineHeight="19"
                 Text="Silence system alerts on the default output until the take ends. Notifications stay visible. Apps with their own sounds may still play."/>
-     <CheckBox x:Name="SkipLongIntros" Margin="0,14,0,0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlUiAccentText}">Skip long intros when recording</CheckBox>
+     <CheckBox x:Name="SkipLongIntros" Margin="0,14,0,0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlUiAccentText}">Skip long intros</CheckBox>
      <TextBlock FontSize="13" Foreground="{DynamicResource SlUiSubtle}" TextWrapping="Wrap" Margin="0,6,0,0" LineHeight="19"
-                Text="For intros of 10 seconds or more, fade in 4 seconds before the first lyric. The saved mix keeps the full intro."/>
-     <CheckBox x:Name="SkipLongInstrumentals" Margin="0,14,0,0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlUiAccentText}">Skip long instrumentals when recording</CheckBox>
+                Text="Preview starts 4 seconds before the first lyric. Recording skips intros of 10 seconds or more with a 4-second lead-in. Your mix keeps the full intro."/>
+     <CheckBox x:Name="SkipLongInstrumentals" Margin="0,14,0,0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlUiAccentText}">Skip long instrumentals</CheckBox>
      <TextBlock FontSize="13" Foreground="{DynamicResource SlUiSubtle}" TextWrapping="Wrap" Margin="0,6,0,0" LineHeight="19"
-                Text="For breaks of 14 seconds or more, fade between sections for 2 seconds, then hear 8 seconds before the next line. The saved mix keeps the full song."/>
+                Text="For breaks of 14 seconds or more, preview and recording crossfade for 2 seconds and leave 4 seconds before the next line. Your mix keeps the full song."/>
      <TextBlock Text="Input device" FontSize="15" FontWeight="SemiBold" Margin="0,15,0,6"/>
      <ComboBox x:Name="Mic" Height="34" AutomationProperties.Name="Input device" ToolTip="Microphone used for Record, Live lyrics and calibration"/>
      <CheckBox x:Name="RecordingWithSpeakers" Margin="0,14,0,0" VerticalContentAlignment="Center" HorizontalAlignment="Left" Cursor="Hand" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SlUiAccentText}"

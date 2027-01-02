@@ -59,6 +59,17 @@ namespace VoiceRoom {
         Check(mismatch,"reject timing mismatch");
         Check(MusicalKey.Target(0,-2)=="B♭ major  (-2)"&&MusicalKey.Target(21,3)=="C minor  (+3)"&&MusicalKey.Note(69)=="A4","named keys");
         Check(MusicalKey.Estimate(new float[96000],1)==-1&&MusicalKey.Move(-1,-3)==-1,"unknown original key");
+        Check(MusicalKey.Target(-1,-2)=="-2"&&MusicalKey.Target(-1,0)=="Original"&&MusicalKey.Target(-1,1)=="+1","unknown key labels");
+        var chord=new float[2*Audio.Rate*2];
+        for(int i=0;i<chord.Length/2;i++){
+            double t=i*2*Math.PI/Audio.Rate;
+            chord[i*2]=chord[i*2+1]=(float)(.4*Math.Sin(130.81*t)+.25*Math.Sin(329.63*t)+.25*Math.Sin(392*t));
+        }
+        var quiet=new float[chord.Length];
+        Check(MusicalKey.DetectOriginal(quiet,3,chord,null)==0&&MusicalKey.DetectOriginal(quiet,-2,null,chord)==0&&
+              MusicalKey.DetectOriginal(chord,1,quiet,null)==11&&MusicalKey.DetectOriginal(quiet,0,quiet,null)==-1&&
+              MusicalKey.DetectOriginal((float[])chord.Clone(),3,chord,null)==0,
+              "recover named keys from unshifted stems without a second transpose");
         var voice=new SingerProfile{Count=3,Center=55,LowNote=50,HighNote=60};
         var notes=Enumerable.Repeat((byte)120,200).ToArray();
         var section=new Singlight.Project{Duration=8};
@@ -93,13 +104,13 @@ namespace VoiceRoom {
         Check(down.Backing==0&&down.Octaves==-1&&down.Hint(1,0,low).Contains("one octave below"),"low voice in original key");
         var across=SongKey.Recommend(low,Enumerable.Repeat((byte)104,200).ToArray());
         Check(across.Backing==4&&across.Octaves==-1&&across.Hint(1,4,low).Contains("one octave below"),"separate backing and octave");
-        Check(across.Hint(1,4,low).Contains("8 semitones below")&&!across.LowerBacking.HasValue,"net vocal transposition");
+        Check(across.Hint(1,4,low).Contains("F major  (+4)")&&!across.Hint(1,4,low).Contains("semitone")&&!across.LowerBacking.HasValue,"compact key hint");
         var twoRegisters=Enumerable.Repeat((byte)128,36).Concat(Enumerable.Repeat((byte)136,110))
             .Concat(Enumerable.Repeat((byte)168,125)).Concat(Enumerable.Repeat((byte)184,25))
             .Concat(Enumerable.Repeat((byte)188,30)).ToArray();
         var alto=new SingerProfile{Count=4,Center=48,LowNote=40.6,HighNote=54.5};
         var highLead=SongKey.Recommend(alto,twoRegisters);
-        Check(highLead.LowerBacking<0&&highLead.Hint(1,0,alto).Contains("20 semitones below")&&
+        Check(highLead.LowerBacking<0&&highLead.Hint(1,0,alto).Contains("two octaves below")&&
             highLead.Hint(1,0,alto).Contains("one octave below"),"alternative register");
         var high=new SingerProfile{Count=3,Center=70,LowNote=64,HighNote=76};
         Check(SongKey.Recommend(high,notes).Octaves==1,"higher octave");
@@ -148,7 +159,7 @@ namespace VoiceRoom {
                 Check(window.FindName(name)!=null,name);
             var general=(System.Windows.Controls.StackPanel)window.FindName("GeneralSettings");
             foreach(string action in new[]{"UpdateMenu","Feedback"})Check(general.IsAncestorOf((System.Windows.Controls.Button)window.FindName(action)),"Settings "+action);
-            foreach(string name in new[]{"Feedback","Mic","KeyGroup","SessionWidthGrip","TrackFirst","MonitorLabel","Monitor","PreviewVolume","RecordFull","RecordFullView","FullActions","BackingMode","FinalMode","RecentItems","RecentGroup","RecoverProjects","BackingOriginal","BackingKey","SuggestKey","ProfileOn","DirectorStatus","LearnVoice","ForgetVoice","PhraseList","RackRows","EssentialsOn","SmartAI","UndoSmart","UseAdvice","AutoMic","CaptionVersion","BrandLogo","CreateVideo","TakeExports"})
+            foreach(string name in new[]{"Feedback","Mic","KeyGroup","SessionWidthGrip","TrackFirst","TrackBreaks","MonitorLabel","Monitor","PreviewVolume","RecordFull","RecordFullView","FullActions","BackingMode","FinalMode","RecentItems","RecentGroup","RecoverProjects","BackingOriginal","BackingKey","PlayKeyNote","SuggestKey","ProfileOn","DirectorStatus","LearnVoice","ForgetVoice","PhraseList","RackRows","EssentialsOn","SmartAI","UndoSmart","UseAdvice","AutoMic","CaptionVersion","BrandLogo","CreateVideo","TakeExports"})
                 Check(window.FindName(name)!=null,name);
             var play=(System.Windows.Controls.Button)window.FindName("Play");
             var full=(System.Windows.Controls.Button)window.FindName("FullPlay");

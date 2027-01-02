@@ -38,7 +38,36 @@ namespace VoiceRoom {
             }
         }finally{TaskbarCursor.DestroyCursor(cursor);}
     }
+    static void ChorusEndChecks(){
+        var p=new Project{Duration=50,LyricSource="Automatic transcription"};
+        foreach(double a in new[]{1.0,11,21}){
+            var l=new Line(a,a+3,"Through the night we fly"){EstimatedMarks=true,Marks=new[]{0.0,.2,.3,.4,.6}};
+            p.Lines.Add(l);
+        }
+        var late=p.Lines[2];
+        late.B=25;late.Marks=new[]{0.0,.15,.225,.3,.96};
+        var peaks=new[]{new VocalAlignment.Peak{Letter='F',Time=22.88,Confidence=.92},
+            new VocalAlignment.Peak{Letter='L',Time=23,Confidence=.85}};
+        var levels=new double[2500];
+        for(int k=1138;k<1180;k++)levels[k]=.13;
+        late.Check="Edited";
+        Must(VocalAlignment.ReviewChorusEnds(p,peaks,levels)==0,"leave edited repeats alone");
+        late.Check="Synced";
+        Must(VocalAlignment.ReviewChorusEnds(p,peaks.Take(1).ToArray(),levels)==0,"require local word evidence");
+        Must(VocalAlignment.ReviewChorusEnds(p,peaks,levels)==1&&Math.Abs(late.A+late.Marks[4]*(late.B-late.A)-22.8)<.001&&
+            Math.Abs(late.B-23.65)<.001,"move late word to matching chorus and stop before rest");
+        foreach(double a in new[]{31.0,41})p.Lines.Add(new Line(a,a+5,"Over the night we fly"){
+            EstimatedMarks=true,Marks=new[]{0.0,.12,.18,.24,.36}});
+        for(int k=1750;k<1875;k++)levels[k]=.15;
+        for(int k=2250;k<2350;k++)levels[k]=.15;
+        var extra=peaks.Concat(new[]{new VocalAlignment.Peak{Letter='B',Time=46.25,Confidence=.85}}).ToArray();
+        Must(VocalAlignment.ReviewChorusEnds(p,extra,levels)==1&&Math.Abs(p.Lines[3].B-37.55)<.001&&
+            Math.Abs(p.Lines[3].Marks[4]*6.55-1.8)<.001&&p.Lines[4].B==46&&
+            VocalAlignment.ReviewChorusEnds(p,extra,levels)==0,"follow held note through release, preserve new consonants");
+        Console.WriteLine("PASS chorus ending evidence, holds, rests and protected edits");
+    }
     static void LeadChecks(){
+        ChorusEndChecks();
         var p=new Project{Duration=10,LyricSource="Automatic transcription"};
         var l=new Line(1,3,"High in the air"){EstimatedMarks=true,Marks=new[]{0.0,.6,.7,.8}};
         var m=new Line(4,6,"Take an SOS"){EstimatedMarks=true,Marks=new[]{0.0,.26,.34}};
@@ -60,6 +89,31 @@ namespace VoiceRoom {
                 VocalAlignment.ReviewLead(p,h,file)==0,"separate high intro, preserve following words");
         }finally{File.Delete(file);}
         Console.WriteLine("PASS vocal register transition and article before letter names");
+        p.Lines.Clear();
+        var guide=new Line(1,5,"We could hold it still"){EstimatedMarks=true,Marks=new[]{0.0,.125,.25,.375,.50}};
+        var copy=new Line(6,10,"We could hold it still"){EstimatedMarks=true,Marks=new[]{0.0,.125,.25,.375,.825}};
+        p.Lines.Add(guide);p.Lines.Add(copy);
+        var sample=Path.GetTempFileName();
+        try{
+            var levels=Enumerable.Repeat(.1,500).ToArray();
+            var random=new Random(7);
+            var sound=Enumerable.Range(0,80000).Select(i=>(short)random.Next(-5000,5001)).ToArray();
+            using(var stream=new BinaryWriter(File.Create(sample))){
+                foreach(short v in sound)stream.Write(v);
+                foreach(short v in sound)stream.Write((short)random.Next(-5000,5001));
+            }
+            Must(VocalAlignment.ReviewHeldSamples(p,levels,sample)==0,"same words alone are insufficient");
+            using(var stream=new BinaryWriter(File.Create(sample))){
+                foreach(short v in sound)stream.Write(v);
+                foreach(short v in sound)stream.Write((short)-v);
+            }
+            copy.Check="Edited";
+            Must(VocalAlignment.ReviewHeldSamples(p,levels,sample)==0,"preserve edited repeat");
+            copy.Check="Aligned";
+            Must(VocalAlignment.ReviewHeldSamples(p,levels,sample)==1&&copy.Marks.Last()==.5&&
+                VocalAlignment.ReviewHeldSamples(p,levels,sample)==0,"borrow the repeated sample's held note once");
+        }finally{File.Delete(sample);}
+        Console.WriteLine("PASS repeated vocal samples, protected edits and held note timing");
         p.Lines.Clear();
         var e=new double[600];
         for(int j=0;j<2;j++){
@@ -715,7 +769,71 @@ namespace VoiceRoom {
         Must(HeldVoice.Analyze(new PartAudio{Music=bed,Original=solo,Shared=true},r,r)==null,"steady solo incorrectly treated as a duet");
         Console.WriteLine("PASS held note vs new syllable, solo harmonics, cache, short words, seek and reference");
     }
+    static void CheckWaveBars(){
+        foreach(double scale in new[]{.9,1,1.1,1.25,1.5,1.75,2,2.8})
+        foreach(double width in new[]{372.4,811,1657,1658}){
+            double origin=scale==1?0:.375;
+            var grid=new Studio.WaveBarGrid(width,scale,origin);
+            var drawing=new DrawingVisual();
+            using(var dc=drawing.RenderOpen()){
+                dc.PushTransform(new MatrixTransform(scale,0,0,1,origin,0));
+                var pen=new Pen(Brushes.Black,grid.Thickness);
+                for(int k=0;k<grid.Count;k++){
+                    double x=grid.First+k*grid.Step;
+                    dc.DrawLine(pen,new Point(x,0),new Point(x,6));
+                }
+                dc.Pop();
+            }
+            int pixels=(int)Math.Ceiling(width*scale+origin);
+            var image=new RenderTargetBitmap(pixels,6,96,96,PixelFormats.Pbgra32);
+            image.Render(drawing);
+            var row=new byte[pixels*4];
+            image.CopyPixels(new Int32Rect(0,3,pixels,1),row,row.Length,0);
+            int pitch=(int)Math.Round(grid.Step*scale),bar=(int)Math.Round(grid.Thickness*scale);
+            int left=(int)Math.Round(origin+(grid.First-grid.Thickness/2)*scale);
+            int end=left+(grid.Count-1)*pitch+bar;
+            Must(left>=0&&end<=pixels&&pitch>bar&&bar>0&&Math.Abs(left-(pixels-end))<=2,"centered waveform");
+            if(scale==1&&width==1657)Must(grid.Count==552&&bar==2&&pitch==3,"overview density");
+            for(int i=0;i<pixels;i++){
+                bool ink=i>=left&&i<end&&(i-left)%pitch<bar;
+                Must(ink?row[4*i+3]>=250:row[4*i+3]<=5,"waveform pixel "+i+" at "+width+" x "+scale);
+            }
+        }
+        Console.WriteLine("PASS uniform waveform bars at fractional widths and 90-280% scales");
+    }
+    static void IntroAndRepeatChecks(){
+        var p=new Project{Duration=30,LyricSource="Acoustic edition",ParagraphTimes=new[]{1.0}};
+        var l=new Line(1,6,"You and I run free"){EstimatedMarks=true,Marks=new[]{0,.8,.84,.9,.95}};
+        p.Lines.Add(l);
+        var levels=new double[1500];
+        for(int i=244;i<300;i++)levels[i]=.25;
+        var peaks=new[]{new VocalAlignment.Peak{Time=2,Letter='O',Confidence=.48},
+            new VocalAlignment.Peak{Time=5.07,Letter='A',Confidence=.95},
+            new VocalAlignment.Peak{Time=5.57,Letter='R',Confidence=.9}};
+        var ct=CancellationToken.None;
+        levels[160]=.20;
+        Must(VocalAlignment.CheckVocalEdges(p,levels,peaks,ct)==0,"keep earlier singing");
+        levels[160]=0;
+        Must(VocalAlignment.CheckVocalEdges(p,levels,peaks.Take(2).ToArray(),ct)==0,"require later anchor");
+        l.Check="Edited";
+        Must(VocalAlignment.CheckVocalEdges(p,levels,peaks,ct)==0,"honor edited lead");
+        l.Check="Aligned";
+        Must(VocalAlignment.CheckVocalEdges(p,levels,peaks,ct)==1&&l.A==4.88&&p.ParagraphTimes[0]==l.A&&
+            Math.Abs(l.A+(l.B-l.A)*l.Marks[1]-5)<.0001&&VocalAlignment.CheckVocalEdges(p,levels,peaks,ct)==0,
+            "quiet intro before merged pickup");
+        var a=new Line(10,13,"I follow the river"){EstimatedMarks=true,Marks=new[]{0,.1,.5,.88}};
+        var b=new Line(20,23,a.Text){EstimatedMarks=true,Marks=new[]{0,.1,.4,.5}};
+        p.Lines.Add(a);p.Lines.Add(b);
+        var breaks=new[]{11.2325,11.5125}.Select(t=>new VocalAlignment.Peak{Time=t,Letter='|',Confidence=.9}).ToArray();
+        Must(VocalAlignment.CheckVocalEdges(p,levels,breaks.Take(1).ToArray(),ct)==0,"reject lone break");
+        Must(VocalAlignment.CheckVocalEdges(p,levels,breaks,ct)==1&&Math.Abs(3*a.Marks[2]-1.22)<.001&&
+            Math.Abs(3*a.Marks[3]-1.5)<.001&&VocalAlignment.CheckVocalEdges(p,levels,breaks,ct)==0,
+            "restore final word from local breaks with repeat support");
+        Console.WriteLine("PASS silent intro, weak ghost vowels, user edits, repeat endings and stable timing");
+    }
     static void TimelineChecks(){
+        IntroAndRepeatChecks();
+        CheckWaveBars();
         var vocal=Enumerable.Repeat(.12f,72000).ToArray();
         vocal[36000]=.9f;vocal[35000]=.95f;
         var rawPeak=(float[])vocal.Clone();
@@ -849,6 +967,12 @@ namespace VoiceRoom {
         Must(copy.From==50&&copy.To==47000&&copy.Repairs.Count==2&&copy.Repairs.Last().Gain==.65,"stored take edits");
         Must(copy.Read(123,444).SequenceEqual(raw.Skip(123).Take(444))&&copy.Load().SequenceEqual(raw),"lossless take");
         Must(copy.Park()&&copy.Raw==null&&copy.Load().SequenceEqual(raw),"reload project take");
+        copy.PunchClip=true;ProjectTakes.Update(copy);
+        copy=ProjectTakes.Find(dir,file,out skipped).Single();
+        Must(copy.PunchClip&&copy.DisplayName=="Punch clip 2"&&copy.Read(0,raw.Length).SequenceEqual(raw),"reopen punch clip");
+        copy.PunchClip=false;copy.Stitched=true;ProjectTakes.Update(copy);
+        copy=ProjectTakes.Find(dir,file,out skipped).Single();
+        Must(copy.Stitched&&!copy.PunchClip&&copy.DisplayName.Contains("Punch-in")&&copy.From==50&&copy.To==47000,"reopen patched take");
         Must(ProjectTakes.Find(dir,file.Replace("Song.","Song (2)."),out skipped).Count==0,"project isolation");
         ProjectTakes.Remove(copy);
         Must(ProjectTakes.Find(dir,file,out skipped).Count==0,"take removal");
@@ -894,7 +1018,12 @@ namespace VoiceRoom {
             }
             var bmp=BitmapSource.Create(1600,800,96,96,PixelFormats.Bgra32,null,pixels,6400);
             var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));
-            using(var f=File.Create(original))png.Save(f);
+            using(var f=new MemoryStream()){
+                png.Save(f);
+                var job=new Singlight.Studio{Song=project,ImportedCover=f.ToArray()};
+                Must(job.SaveImportedCover()&&!job.SaveImportedCover()&&YouTube.ProjectCover(Project.Open(file))==original,
+                    "imported cover persists and never overwrites existing art");
+            }
             var untouched=File.ReadAllBytes(original);
             var input=CoverEditor.Read(original);
             var left=CoverEditor.Crop(input,0,0);var right=CoverEditor.Crop(input,1,0);
@@ -957,8 +1086,12 @@ namespace VoiceRoom {
         for(int page=0;page<4;page++){
             var saved=new Preferences{LastStudioPage=page,LastStudioProject="Song.singlight",RepeatRecord=(page&1)!=0,RepeatLive=(page&2)!=0};
             var read=serializer.Deserialize<Preferences>(serializer.Serialize(saved));
-            Must(read.LastStudioPage==page&&read.LastStudioProject==saved.LastStudioProject&&read.RepeatRecord==saved.RepeatRecord&&read.RepeatLive==saved.RepeatLive,"restore workspace and independent repeat preferences");
+            Must(read.LastStudioPage==page&&read.LastStudioProject==saved.LastStudioProject&&read.RepeatRecord==saved.RepeatRecord&&read.RepeatLive==saved.RepeatLive,"read legacy per-tab Repeat preferences");
         }
+        var pickupCue=new Arrangement{Words=new[]{new PartWord{Start=20.25}}};
+        Must(pickupCue.FirstLineCue==16.25,"preview four seconds before first lyric");
+        pickupCue.Words[0].Start=1.25;
+        Must(pickupCue.FirstLineCue==0&&new Arrangement().FirstLineCue==0,"clamp early preview cue");
         Console.WriteLine("PASS workspace and Repeat preferences");
         var scenePrefs=new Preferences{MusicBackground="Echo Rings"};
         Must(scenePrefs.Appearance=="Mono White"&&!scenePrefs.RoomShow,"new installation theme");
@@ -1340,7 +1473,74 @@ namespace VoiceRoom {
         Must(Lyrics.ShortEdition(p,r)==null,"reject shifted ending");
         Console.WriteLine("PASS shorter edition, missing repeat and incompatible vocal timing");
     }
+    static void CheckBedCleanup(){
+        string bed=Path.GetTempFileName(),singer=Path.GetTempFileName();
+        try{
+            // Deliberately end between hops. The guide contains just one
+            // strong source in common with the quieter center of the bed.
+            var pcm=new short[2*44173];var lead=new short[pcm.Length];
+            for(int j=0;j<pcm.Length;j+=2){
+                double angle=Math.PI*j/44100;
+                int mid=(int)(7000*Math.Sin(110*angle)+550*Math.Sin(3200*angle));
+                int side=(int)(2600*Math.Sin(800*angle));
+                pcm[j]=(short)(mid+side);pcm[j+1]=(short)(mid-side);
+                lead[j]=lead[j+1]=(short)(9000*Math.Sin(3200*angle));
+            }
+            var bytes=new byte[2*pcm.Length];Buffer.BlockCopy(pcm,0,bytes,0,bytes.Length);
+            File.WriteAllBytes(bed,bytes);File.WriteAllBytes(singer,new byte[bytes.Length]);
+            Singlight.Studio.CleanBacking(bed,singer,CancellationToken.None);
+            Must(File.ReadAllBytes(bed).SequenceEqual(bytes),"silent guide leaves music unchanged");
+            Buffer.BlockCopy(lead,0,bytes,0,bytes.Length);File.WriteAllBytes(singer,bytes);
+            Singlight.Studio.CleanBacking(bed,singer,CancellationToken.None);
+            var after=File.ReadAllBytes(bed);
+            Must(after.Length==bytes.Length&&File.ReadAllBytes(singer).SequenceEqual(bytes),"length and isolated vocal unchanged");
+            var cleaned=new short[pcm.Length];Buffer.BlockCopy(after,0,cleaned,0,after.Length);
+            double bass=0,bleed=0;
+            for(int j=0;j<cleaned.Length;j+=2){
+                Must(cleaned[j]-cleaned[j+1]==pcm[j]-pcm[j+1],"stereo image retained");
+                double angle=Math.PI*j/44100;
+                bass+=(pcm[j]-cleaned[j])*Math.Sin(110*angle);
+                bleed+=(pcm[j]-cleaned[j])*Math.Sin(3200*angle);
+            }
+            Must(Math.Abs(bass)<pcm.Length&&bleed>30*pcm.Length&&bleed<75*pcm.Length,"soften only guide-dominated frequencies");
+            bool cancelled=false;
+            try{Singlight.Studio.CleanBacking(bed,singer,new CancellationToken(true));}catch(OperationCanceledException){cancelled=true;}
+            Must(cancelled&&File.ReadAllBytes(bed).SequenceEqual(after),"cancel before cleanup");
+            Console.WriteLine("PASS light instrumental cleanup, bass, stereo, silent guide and cancellation");
+        }finally{File.Delete(bed);File.Delete(singer);}
+    }
     static void CheckBreaths(){
+        var ticks=new float[48000];
+        for(int j=0;j<ticks.Length;j++){
+            if(j>6000&&j<6006||j>24000&&j<24006)ticks[j]=.3f;
+            if(j>25000&&j<34000)ticks[j]=(float)(.09*Math.Sin(2*Math.PI*153*j/48000));
+            if(j>36900&&j<44100)ticks[j]=(float)(.01*Math.Sin(2*Math.PI*156*j/48000));
+        }
+        var clean=(float[])ticks.Clone();
+        Must(BreathFilter.PauseNoise(clean,ticks,.2,0)==0&&clean.SequenceEqual(ticks),"zero pause cleanup");
+        Must(BreathFilter.PauseNoise(clean,ticks,.2,.34)==1&&clean[6001]<.04&&ticks[6001]==.3f&&
+            clean.Skip(12000).SequenceEqual(ticks.Skip(12000)),"quiet isolated tick without touching pickup and sustained notes");
+        Console.WriteLine("PASS pause cleanup preserves consonant, soft note and dry audio");
+        var cluster=(float[])ticks.Clone();cluster[6001+48*45]=.37f;
+        cluster[35500]=.28f; // right before the soft sustained note
+        var mask=BreathFilter.MouthClicks(cluster,.2);
+        clean=(float[])cluster.Clone();
+        BreathFilter.TameClicks(clean,mask,0);
+        Must(clean.SequenceEqual(cluster),"mouth repair bypass");
+        BreathFilter.TameClicks(clean,mask,.29);
+        Must(clean[6001]<.01&&clean[6001+48*45]<.01&&cluster[6001]==.3f&&
+            clean.Skip(17000).SequenceEqual(cluster.Skip(17000)),"clustered smacks, pitched pickup and quiet vowel");
+        var flow=new float[48000];var airGain=new double[101];var noise=new Random(144);
+        double windSample=0;
+        for(int j=0;j<flow.Length;j++){
+            windSample=.84*windSample+.16*(noise.NextDouble()-.5);
+            flow[j]=(float)(j<28800?.09*windSample:.012*Math.Sin(2*Math.PI*j*800/48000));
+        }
+        for(int k=18;k<56;k++)if(k<35||k>39)airGain[k]=1;
+        BreathFilter.FollowAir(flow,.12,airGain);
+        Must(airGain.Skip(32).Take(10).Min()>.85&&airGain.Skip(60).All(v=>v==0)&&
+            airGain.Take(7).All(v=>v==0),"bridge brief breath dips only, never extend into soft high note");
+        Console.WriteLine("PASS mouth click clusters, quiet pickups and smooth breath shoulders");
         const int R=48000;
         var x=new float[R*2+97];var random=new Random(72);
         double air=0;
@@ -1407,6 +1607,16 @@ namespace VoiceRoom {
             !SunoLyrics.Page("https://suno.com/login",share.Source),"Suno lyrics navigation restricted to linked song");
         Must(SunoLyrics.Parse("[Instrumental]\n[Outro]")==null&&SunoLyrics.Parse("Not a lyric sheet")==null&&
             SunoLyrics.Parse(new string('a',181)+"\nnext line")==null,"ignore missing or malformed public lyrics");
+        string sleeve="https://cdn2.suno.ai/image_large_"+full.Substring(full.LastIndexOf('/')+1)+".jpeg";
+        string video="https://cdn2.suno.ai/video_gen_123_video_upload_456_cover_snapshot_0s_123_image.jpeg";
+        Must(SunoLyrics.Pictures(full,sleeve).SequenceEqual(new[]{sleeve})&&
+            SunoLyrics.Pictures(full,video+"?width=720").SequenceEqual(new[]{video+"?width=720",video})&&
+            SunoLyrics.Pictures(full,"https://cdn1.suno.ai/3bffa234.webp").Length==0&&
+            SunoLyrics.Pictures(full,video.Replace(".ai/",".ai.example/")).Length==0&&
+            SunoLyrics.Pictures(full,sleeve.Replace("12345678","56781234")).Length==0&&
+            SunoLyrics.Pictures(share.Source,sleeve).Length==0&&
+            SunoLyrics.Pictures(full,video+"?next=bad").Length==0,"Suno song covers only");
+        Console.WriteLine("PASS Suno song cover, video snapshot, avatar exclusion and URL limits");
         var publicWords=SunoLyrics.Parse("[Verse]\nMorning time\n[Chorus] בוקר טוב\nMorning time\n(again)");
         var example=new Project{Duration=20,Lines=new List<Line>{new Line(1,15,"test")}};
         publicWords.Apply(example,null,CancellationToken.None);
@@ -1457,9 +1667,95 @@ namespace VoiceRoom {
         Must(p.Lines.Count==2&&p.Lines[1].Text=="בוקר טוב"&&p.VocalReview,"preserve uncertain supplied words");
         Console.WriteLine("PASS attached LRC, pasted text, malformed file and estimated timing review");
     }
+    static void CheckNoteReplay(){
+        int worst=0,hardCut=0;
+        var player=new NoteStream();
+        var pcm=new byte[NoteStream.Frames*4];
+        for(int i=0;i<pcm.Length;i++)pcm[i]=255;
+        for(int key=0;key<12;key++){
+            var tone=SongKey.ReferenceTone(key);
+            // Run silent blocks before the first click and between pitches.
+            for(int i=0;i<40;i++)
+                Must(player.Read(pcm,1)==pcm.Length&&pcm.All(v=>v==0),"silent note output");
+            player.Trigger(tone);
+            player.Read(pcm,1);
+            Must(pcm.All(v=>v==0),"silent entry");
+            int last=0,press=0;
+            int[] at={8,9,12,30,61,104,299,506};
+            for(int count=0;count<715;count++){
+                if(press<at.Length&&count==at[press]){
+                    hardCut=Math.Max(hardCut,Math.Abs(last));
+                    player.Trigger(tone);player.Trigger(tone);
+                    press++;
+                }
+                Must(player.Read(pcm,1)==pcm.Length,"complete output block");
+                for(int i=0;i<pcm.Length;i+=4){
+                    int sample=BitConverter.ToInt16(pcm,i);
+                    Must(sample==BitConverter.ToInt16(pcm,i+2),"reference stereo");
+                    if(count<8||count>=507&&count<707){
+                        int start=count<8?count:count-507;
+                        Must(sample==(int)Math.Round(tone[start*NoteStream.Frames+i/4]*32767),"first and replay use identical tone");
+                    }
+                    worst=Math.Max(worst,Math.Abs(sample-last));last=sample;
+                }
+                if(press>0&&count==at[press-1])Must(last==0,"fade ends at zero");
+                if(count>=707)Must(pcm.All(v=>v==0),"silent after note");
+            }
+        }
+        Console.WriteLine("PASS silent stereo note output, first and later presses match across all 12 roots");
+        Must(worst<700&&hardCut>4000,"smooth PCM at all note boundaries");
+        Console.WriteLine("PASS repeated key notes across all roots. Peak sample step "+worst+" vs hard cut "+hardCut);
+    }
     static void SignalChecks(){
+        var keyBox=new System.Windows.Controls.ComboBox();
+        var choiceList=new KeyChoice(new System.Windows.Controls.TextBlock(),keyBox);
+        for(int sourceKeyIndex=-1;sourceKeyIndex<24;sourceKeyIndex++){
+            for(int shift=-6;shift<=6;shift++){
+                choiceList.Reset(sourceKeyIndex,-1,shift);
+                Must(keyBox.Items.Count==13&&keyBox.SelectedIndex==6-shift&&
+                    KeyChoice.ShiftAt(keyBox.SelectedIndex)==shift&&
+                    (string)keyBox.SelectedItem==MusicalKey.Target(sourceKeyIndex,shift),"descending singing keys");
+            }
+        }
+        Console.WriteLine("PASS descending singing key selection, saved shifts and unknown key");
+        CheckNoteReplay();
+        Must(SongKey.ReferenceTone(-1)==null,"no guessed pitch for unknown keys");
+        for(int k=0;k<12;k++){
+            var pitch=SongKey.ReferenceTone(k);
+            int cycles=0;
+            for(int n=1;n<pitch.Length;n++)if(pitch[n-1]<=0&&pitch[n]>0)cycles++;
+            Must(Math.Abs(cycles*Audio.Rate/(double)pitch.Length-440*Math.Pow(2,(k-9)/12.0))<1&&
+                pitch[0]==0&&pitch.Last()==0&&pitch.All(v=>Math.Abs(v)<.22)&&
+                pitch.SequenceEqual(SongKey.ReferenceTone(k+12)),"root pitch and fades");
+        }
+        Must(SongKey.ReferenceTone(16,-4).SequenceEqual(SongKey.ReferenceTone(0)),"E minor down to C");
+        Must(SongKey.ReferenceName(16,-5)=="B3"&&SongKey.ReferenceName(16,0)=="E4"&&
+            SongKey.ReferenceName(16,6)=="B♭4"&&SongKey.ReferenceName(11,1)=="C5","reference octave labels");
+        for(int key=0;key<24;key++){
+            double previousPitch=0;
+            for(int shift=-6;shift<=6;shift++){
+                var sound=SongKey.ReferenceTone(key,shift);
+                int crossings=0;
+                for(int i=1;i<sound.Length;i++)if(sound[i-1]<=0&&sound[i]>0)crossings++;
+                double measured=crossings*(double)Audio.Rate/sound.Length;
+                double expected=261.6255653*Math.Pow(2,(key%12+shift)/12.0);
+                Must(measured>previousPitch&&Math.Abs(measured-expected)<1,"continuous reference pitch through octave changes");
+                previousPitch=measured;
+            }
+        }
+        Console.WriteLine("PASS 312 reference pitches from -6 through +6 and octave-aware note labels");
+        Console.WriteLine("PASS reference note pitch, mode, transposition, level and fades");
         MakerInputChecks();
+        var voiceTest=new SingerProfile();
+        string voiceIssue;
+        var silentTake=new float[4*Audio.Rate];
+        Must(voiceTest.LearnTake(silentTake,out voiceIssue)==null&&voiceIssue!=null,"skip silence");
+        silentTake[10]=1;
+        Must(voiceTest.LearnTake(silentTake,out voiceIssue)==null&&voiceIssue.Contains("clipped")&&voiceTest.Count==0,
+            "clipping cannot change saved averages");
+        Console.WriteLine("PASS unmastered voice profile checks for silence and clipping");
         CheckBreaths();
+        CheckBedCleanup();
         var takeTone=new KeptVocal{Raw=Enumerable.Range(0,144000).Select(i=>(float)(.2*Math.Sin(i*2*Math.PI*220/48000))).ToArray()};
         var lane=new TakeComp.Lane(takeTone);
         var tune=Enumerable.Repeat((byte)116,150).ToArray();
@@ -1715,7 +2011,7 @@ namespace VoiceRoom {
             PartBook.Storage=Path.Combine(Environment.CurrentDirectory,"qa",Guid.NewGuid().ToString("N"));
             if(args.Length>1&&(args[1]=="interrupt"||args[1]=="diagnostic")){DiagnosticTest(args[1]=="interrupt");return 0;}
             files=search(args[0]);Text();
-            if(args.Length>1&&args[1]=="signals"){SignalChecks();Studio31Checks.Run();LyricStage.CheckBackgrounds();LyricStage.CheckVideoStyles();LyricStage.CheckLyricFonts();LiveLyricsPane.CheckSheetFill();LiveLyricsPane.CheckMovieWorkers();CoverChecks();return 0;}
+            if(args.Length>1&&args[1]=="signals"){SignalChecks();Studio31Checks.Run();LyricStage.CheckBackgrounds();LyricStage.CheckVideoStyles();LyricStage.CheckLyricFonts();LiveLyricsPane.CheckSheetFill();LiveLyricsPane.CheckKeyPreview();LiveLyricsPane.CheckMovieWorkers();CoverChecks();return 0;}
             if(args.Length>1&&args[1]=="saved"){
                 PartBook.Storage=Path.GetFullPath("qa-replay");
                 Studio.TestRecovery(args[0],files);
@@ -2123,6 +2419,26 @@ namespace VoiceRoom {
         PartChecks.Must(audience.leaving.Line.Opacity==0,"retired audience lyric stays hidden");
         audience.Paint(4.1);
         PartChecks.Must(audience.finished.Line.Opacity==0,"audience seek also clears history");
+        var wide=Arrangement.Create(new Project{Duration=13,Lines=new List<Line>{
+            new Line(0,2,"One"),new Line(2,10,"An unusually long sentence, with enough words to need several separate phrases when the viewer uses a larger font size"),
+            new Line(10,12,"End")}});
+        var savedWords=wide.Words.Select(w=>w.Text).ToArray();
+        audience.SetScale(135);audience.Reset(wide);
+        double baseline=0,zoom=0;int sections=0;
+        foreach(int index in Enumerable.Range(0,wide.Words.Length).Concat(new[]{1,0,wide.Words.Length-1})){
+            var w=wide.Words[index];
+            audience.Paint(w.Start+.005);
+            var row=audience.active;var matrix=row.Transform.Matrix;
+            var y=matrix.OffsetY+matrix.M22*row.Line.BaselineOffset;
+            if(zoom==0){baseline=y;zoom=matrix.M22;}
+            PartChecks.Must(!double.IsNaN(y)&&Math.Abs(y-baseline)<.001&&Math.Abs(zoom-matrix.M22)<.0001&&
+                matrix.OffsetX>=0&&row.Line.TextWrapping==TextWrapping.NoWrap&&row.Line.Opacity==1&&
+                (audience.coming==null||audience.coming.Line.Opacity==0)&&
+                (audience.finished==null||audience.finished.Line.Opacity==0),"one fixed audience baseline and size on every timed word and seek");
+            if(index==row.First)sections++;
+        }
+        PartChecks.Must(sections>6&&wide.Words.Select(w=>w.Text).SequenceEqual(savedWords),"long rows split without changing source");
+        Console.WriteLine("PASS audience lyric baseline, fixed scale, timed splits and seeks");
         a.Assign(1,2,PartRole.Backing);
         // The default room draws a physical turntable. Exercise the centered
         // interactive record and its color picker on the classic stage.
@@ -2925,6 +3241,22 @@ namespace VoiceRoom {
         Console.WriteLine("PASS all lyric effects, cached outlines and independent cue ball");
     }
     internal static void CheckBackgrounds(){
+        var budget=new PreviewBudget(0);
+        for(int i=0;i<120;i++)budget.Observe(i==15?.11:1.0/60);
+        PartChecks.Must(budget.Level==0,"single pause must not lower preview quality");
+        for(int i=0;i<65;i++)budget.Observe(.05);
+        PartChecks.Must(budget.Level==2,"sustained slow preview");
+        budget.Restart();int due=0;
+        for(int i=0;i<120;i++)if(budget.SceneDue(2+i/60.0))due++;
+        PartChecks.Must(due==48&&budget.SceneDue(.1),"decoration cadence and backward seek");
+        for(int i=0;i<150;i++)budget.Observe(1.0/60);
+        PartChecks.Must(budget.Level==2,"no rapid resolution changes");
+        for(int i=0;i<1100;i++)budget.Observe(1.0/60);
+        PartChecks.Must(budget.Level==0,"sustained recovery");
+        var weak=new PreviewBudget(2);
+        for(int i=0;i<1100;i++)weak.Observe(1.0/60);
+        PartChecks.Must(weak.Level==2,"software preview stays bounded");
+        Console.WriteLine("PASS adaptive preview, transient stalls, recovery, scene cadence and seek");
         var size=new Size(460,310);
         var layer=new MusicBackdrop();
         var music=new RecordSpectrum();
@@ -3161,6 +3493,26 @@ namespace VoiceRoom {
  }
  internal sealed partial class LiveLyricsPane {
     LiveLyricsPane(){}
+    internal static void CheckKeyPreview(){
+        var source=new PartAudio();
+        var a=Enumerable.Repeat(.3f,4096).ToArray();
+        var b=Enumerable.Repeat(-.3f,4096).ToArray();
+        var pane=new LiveLyricsPane{prepared=new PartRequest{Audio=source,Mode=0,Revision=8},
+            preparedKey=-3,preparedAudio=Task.FromResult(a)};
+        var next=new PartRequest{Audio=source,Mode=0,Revision=8};
+        PartChecks.Must(pane.PreparedMonitor(next,-3)==pane.preparedAudio&&pane.PreparedMonitor(next,0)==null&&
+            pane.PreparedMonitor(next.WithMode(3),-3)==null,"reuse only matching preview key and mode");
+        next.Revision++;
+        PartChecks.Must(pane.PreparedMonitor(next,-3)==null,"respect changed role or timing");
+        next.Audio=new PartAudio();next.Revision--;
+        PartChecks.Must(pane.PreparedMonitor(next,-3)==null,"different song cannot inherit preview");
+        var pipe=new PartPipe(a,null);
+        var buf=new byte[400];
+        pipe.Stereo=b;
+        PartChecks.Must(pipe.Read(500,buf,1)==400&&BitConverter.ToInt16(buf,0)>9000&&BitConverter.ToInt16(buf,398)<-9000&&
+            pipe.Read(600,buf,1)==400&&BitConverter.ToInt16(buf,0)<-9000,"shifted preview transitions once at the current frame");
+        Console.WriteLine("PASS preview key, song, mix, revision and continuous audio handoff");
+    }
     internal static void CheckMovieWorkers(){
         CheckMovieWorkersAt(30);
         CheckMovieWorkersAt(60);
@@ -3369,11 +3721,11 @@ namespace VoiceRoom {
            Math.Abs(midpoint-(left+volumeX)/2)>1||pos.X<left+20||pos.X+sliders.ActualWidth>volumeX-20||
            Slide("LiveMonitor").ActualWidth!=132||Slide("Volume").ActualWidth!=132||timeline.ActualWidth<110)
             throw new Exception("playback layout "+edge+" / "+midpoint+" / "+timeline.ActualWidth);
-        var row=new[]{"Play","RecordHere","First"};
+        var row=new[]{"Play","First","LiveBreaks","LiveLoop","RecordHere"};
         for(int k=1;k<row.Length;k++){
-            var a=B(row[k-1]);var b=B(row[k]);
+            var a=UI<FrameworkElement>(row[k-1]);var b=UI<FrameworkElement>(row[k]);
             var p=b.TranslatePoint(new Point(),a);
-            if(!a.IsVisible||!b.IsVisible||p.X-a.ActualWidth<11||Math.Abs(p.Y)>.5)
+            if(!a.IsVisible||!b.IsVisible||p.X-a.ActualWidth<(row[k]=="RecordHere"?19:5)||Math.Abs(p.Y)>.5)
                 throw new Exception("transport spacing "+row[k]);
         }
     }
@@ -3768,7 +4120,7 @@ namespace VoiceRoom {
         for(int i=0;i<back.Length;i+=101)if(Math.Abs(back[i]+bed[i]-fileOriginal[i])>.00001)throw new Exception("single file mix");
         Pick("BackingMode").SelectedIndex=2;await SettleRecord();
         if(back!=bed)throw new Exception("cached instrumental");
-        Pick("BackingKey").SelectedIndex=7;await SettleRecord();
+        Pick("BackingKey").SelectedIndex=5;await SettleRecord();
         if(fileMode!=2||sessionKey!=1||back==bed||fileMusic!=bed)throw new Exception("transposed single audio");
         Pick("BackingKey").SelectedIndex=6;await SettleRecord();
         Pick("BackingMode").SelectedIndex=0;await SettleRecord();

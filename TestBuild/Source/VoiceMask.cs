@@ -52,8 +52,10 @@ namespace VoiceRoom {
     internal sealed class Profile {
         public float[] Low,High;
     }
-    public float[] Clean(float[] v,double amount,Action<int> progress,Profile profile=null){
+    public float[] Clean(float[] v,double amount,Action<int> progress,Profile profile=null,
+            LyricGate gate=null,int origin=0,double micLevel=0){
         int m=(v.Length+N/2)/H+1;
+        var tails=gate==null||micLevel<.0001?null:gate.HeldTails(origin,H,m);
         var db=new float[m*K];var crest=new float[m*K];var peak=new float[m];
         int jobs=Math.Max(1,Math.Min(6,Environment.ProcessorCount-1));
         Parallel.For(0,jobs,job=>{
@@ -61,15 +63,24 @@ namespace VoiceRoom {
             for(int t=m*job/jobs;t<m*(job+1)/jobs;t++){
                 Analyze(v,t*H-N/2,re,im);
                 float high=-200;
+                double air=0;
                 for(int k=0;k<K;k++){
                     double sum=0,top=0;
                     for(int i=edge[k];i<edge[k+1];i++){
                         double p=re[i]*re[i]+im[i]*im[i];sum+=p;if(p>top)top=p;
                     }
+                    if(tails!=null&&edge[k]*Audio.Rate>=3000*N)air+=sum;
                     int p0=t*K+k;db[p0]=Db(sum/(edge[k+1]-edge[k]));
                     crest[p0]=Db(top)-db[p0];if(db[p0]>high)high=db[p0];
                 }
                 peak[t]=high;
+                // A held vowel can keep the mic open over a quiet rustle.
+                // Protect consonants by fading out the repair between -29 and
+                // -21 dB relative to voice (one-sided Hann power = 3/16).
+                if(tails!=null&&tails[t]>0){
+                    double dbAir=Db(air/(.1875*N*N*micLevel*micLevel));
+                    tails[t]*=(float)(Math.Max(0,Math.Min(1,(-21-dbAir)/8))*Math.Min(.88,amount*3));
+                }
             }
         });
         progress(28);
@@ -100,6 +111,13 @@ namespace VoiceRoom {
                     for(int j=0;j<12;j++)z+=b[j]*w3[j];
                     double pred=1/(1+Math.Exp(-z));
                     gain[o]=(float)(1-amount*(1-Math.Sqrt(pred)));
+                    // Reduce diffuse treble, leaving the vowel and its peaks intact.
+                    if(tails!=null&&tails[t]>0){
+                        double hz=edge[k]*(double)Audio.Rate/N;
+                        double treble=Math.Max(0,Math.Min(1,(hz-1450)/1550));
+                        double diffuse=Math.Max(0,Math.Min(1,(12-crest[o])/4.0));
+                        gain[o]*=(float)(1-tails[t]*diffuse*treble);
+                    }
                 }
             }
         });

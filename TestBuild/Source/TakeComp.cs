@@ -14,7 +14,7 @@ namespace VoiceRoom {
     internal int StoredLength,From=-1,To=-1;
     internal bool SaveFailed,Crop;
     internal float[] Raw;
-    internal bool Recorded,Stitched;
+    internal bool Recorded,Stitched,PunchClip;
     internal int CleanedFrom,BoostedFrom;
     internal TakeComp.Lane Analysis;
     WeakReference checkedAgainst;
@@ -90,7 +90,7 @@ namespace VoiceRoom {
     internal string File;
     internal int Key,Start,Latency,Correction,Number;
     internal string CustomName;
-    internal string DefaultName{get{return (Recorded?"Take ":"Import ")+Number+(BoostedFrom>0?" · Processed":CleanedFrom>0?" · Clean":"");}}
+    internal string DefaultName{get{return (PunchClip?"Punch clip ":Recorded?"Take ":"Import ")+Number+(Stitched?" · Punch-in":BoostedFrom>0?" · Processed":CleanedFrom>0?" · Clean":"");}}
     internal string DisplayName{get{return String.IsNullOrWhiteSpace(CustomName)?DefaultName:CustomName;}}
     internal void Rename(string value){
         string prior=CustomName;
@@ -137,6 +137,20 @@ namespace VoiceRoom {
         if(levels.Count<3)return 0;
         levels.Sort();return levels[levels.Count*2/3];
     }
+    // A failed voice test must not lose the actual correction. Keep only
+    // captured audio inside the punch range, never the count-in or overrun.
+    internal KeptVocal Clip(float[] patch,int patchOrigin){
+        int a=Math.Max(Start,patchOrigin),b=Math.Min(End,patchOrigin+patch.Length);
+        if(b<=a)return null;
+        int offset=a-patchOrigin;
+        int i=offset;
+        while(i<b-patchOrigin&&patch[i]==patch[offset])i++;
+        if(i==b-patchOrigin)return null;
+        // Stored take indexes require at least 8000 frames. Pad only at the end.
+        var samples=new float[Math.Max(8000,b-a)];
+        Array.Copy(patch,offset,samples,0,b-a);
+        return new KeptVocal{Raw=samples,Start=a,Recorded=true,PunchClip=true};
+    }
     internal Join Stitch(float[] patch,int patchOrigin){
         int a=Math.Max(Start,patchOrigin),b=Math.Min(End,patchOrigin+patch.Length);
         if(b-a<8*Step)return null;
@@ -161,7 +175,11 @@ namespace VoiceRoom {
                 for(int j=0;j<Step;j++)room[k]+=patch[off+j]*patch[off+j];
             }
             Array.Sort(room);
-            gate=Math.Max(gate,Math.Min(.012,2.5*Math.Sqrt(room[count/5]/Step)));
+            // For quiet microphones use the measured lead-in floor instead
+            // of rejecting every phrase below the fixed voice threshold.
+            double floor=Math.Sqrt(room[count/5]/Step);
+            if(top<.003&&top>4*floor)gate=Math.Max(.00025,.14*top);
+            gate=Math.Max(gate,Math.Min(.012,2.5*floor));
         }
         int first=Edge(levels,gate,false),last=Edge(levels,gate,true);
         if(first<0||last-first<6)return null;
@@ -553,7 +571,7 @@ namespace VoiceRoom {
     }
     bool CanCompare(){
         return recordParts!=null&&Have&&activeTake!=null&&activeTake.Recorded&&
-            AvailableTakes().Contains(activeTake)&&AvailableTakes().Any(t=>t!=activeTake&&t.Recorded);
+            !activeTake.PunchClip&&AvailableTakes().Contains(activeTake)&&AvailableTakes().Any(t=>t!=activeTake&&t.Recorded&&!t.PunchClip);
     }
     PunchSession punch;
     bool PunchArmed{get{return Have&&HasTrack&&activeTake!=null&&Get<CheckBox>("PunchIn").IsChecked==true;}}
@@ -587,10 +605,27 @@ namespace VoiceRoom {
         if(Have&&Samples(selected)!=null)Draw(Samples(selected),Channels(selected));
         Say(message+" The previous take is unchanged.");
     }
-    async Task FinishPunch(float[] raw){
+    async Task FinishPunch(float[] raw,string inputError=null){
         var edit=punch;
-        var joined=await Task.Run(()=>edit.Stitch(raw,recordingStart-recordingDelay));
-        if(joined==null){CancelPunch("No clear correction recorded.");return;}
+        int origin=recordingStart-recordingDelay;
+        var joined=inputError==null?await Task.Run(()=>edit.Stitch(raw,origin)):null;
+        if(joined==null){
+            var clip=await Task.Run(()=>edit.Clip(raw,origin));
+            if(clip==null){
+                CancelPunch(inputError??(origin+raw.Length<=edit.Start?
+                    "Stopped during the lead-in. Wait for the punch point before singing.":
+                    "No microphone signal in the punch range. Check your input level."));
+                return;
+            }
+            clip.File=TakeSong;clip.Key=sessionKey;
+            clip.Number=SongTakes().Select(t=>t.Number).DefaultIfEmpty(0).Max()+1;
+            keeps.Add(clip);
+            await SaveRecording(clip);
+            string status=clip.Stored!=null?"Saved ":"Kept in this session only — ";
+            CancelPunch((inputError??"Couldn’t confidently place the correction.")+" "+status+
+                clip.DisplayName+" separately at "+FineTime(clip.Origin/(double)Hz)+".");
+            return;
+        }
         // Bake the current comp and repairs once into a new take. Keep the source
         // and its edit history in the list. Do not re-score the chosen performance.
         int lead=edit.Origin-joined.Origin;
@@ -603,6 +638,7 @@ namespace VoiceRoom {
             cutIn=Math.Min(lead+left,joined.From-joined.Origin);
             cutOut=Math.Max(lead+right,joined.To-joined.Origin);
             trimMusic=crop;
+            activeTake.From=cutIn;activeTake.To=cutOut;activeTake.Crop=trimMusic;
         }
         await PrepareTake();
         position=TakePosition(Math.Max(0,joined.From/(double)Hz-1));
@@ -826,8 +862,7 @@ namespace VoiceRoom {
             Choose(0);Say((take.Key==sessionKey?"Original selected. ":"Playing in "+SongKey.Label(sessionKey)+" · Recorded in "+SongKey.Label(take.Key)+". ")+TakeNotice);return true;
         }catch(Exception ex){Recover(ex);return false;}finally{busy=false;Refresh();}
     }
-    async Task PrepareTake(){
-        var latest=activeTake;var all=keeps.ToArray();
+    async Task SaveRecording(KeptVocal latest){
         string dir=TakeDirectory;
         if(dir!=null){
             try{await Task.Run(()=>ProjectTakes.SaveNew(dir,latest));}
@@ -836,6 +871,10 @@ namespace VoiceRoom {
                 MessageBox.Show(Win,"Could not auto-save this take. It is still in this session. Export your audio before closing.\n\n"+ex.Message,"Project takes",MessageBoxButton.OK,MessageBoxImage.Warning);
             }
         }
+    }
+    async Task PrepareTake(){
+        var latest=activeTake;var all=keeps.ToArray();
+        await SaveRecording(latest);
         await Task.Run(()=>LimitTakeMemory(all,latest,SessionSamples));
         // Audition the saved recording without processing or combining it.
         if(!latest.Recorded){await Render();return;}
@@ -849,7 +888,7 @@ namespace VoiceRoom {
             string message="Using this take alone.";
             if(previous==null){
                 var raw=activeTake;var arrangement=recordParts.Score.Copy();var melody=guide;
-                var choices=AvailableTakes().Where(t=>t!=raw&&t.Recorded).ToArray();
+                var choices=AvailableTakes().Where(t=>t!=raw&&t.Recorded&&!t.PunchClip).ToArray();
                 Working("Comparing");Say("Checking entrances, pitch, phrase coverage and clipping…");
                 var audio=recordParts.Audio;
                 var picked=await Task.Run(()=>TakeComp.Combine(raw,choices,arrangement,melody,

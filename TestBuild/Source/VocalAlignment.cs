@@ -1661,13 +1661,61 @@ namespace Singlight {
         return changed;
     }
 
+    // A short pickup can be merged with the next word by the recognizer,
+    // leaving a single syllable stretched over a nearly silent introduction.
+    static bool QuietIntro(Project song,double[] levels,Peak[] peaks){
+        if(song.Lines.Count==0)return false;
+        var row=Observe(song,song.Lines[0],false);
+        if(row==null||!row.CanMove||!row.Line.EstimatedMarks||HasRests(row.Line)||
+           row.Keys.Length<4||row.Keys[0].Length>6)return false;
+        var t=row.Old;
+        if(t[1]-t[0]<3||t[2]-t[1]>.45)return false;
+        int first=(int)Math.Floor(t[0]*50),second=(int)Math.Round(t[1]*50);
+        if(first<0||second+10>levels.Length)return false;
+        double high=levels.Skip(second).Take(10).Max();
+        if(high<.025)return false;
+        int attack=second-20;
+        while(attack<second&&levels[attack]<high*.04)attack++;
+        if(second-attack<5||second-attack>16||levels.Skip(first).Take(attack-first).Max()>high*.04||
+           levels.Skip(attack).Take(second-attack+1).Count(v=>v>=high*.18)<3)return false;
+        // Require letter evidence for the next word and another independent
+        // anchor. A quiet solo or a long sung note must not be cut.
+        var hits=peaks.Where(p=>p.Confidence>=.35&&Char.IsLetter(p.Letter)&&p.Time>=t[0]&&p.Time<t[3]+.28).ToArray();
+        if(hits.Any(p=>p.Time<attack*.02-.08&&p.Confidence>=.65)||
+           !hits.Any(p=>p.Letter==row.Keys[1][0]&&Math.Abs(p.Time-t[1]-.07)<.10)||
+           !hits.Any(p=>p.Letter==row.Keys[3][0]&&Math.Abs(p.Time-t[3]-.07)<.10))return false;
+        MoveOpening(row,attack*.02,t[1],song.ParagraphTimes);
+        return true;
+    }
+    // If a short word has stolen most of the last syllable, look for two
+    // local word breaks agreeing with a separately timed repeat.
+    static void RestoreLastPair(CueEvidence row,CueEvidence[] copies,Peak[] peaks,double[] times){
+        int last=times.Length-1;
+        if(last<3||copies.Length<2||copies.Length>24||row.Line.B-times[last]>.46||
+           times[last]-times[last-1]<.75||row.Keys[last].Length<4)return;
+        foreach(var other in copies){
+            if(other==row||other.Line.B-other.Old[last]<.85)continue;
+            double shift=times[0]-other.Old[0];
+            if(Math.Abs(row.Line.B-other.Line.B-shift)>.15||
+               Enumerable.Range(1,last-2).Any(i=>Math.Abs(times[i]-other.Old[i]-shift)>.1))continue;
+            double a=other.Old[last-1]+shift,b=other.Old[last]+shift;
+            if(a<=times[last-2]+.12||b-a<.14||b-a>.55||Math.Abs(times[last-1]-b)>.12||
+               a>=times[last-1]-.15||b>=times[last]-.4)continue;
+            var breaks=peaks.Where(p=>p.Letter=='|'&&p.Confidence>.45&&p.Time>a-.1&&p.Time<b+.1).ToArray();
+            if(breaks.Length!=2||Math.Abs(breaks[0].Time-a)>.1||Math.Abs(breaks[1].Time-b)>.1||
+               breaks[0].Time<times[last-2]+.12||breaks[1].Time-breaks[0].Time<.14)continue;
+            times[last-1]=breaks[0].Time-.0125;times[last]=breaks[1].Time-.0125;
+            return;
+        }
+    }
     // Correct isolated timing outliers only if the local vocal supports the
     // rhythm of another rendition. Do not copy a chorus's entire timing.
     internal static int CheckVocalEdges(Project song,double[] levels,Peak[] peaks,CancellationToken cancel){
         if(levels==null||peaks==null||peaks.Length==0||song.LyricSource=="Imported LRC"||
             Language(song.Lines,"auto")!="en"||song.Lines.Count>700)return 0;
         var energy=levels.Select(v=>Math.Log(.005+v)).ToArray();
-        int pickups=RestorePickups(song,levels,energy,peaks,cancel);
+        int pickups=QuietIntro(song,levels,peaks)?1:0;
+        pickups+=RestorePickups(song,levels,energy,peaks,cancel);
         pickups+=RestoreAfterBreaks(song,levels,peaks,cancel);
         var rows=song.Lines.Select(l=>Observe(song,l,false)).Where(c=>c!=null&&c.CanMove&&
             c.Line.EstimatedMarks&&c.Keys.Length>=3&&!HasRests(c.Line)).ToArray();
@@ -1726,6 +1774,7 @@ namespace Singlight {
                     times[j+1]=Math.Round(local[h+1].Time-.08,2);
                 }
                 ExpandPair(row,copies,local,energy,times);
+                RestoreLastPair(row,copies,peaks,times);
                 bool moved=!times.SequenceEqual(t)&&StorePhrase(l,times,levels,song.ParagraphTimes);
                 // A sustained low residual after the last phoneme can be
                 // louder than the usual silence gate on separated vocals.
@@ -2036,9 +2085,133 @@ namespace Singlight {
         }
         return changed;
     }
+    // A repeated vocal sample can be embedded in a longer line. When the
+    // decoder stretches a short word into the following held note, borrow
+    // the ending only if three successive waveform blocks match, including
+    // polarity-inverted copies. A shared rhythm alone is not sufficient.
+    static double SampleMatch(short[] pcm,int x,int y){
+        const int size=12800;
+        if(x<0||y<0||x+3*size>pcm.Length||y+3*size>pcm.Length)return 0;
+        double weakest=1,sign=0;
+        for(int k=0;k<3;k++,x+=size,y+=size){
+            double xx=0,yy=0,xy=0;
+            for(int j=0;j<size;j+=8){
+                double a=pcm[x+j],b=pcm[y+j];xx+=a*a;yy+=b*b;xy+=a*b;
+            }
+            if(Math.Min(xx,yy)<1600*300*300)return 0;
+            if(k==0)sign=Math.Sign(xy);
+            weakest=Math.Min(weakest,sign*xy/Math.Sqrt(xx*yy));
+            if(weakest<.45)return 0;
+        }
+        return weakest;
+    }
+    internal static int ReviewHeldSamples(Project song,double[] levels,string raw){
+        if(levels==null||song.Lines.Count>700||song.LyricSource=="Imported LRC"||!File.Exists(raw))return 0;
+        var rows=song.Lines.Select(l=>Observe(song,l,false)).Where(c=>c!=null&&c.CanMove&&
+            c.Keys.Length>=5&&c.Line.B-c.Old[c.Keys.Length-5]>=2.5&&!HasRests(c.Line)).ToArray();
+        int count=0;
+        short[] pcm=null;
+        foreach(var group in rows.GroupBy(c=>String.Join(" ",c.Keys.Skip(c.Keys.Length-5)))){
+            var guides=group.Where(c=>{
+                int j=c.Keys.Length-5;
+                return c.Line.B-c.Old[j+4]>=1.1&&Enumerable.Range(j,4).All(i=>
+                    c.Old[i+1]-c.Old[i]>=.18&&c.Old[i+1]-c.Old[i]<=.7);
+            }).Take(8).ToArray();
+            if(guides.Length==0)continue;
+            foreach(var row in group){
+                var t=row.Old;int j=t.Length-5;
+                if(t[j+4]-t[j]<2.65||!Enumerable.Range(j,4).Any(i=>row.Keys[i].Length<=3&&t[i+1]-t[i]>1.3))continue;
+                if(pcm==null){
+                    try{
+                        var info=new FileInfo(raw);
+                        if(info.Length>16000L*2*1200||info.Length%2!=0)return 0;
+                        var data=File.ReadAllBytes(raw);
+                        pcm=new short[data.Length/2];Buffer.BlockCopy(data,0,pcm,0,pcm.Length*2);
+                    }catch(IOException){return 0;}catch(UnauthorizedAccessException){return 0;}
+                }
+                double best=.48;double[] result=null;
+                foreach(var guide in guides){
+                    int k=guide.Keys.Length-5;
+                    if(Math.Abs(guide.Old[k]-t[j])<2.5)continue;
+                    for(int d=-16;d<=16;d++){
+                        double start=t[j]+d*.01;
+                        if(start<0||start+2.4>row.Line.B)continue;
+                        double fit=SampleMatch(pcm,(int)Math.Round(start*16000),(int)Math.Round(guide.Old[k]*16000));
+                        if(fit<=best||Math.Abs(t[j+1]-start-guide.Old[k+1]+guide.Old[k])>.16)continue;
+                        best=fit;result=(double[])t.Clone();
+                        for(int u=2;u<5;u++)result[j+u]=start+guide.Old[k+u]-guide.Old[k];
+                    }
+                }
+                if(result!=null&&result[j+2]>t[j+1]+.08&&result[j+4]<row.Line.B-1&&
+                   StorePhrase(row.Line,result,levels,song.ParagraphTimes))count++;
+            }
+        }
+        return count;
+    }
+    // A repeated final word can latch onto the next line's first consonant.
+    // Require two matching performances, local phonetic evidence and a real rest.
+    internal static int ReviewChorusEnds(Project song,Peak[] peaks,double[] levels){
+        if(levels==null||levels.Length==0||song.Lines.Count>700||song.LyricSource=="Imported LRC")return 0;
+        var rows=song.Lines.Select(l=>Observe(song,l,false)).Where(c=>c!=null&&c.CanMove&&
+            c.Line.EstimatedMarks&&c.Keys.Length>=4&&!HasRests(c.Line)).ToArray();
+        int count=0;
+        foreach(var group in rows.GroupBy(c=>String.Join(" ",c.Keys)).Where(g=>g.Count()>=3)){
+            foreach(var row in group){
+                var l=row.Line;var t=row.Old;int n=t.Length-1;string word=row.Keys[n];
+                if(word.Length<3||l.B-t[n]>.32||t[n]-t[n-1]<1.2||l.B>levels.Length*.02)continue;
+                var guides=group.Where(c=>Math.Abs(c.Line.A-l.A)>5&&c.Line.B-c.Old[n]>=.4&&
+                    c.Old[n]-c.Old[n-1]<.95&&Enumerable.Range(1,n-1).All(k=>
+                        Math.Abs((c.Old[k]-c.Line.A)-(t[k]-l.A))<.2)).ToArray();
+                if(guides.Length<2)continue;
+                var offsets=guides.Select(c=>c.Old[n]-c.Line.A).ToArray();
+                if(offsets.Max()-offsets.Min()>.18)continue;
+                double predicted=l.A+offsets.Average();
+                var attack=peaks.FirstOrDefault(p=>p.Letter==word[0]&&p.Confidence>.65&&Math.Abs(p.Time-.08-predicted)<.16);
+                if(attack==null||!peaks.Any(p=>p.Time>attack.Time&&p.Time<attack.Time+.5&&p.Letter==word[1]&&p.Confidence>.4))continue;
+                double start=attack.Time-.08;
+                if(start<t[n-1]+.12||t[n]-start<1.25)continue;
+                int first=(int)(start*50),last=(int)((t[n]-.30)*50);
+                double body=levels.Skip(first).Take(16).Average();
+                if(body<.04)continue;
+                int tail=last;
+                while(tail>first&&levels[tail-1]<body*.16)tail--;
+                if(last-tail<18)continue;
+                double stop=tail*.02+.05;
+                if(stop<start+.35||stop>t[n]-.65||stop-start>1.65||
+                    (song.ParagraphTimes!=null&&song.ParagraphTimes.Any(v=>v>stop&&v<l.B)))continue;
+                var times=(double[])t.Clone();times[n]=start;
+                l.B=stop;l.Marks=times.Select(v=>(v-l.A)/(stop-l.A)).ToArray();l.Releases=null;
+                count++;
+            }
+        }
+        // Long sustained refrains can outlive their estimated end. Require a
+        // continuous strong vocal followed by a quiet gap before the next line.
+        foreach(var group in rows.Where(c=>c.Line.B-c.Old.Last()>=2.5)
+            .GroupBy(c=>String.Join(" ",c.Keys.Skip(c.Keys.Length-3))).Where(g=>g.Count()>=2)){
+            foreach(var row in group){
+                var l=row.Line;int index=song.Lines.IndexOf(l);
+                double limit=index+1<song.Lines.Count?song.Lines[index+1].A:song.Duration;
+                int from=(int)Math.Round(l.B*50),until=Math.Min(levels.Length,(int)(Math.Min(limit,l.B+4.5)*50));
+                if(from<25||until-from<45)continue;
+                double reference=levels.Skip(from-25).Take(25).Average();
+                if(reference<.045)continue;
+                double floor=Math.Max(.025,reference*.22);
+                int k=from;
+                while(k<until&&levels[k]>floor)k++;
+                if(k-from<30||k+12>until||Enumerable.Range(k,12).Average(i=>levels[i])>floor*.8||
+                    Enumerable.Range(k,12).Any(i=>levels[i]>floor*1.7))continue;
+                double end=k*.02+.05;
+                if(peaks.Any(p=>p.Time>l.B&&p.Time<end&&Char.IsLetter(p.Letter)&&!"AEIOUYH".Contains(p.Letter)&&p.Confidence>.55))continue;
+                l.B=end;l.Marks=row.Old.Select(v=>(v-l.A)/(end-l.A)).ToArray();l.Releases=null;
+                count++;
+            }
+        }
+        return count;
+    }
     internal static int ReviewLead(Project song,Peak[] peaks,string raw,double[] levels=null){
         if(peaks==null||peaks.Length==0||Language(song.Lines,"auto")!="en")return 0;
-        int count=ReviewArticles(song,peaks,levels);
+        int count=ReviewArticles(song,peaks,levels)+ReviewHeldSamples(song,levels,raw)
+            +ReviewChorusEnds(song,peaks,levels);
         foreach(var line in song.Lines){
             if(line!=song.Lines[0]&&(line.Marks==null||line.Marks.Length!=3))continue;
             var row=Observe(song,line,false);

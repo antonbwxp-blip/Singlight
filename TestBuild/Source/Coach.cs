@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -7,7 +8,8 @@ using System.Windows.Media;
 namespace VoiceRoom {
  internal partial class Studio {
     Performance displayedStudy;
-    bool learned;
+    bool learned,checkingVoice;
+    string profileIssue;
     SingerProfile CurrentProfile(){
         var p=Preferences.Data.Singer;
         return Preferences.Data.UseSinger&&p!=null&&p.Usable()?p:null;
@@ -29,11 +31,25 @@ namespace VoiceRoom {
             data.UseSinger=box.IsChecked==true;Change();
             if(!Preferences.Save())Say("The profile setting could not be saved.");
         };
-        Btn("LearnVoice").Click+=delegate{
+        Btn("LearnVoice").Click+=async delegate{
             if(!CanLearn())return;
-            var next=(data.Singer??new SingerProfile()).Learn(result.Profile,result.Study);
-            data.Singer=next;data.UseSinger=true;box.IsChecked=true;learned=true;Change();
-            Say(Preferences.Save()?"Updated your personal profile. Only averages are stored on this computer.":"Profile updated in memory only. Could not save preferences.");
+            // A preview can be transposed, edited or a combination of takes.
+            // Learn only from the selected take in its original recording key.
+            var take=activeTake;var selectedSource=source;
+            var raw=take==null?source:take.Raw??source;
+            var leakage=take==null?null:take.Leakage;
+            var prior=data.Singer;
+            checkingVoice=true;profileIssue=null;ShowCoach();
+            try{
+                string reason=null;
+                var next=await Task.Run(()=>(prior??new SingerProfile()).LearnTake(
+                    leakage==null?raw:leakage.Protect(raw),out reason));
+                if(!Win.IsLoaded||Locked||take!=activeTake||source!=selectedSource||data.Singer!=prior)return;
+                if(next==null){profileIssue=reason;Say(reason);return;}
+                data.Singer=next;data.UseSinger=true;box.IsChecked=true;learned=true;Change();
+                Say(Preferences.Save()?"Updated your personal profile. Only averages are stored on this computer.":"Profile updated in memory only. Could not save preferences.");
+            }catch(Exception ex){if(Win.IsLoaded)Say("Could not learn this take. "+ex.Message);}
+            finally{checkingVoice=false;if(Win.IsLoaded)ShowCoach();}
         };
         Btn("ForgetVoice").Click+=delegate{
             if(MessageBox.Show(Win,"Forget the saved voice and microphone averages? Your recordings and presets will stay as they are.","Clear voice profile",MessageBoxButton.OKCancel,MessageBoxImage.Question)!=MessageBoxResult.OK)return;
@@ -42,8 +58,7 @@ namespace VoiceRoom {
         };
     }
     bool CanLearn(){
-        return !Locked&&!dirty&&!learned&&result!=null&&result.Study!=null&&result.Study.Voiced>=150&&
-            result.Profile!=null&&result.Profile.HasCurve&&result.Profile.LongClips==0&&result.Peak<.9999;
+        return Have&&!Locked&&!checkingVoice&&!learned&&source.Length>=3*Audio.Rate;
     }
     void ShowCoach(){
         var data=Preferences.Data;
@@ -52,10 +67,11 @@ namespace VoiceRoom {
         Btn("LearnVoice").IsEnabled=CanLearn();Btn("ForgetVoice").IsEnabled=has&&!Locked;
         Label("ProfileInfo").Text=has?p.Count+(p.Count==1?" example":" examples")+"   /   Typical pitch "+Math.Round(440*Math.Pow(2,(p.Center-69)/12))+" Hz\nUses your usual tone, level variation and brightness. Only averages are saved.":
             "Teach Singlight with clear solo vocals from the same mic. Only averages are saved on this PC.";
-        if(Have&&!Locked&&!learned&&!CanLearn()){
-            Label("ProfileInfo").Text+="\n"+(dirty?"Wait for the sound update.":result!=null&&result.Peak>=.9999?"Try again with less mic gain.":"Use at least three seconds of clear, varied solo singing.");
+        if(Have&&!Locked&&!learned&&!checkingVoice){
+            if(source.Length<3*Audio.Rate)Label("ProfileInfo").Text+="\nRecord at least three seconds of solo singing.";
+            else if(profileIssue!=null)Label("ProfileInfo").Text+="\n"+profileIssue;
         }
-        Btn("LearnVoice").Content=learned?"Take added":"Learn this take";
+        Btn("LearnVoice").Content=learned?"Take added":checkingVoice?"Checking voice…":"Learn this take";
         var study=result==null||result.ReferenceGuide!=guide?null:result.Study;
         Get<StackPanel>("PhraseList").IsEnabled=!Locked;
         if(displayedStudy==study)return;

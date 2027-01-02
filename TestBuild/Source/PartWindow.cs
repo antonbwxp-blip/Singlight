@@ -119,8 +119,38 @@ namespace VoiceRoom {
     internal double PreviewOrigin{get{return playbackOffset;}}
     internal double AudioTime{get{return speaker==null?now:speaker.Seconds+playbackOffset;}}
     internal Action BeforePlayback,PauseRecord;
+    internal Action<int> FollowMode;
     bool followingRecord;
-    internal void PauseAudio(){if(speaker!=null)Pause();}
+    internal void PauseAudio(){if(speaker!=null||preparingPreview)Pause();}
+    internal bool PlayingTrack{get{return speaker!=null&&!reviewing;}}
+    internal bool SkipHarmony{get{return project.SkipHarmonies;}}
+    internal Func<string,int> KeyForPreview=file=>Preferences.Data.SingingKey(file)??0;
+    internal Func<int,int,float[]> RecordBuffer;
+    int previewTicket,playingKey,preparedKey;
+    bool preparingPreview;
+    PartRequest prepared;
+    Task<float[]> preparedAudio;
+
+    // Keep the source stems unshifted for timing, editing, recording and export.
+    // Cache just the last complete stereo monitor mix, including its key.
+    internal Task<float[]> PreparedMonitor(PartRequest request,int key){
+        return request!=null&&IsPrepared(request.Audio,request.Mode,request.Revision,key)?preparedAudio:null;
+    }
+    bool IsPrepared(PartAudio source,int mode,int version,int key){
+        return prepared!=null&&prepared.Audio==source&&prepared.Mode==mode&&
+            (mode!=0||prepared.Revision==version)&&preparedKey==key&&
+            !preparedAudio.IsFaulted&&!preparedAudio.IsCanceled;
+    }
+    Task<float[]> ShiftedMonitor(int key){
+        int mode=EditorMode;
+        if(IsPrepared(audio,mode,revision,key))return preparedAudio;
+        var buffer=RecordBuffer==null?null:RecordBuffer(mode,key);
+        var request=new PartRequest{Audio=audio,Score=A.Copy(),Revision=revision,Mode=mode};
+        prepared=request;preparedKey=key;
+        if(buffer==null)buffer=request.Reuse(mode==1?0:key);
+        return preparedAudio=buffer!=null&&buffer.Length==audio.Music.Length?
+            Task.FromResult(buffer):Task.Run(()=>request.Preview(key));
+    }
     internal void FollowPreview(double? time){
         if(!shown||book==null||loading||inTake||speaker!=null||scrub||dragging)return;
         if(!time.HasValue){
@@ -155,7 +185,7 @@ namespace VoiceRoom {
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Parts.xaml"))View=(Grid)XamlReader.Load(stream);
         View.SizeChanged+=delegate{Resize();};
         timer.Tick+=delegate{PlaybackTick();};saveLater.Tick+=delegate{saveLater.Stop();Save();};
-        UI<System.Windows.Controls.Primitives.ToggleButton>("LiveLoop").IsChecked=Preferences.Data.RepeatLive;
+
         Pick("Songs").ItemsSource=titles;
         Pick("Songs").SelectionChanged+=delegate{if(!updating&&Pick("Songs").SelectedIndex>=0)SelectSong(Pick("Songs").SelectedIndex);};
         Pick("Mode").ItemsSource=Pick("FinalMode").ItemsSource=PartRequest.LiveModes;
@@ -163,7 +193,10 @@ namespace VoiceRoom {
         Pick("Mode").SelectionChanged+=delegate{
             if(updating||book==null)return;
             RememberModes();
-            if(!reviewing){Plan();Paint();}
+            if(!reviewing){
+                if(followingRecord&&FollowMode!=null)FollowMode(EditorMode);
+                Plan();Paint();
+            }
         };
         Pick("FinalMode").SelectionChanged+=delegate{
             if(updating||book==null)return;
@@ -215,7 +248,11 @@ namespace VoiceRoom {
             Remember();A.Swap(range?L:0,range?R:A.Words.Length-1);
             RefreshRoles(range?"Singers swapped for the selection.":"Singers swapped for the whole song.",range?L:0,range?R:A.Words.Length-1);
         });
-        ActionOn("Play",()=>{if(reviewing){Pause();reviewing=false;Seek(now,true);}else Toggle();});ActionOn("First",()=>Seek(A.FirstLineCue,true));
+        ActionOn("Play",()=>{if(reviewing){Pause();reviewing=false;Seek(now,true);}else Toggle();});
+        var first=UI<System.Windows.Controls.Primitives.ToggleButton>("First");
+        first.Click+=delegate{
+            if(first.IsChecked==true&&book!=null){reviewing=false;Seek(A.FirstLineCue,true);}
+        };
         UI<Grid>("SheetTools").SizeChanged+=delegate{ArrangeSheetTools();};
         Slide("Volume").ValueChanged+=delegate{if(speaker!=null)speaker.Volume=Gain;};
         var timeline=Slide("Timeline");
@@ -288,7 +325,7 @@ namespace VoiceRoom {
         double factor=Math.Max(1,Math.Max(1080/width,753/height));
         grid.Width=Math.Max(1036,width*factor-36);grid.Height=Math.Max(729,height*factor-16);
         // The editor card has 16 units of padding and a one-unit border on each side.
-        UI<Grid>("Player").Width=Math.Max(1312,grid.Width-34);
+        UI<Grid>("Player").Width=Math.Max(1322,grid.Width-34);
     }
     void Keys(object sender,KeyEventArgs e){
         if(!shown||ended||!View.IsEnabled||e.Handled||e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase)return;
@@ -361,7 +398,7 @@ namespace VoiceRoom {
         B("CheckCredits").IsEnabled=ready&&!inTake&&recognizing==null&&calibrating==null;
         B("CheckCredits").Content=lookup==null?"Correct lyrics online":"Cancel lookup";
         UI<StackPanel>("Rows").IsHitTestVisible=!inTake;
-        foreach(string name in new[]{"Play","First","Timeline"})UI<FrameworkElement>(name).IsEnabled=ready&&audio!=null&&!inTake;
+        foreach(string name in new[]{"Play","First","LiveBreaks","Timeline"})UI<FrameworkElement>(name).IsEnabled=ready&&audio!=null&&!inTake;
         B("Recognize").IsEnabled=calibrating==null&&ready&&audio!=null&&!inTake;
         B("Recognize").Content=recognizing==null?"Auto recognize singers":"Cancel recognition";
         B("Recognize").ToolTip=recognizing!=null?"Stop analyzing this song.":ready&&A.Words.All(w=>w.Manual)?
@@ -434,7 +471,7 @@ namespace VoiceRoom {
         var hint=new TextBlock{Foreground=StudioColors.Get("UiSubtle"),FontSize=13,TextWrapping=TextWrapping.Wrap,
             Margin=new Thickness(0,6,0,14)};
         var hints=new[]{"Timed word fills and cues follow your karaoke settings.",
-            "All lines scroll without word fills, the ball or singer cues.",
+            "One centered phrase at a time, with a steady text size and no karaoke cues.",
             "Just the animated record, spectrum and background."};
         hint.Text=hints[picker.SelectedIndex];
         picker.SelectionChanged+=delegate{if(picker.SelectedIndex>=0)hint.Text=hints[picker.SelectedIndex];};
@@ -490,7 +527,7 @@ namespace VoiceRoom {
         Device speaker;
         int generation,mode;
         bool active;
-        internal int Target{get{return keys.SelectedIndex-6;}}
+        internal int Target{get{return KeyChoice.ShiftAt(keys.SelectedIndex);}}
         Task<Result> rendering;
         internal bool Rendering{get{return rendering!=null&&!rendering.IsCompleted;}}
         internal VideoKeyPreview(Studio studio,PartRequest source,bool existing,int initial,StackPanel body){
@@ -501,8 +538,8 @@ namespace VoiceRoom {
             listen=new Button{Content="Preview",Width=100,Height=35,Margin=new Thickness(8,0,0,0),
                 ToolTip="Listen to 12 seconds of the selected soundtrack at this key."};
             DockPanel.SetDock(listen,Dock.Right);row.Children.Add(listen);
-            keys=new ComboBox{ItemsSource=Enumerable.Range(-6,13).Select(n=>MusicalKey.Target(studio.recordKeys.Original,n)).ToArray(),
-                Height=35,SelectedIndex=Preferences.Data.VideoKey(source.Song.Folder,SongKey.Clamp(current))+6,
+            keys=new ComboBox{ItemsSource=KeyChoice.Options(studio.recordKeys.Original),
+                Height=35,SelectedIndex=KeyChoice.IndexFor(Preferences.Data.VideoKey(source.Song.Folder,SongKey.Clamp(current))),
                 ToolTip="Remember this video key for this song. The Record key stays the same."};
             System.Windows.Automation.AutomationProperties.SetName(keys,"Video singing key");
             row.Children.Add(keys);body.Children.Add(row);
@@ -1143,7 +1180,7 @@ namespace VoiceRoom {
     async Task LoadAudio(){
         if(load!=null)load.Cancel();
         var job=load=new CancellationTokenSource();var p=project;var local=book;
-        Pause();audio=null;State();
+        Pause();prepared=null;preparedAudio=null;audio=null;State();
         if(shown)CrashReports.Mark(Activity.LoadingSong);
         try{
             var baseline=local.Active;
@@ -1516,9 +1553,14 @@ namespace VoiceRoom {
                 try{
                     int before=Environment.TickCount;
                     CrashReports.Note(CrashReports.Step.PlanStarted);
-                    var next=await Task.Run(()=>new PartPlan(snapshot,mode,source.Shared,source));
+                    int key=playingKey;
+                    var stereo=key==0?null:await ShiftedMonitor(key);
+                    var next=key!=0?null:await Task.Run(()=>new PartPlan(snapshot,mode,source.Shared,source));
                     bool fresh=!ended&&target==pipe&&source==audio&&version==revision;
-                    if(fresh)target.Plan=next;
+                    if(fresh){
+                        if(stereo!=null)target.Stereo=stereo;
+                        else target.Plan=next;
+                    }
                     CrashReports.Note(fresh?CrashReports.Step.PlanReady:CrashReports.Step.PlanSkipped,unchecked(Environment.TickCount-before));
                 }catch(Exception error){
                     if(!ended&&target==pipe&&source==audio&&version==revision)PlaybackFault(error);
@@ -1538,7 +1580,10 @@ namespace VoiceRoom {
         bool resume=reviewing;Pause();reviewing=true;
         Seek(resume?now:TakeCue(),true);
     }
-    void Toggle(){if(followingRecord){ReleasePreview();return;}if(speaker==null)Seek(now>=project.Duration-.01?0:now,true);else Pause();}
+    void Toggle(){if(preparingPreview){Pause();return;}if(followingRecord){ReleasePreview();return;}if(speaker==null){
+            double at=now>=project.Duration-.01?0:now;
+            Seek(at==0&&!reviewing&&Preferences.Data.SkipLongIntros?A.FirstLineCue:at,true);
+        }else Pause();}
     void EndSeek(){if(!scrub)return;scrub=false;Seek(Slide("Timeline").Value,scrubPlay);}
     void Seek(double time,bool play){
         if(book==null)return;
@@ -1550,6 +1595,8 @@ namespace VoiceRoom {
         catch(Exception ex){PlaybackFault(ex);}
     }
     void Pause(){
+        previewTicket++;
+        if(preparingPreview){preparingPreview=false;Status("");}
         StopFollowing();manualScroll.Reset();
         var output=speaker;speaker=null;pipe=null;planPending=false;
         if(!dragging)timer.Stop();
@@ -1563,6 +1610,7 @@ namespace VoiceRoom {
     async void Play(double start,bool repeat=false){
         ClearSelection();
         if(audio==null||(!shown&&!repeat)||!View.IsEnabled)return;Pause();
+        int ticket=previewTicket;
         if(BeforePlayback!=null)BeforePlayback();
         try{
             if((shown||!repeat)&&reviewing&&HasTakeForSong()&&PrepareReview!=null){
@@ -1592,9 +1640,26 @@ namespace VoiceRoom {
                 speaker.Start();timer.Start();B("PreviewTake").Content="Pause mix";Paint();return;
             }
             reviewing=false;B("PreviewTake").Content="Play mastered mix";
-            pipe=new PartPipe(audio,NewPlan(),audio.Frames);
-            speaker=Device.Playback(audio.Music,2,start,Gain,null,pipe,visualize:true);speaker.Start();timer.Start();B("Play").Content="Pause";Paint();
-        }catch(Exception e){PlaybackFault(e);}
+            int key=KeyForPreview(CurrentFile);
+            float[] stereo=null;
+            while(key!=0){
+                int version=revision;
+                var task=ShiftedMonitor(key);
+                if(!task.IsCompleted){
+                    preparingPreview=true;B("Play").Content="Cancel";
+                    Status("Preparing preview in "+SongKey.Label(key)+"…");
+                }
+                stereo=await task;
+                if(ended||ticket!=previewTicket)return;
+                if(preparingPreview){preparingPreview=false;Status("");}
+                if(version==revision&&key==KeyForPreview(CurrentFile))break;
+                key=KeyForPreview(CurrentFile);stereo=null;
+            }
+            playingKey=key;
+            var gaps=InstrumentalSkips.ForPreview(A,project,audio.Frames/(double)Audio.Rate,start);
+            pipe=stereo==null?new PartPipe(audio,NewPlan(),audio.Frames){Preview=gaps}:new PartPipe(stereo,gaps);
+            speaker=Device.Playback(stereo??audio.Music,2,start,Gain,null,pipe,visualize:true);speaker.Start();timer.Start();B("Play").Content="Pause";Paint();
+        }catch(Exception e){if(ticket==previewTicket&&!ended)PlaybackFault(e);}
     }
     void Paint(Device playback=null){
         if(book==null)return;
@@ -1694,7 +1759,7 @@ namespace VoiceRoom {
             if(error!=null){Save();Status("Playback paused. "+error+" Press Play to retry.");return;}
             if(!inTake&&!scrub&&audio!=null&&View.IsEnabled&&
                 UI<System.Windows.Controls.Primitives.ToggleButton>("LiveLoop").IsChecked==true){
-                Play(0,true);return;
+                Play(!reviewing&&Preferences.Data.SkipLongIntros?A.FirstLineCue:0,true);return;
             }
             now=reviewing?Math.Min(now,project.Duration):project.Duration;
             reviewing=false;B("PreviewTake").Content="Play mastered mix";

@@ -249,13 +249,15 @@ namespace VoiceRoom {
     }
     void TelevisionInk(bool visible){
         // Give small captions a narrower beam to keep their counters open.
-        band.Effect=visible?fineFocus:null;
+        bool detail=visible&&!leanTV;
+        holder.OpacityMask=band.OpacityMask=tape.Captions.OpacityMask=detail?tape.Texture:null;
+        band.Effect=detail?fineFocus:null;
         if(visible&&tubeInk==null)tubeInk=new TapeInk();
         if(visible)tubeInk.Focus=textSize<30?.76:1;
-        lyricBlock.Effect=visible?tubeInk:null;
+        lyricBlock.Effect=detail?tubeInk:null;
         lyrics.Opacity=visible?.83:1;
         // The optional per-word glow already supplies its own light.
-        if(!visible||outerGlow){lyrics.Effect=null;return;}
+        if(!detail||outerGlow){lyrics.Effect=null;return;}
         var wash=lyrics.Effect as DropShadowEffect;
         if(wash!=null&&wash.Color==unsungInk.Color)return;
         wash=new DropShadowEffect{Color=unsungInk.Color,Direction=0,ShadowDepth=1.1,BlurRadius=8,Opacity=.29};
@@ -1333,6 +1335,7 @@ namespace VoiceRoom {
         }
         static readonly RoomPhotos photos=new RoomPhotos(true);
         static readonly Geometry glass=Glass();
+        internal bool SimpleGlass;
         static readonly Lazy<Drawing> dayEdge=new Lazy<Drawing>(()=>GlassEdge(false));
         static readonly Lazy<Drawing> nightEdge=new Lazy<Drawing>(()=>GlassEdge(true));
         // The cabinet shades the tube most at the lip. A broad reflection
@@ -1387,6 +1390,25 @@ namespace VoiceRoom {
             bitmap.Render(edge);bitmap.Freeze();
             var result=new ImageDrawing(bitmap,new Rect(370,60,1040,680));
             result.Freeze();return result;
+        }
+        // Combine the static scanlines, shading and reflections once. The
+        // tracking streaks, counter, spectrum and record still animate.
+        static readonly Lazy<Drawing> dayGlass=new Lazy<Drawing>(()=>GlassPlate(false));
+        static readonly Lazy<Drawing> nightGlass=new Lazy<Drawing>(()=>GlassPlate(true));
+        static Drawing GlassPlate(bool night){
+            var visual=new DrawingVisual();
+            using(var dc=visual.RenderOpen()){
+                dc.PushTransform(new TranslateTransform(-364,-54));
+                dc.PushClip(glass);
+                dc.DrawGeometry(vignette,null,glass);
+                dc.DrawRectangle(scan,null,new Rect(368,62,1040,688));
+                dc.Pop();
+                dc.DrawDrawing((night?nightEdge:dayEdge).Value);
+                dc.Pop();
+            }
+            var bitmap=new RenderTargetBitmap(1056,696,96,96,PixelFormats.Pbgra32);
+            bitmap.Render(visual);bitmap.Freeze();
+            var result=new ImageDrawing(bitmap,new Rect(364,54,1056,696));result.Freeze();return result;
         }
         static Geometry Glass(){
             var g=Geometry.Parse("M 466,91 Q 891,45 1316,91 C 1371,97 1383,110 1389,178 Q 1413,402 1389,626 C 1383,694 1371,707 1316,713 Q 891,759 466,713 C 411,707 399,694 393,626 Q 369,402 393,178 C 399,110 411,97 466,91 Z");
@@ -1699,8 +1721,10 @@ namespace VoiceRoom {
             DrawDeck(dc);
             dc.PushClip(glass);
             // Light from the film, lettering and clock passes through the same glass.
-            dc.DrawGeometry(vignette,null,glass);
-            dc.DrawRectangle(scan,null,new Rect(368,62,1040,688));
+            if(!SimpleGlass){
+                dc.DrawGeometry(vignette,null,glass);
+                dc.DrawRectangle(scan,null,new Rect(368,62,1040,688));
+            }
             dc.DrawRectangle(roll,null,new Rect(368,clock*92%928-170,1040,216));
             // Short tracking streaks near the bottom of the tape, not on the words.
             for(int i=0;i<14;i++){
@@ -1709,7 +1733,7 @@ namespace VoiceRoom {
                 dc.DrawLine(noise,new Point(x,y),new Point(x+14+i*4,y));
             }
             dc.Pop();
-            dc.DrawDrawing((Night?nightEdge:dayEdge).Value);
+            dc.DrawDrawing((SimpleGlass?(Night?nightGlass:dayGlass):(Night?nightEdge:dayEdge)).Value);
             dc.Pop();
         }
     }
@@ -1780,10 +1804,27 @@ namespace VoiceRoom {
     FontWeight lineWeight;
     bool[] phraseStart;
     bool[] measured;
+    double audienceZoom;
+    double[] audienceWidths;
+    void PrepareAudience(){
+        // Choose one scale for the entire movie, including exceptional single
+        // words that cannot be broken. Use the same metrics on every worker.
+        audienceZoom=.78*Math.Min(1,74/(textSize*family.LineSpacing));
+        var face=new Typeface(family,FontStyles.Normal,lineWeight,FontStretches.Normal);
+        audienceWidths=new double[display.Words.Length];
+        for(int i=0;i<audienceWidths.Length;i++){
+            string text=display.Words[i].Text;
+            var run=new FormattedText(text+" ",System.Globalization.CultureInfo.CurrentCulture,
+                Flow(text),face,textSize,Brushes.Black);
+            double width=run.WidthIncludingTrailingWhitespace;
+            audienceWidths[i]=width;
+            audienceZoom=Math.Min(audienceZoom,(WidthUnits-14)/Math.Max(1,width));
+        }
+    }
     // Measure a source row only when it enters the carousel. These breaks
     // belong to the viewer, never to the arrangement or its timing data.
     void MeasurePhrases(int word){
-        if(!RecordViewer||word<0||word>=display.Words.Length||measured[word])return;
+        if((!RecordViewer&&style!=VideoStyle.Lyrics)||word<0||word>=display.Words.Length||measured[word])return;
         int first=word,end=word+1;
         while(first>0&&!StartsRow(first))first--;
         while(end<display.Words.Length&&!StartsRow(end))end++;
@@ -1791,14 +1832,39 @@ namespace VoiceRoom {
         var widths=new double[end-first];
         double remaining=0;
         for(int i=first;i<end;i++){
-            string text=display.Words[i].Text;
-            var run=new FormattedText(text+" ",System.Globalization.CultureInfo.CurrentCulture,
-                Flow(text),face,textSize,Brushes.Black);
-            remaining+=widths[i-first]=run.WidthIncludingTrailingWhitespace;
+            if(style==VideoStyle.Lyrics)widths[i-first]=audienceWidths[i]*audienceZoom;
+            else{
+                string text=display.Words[i].Text;
+                var run=new FormattedText(text+" ",System.Globalization.CultureInfo.CurrentCulture,
+                    Flow(text),face,textSize,Brushes.Black);
+                widths[i-first]=run.WidthIncludingTrailingWhitespace;
+            }
+            remaining+=widths[i-first];
             measured[i]=true;
         }
         // Balance adjacent phrases instead of leaving a single trailing word.
         const double limit=WidthUnits-14;
+        if(style==VideoStyle.Lyrics){
+            // Prefer a nearby punctuation or pause boundary over stranding
+            // the first short word of the next clause at the end of a line.
+            while(remaining>limit&&first+1<end){
+                double target=remaining/Math.Ceiling(remaining/limit);
+                double width=0,best=double.MaxValue,chosen=0;
+                int cut=first+1;
+                for(int i=first;i<end-1;i++){
+                    width+=audienceWidths[i]*audienceZoom;
+                    if(width>limit+.001)break;
+                    var prior=display.Words[i];
+                    bool pause=display.Words[i+1].Start-prior.End>=.20||
+                        ",.:;!?…،，。".IndexOf(prior.Text.LastOrDefault())>=0;
+                    double cost=Math.Abs(width-target)-(pause?limit*.14:0);
+                    if(cost<best){best=cost;cut=i+1;chosen=width;}
+                }
+                phraseStart[cut]=true;
+                first=cut;remaining-=chosen;
+            }
+            return;
+        }
         double used=0;
         for(int i=first;i<end;i++){
             double w=widths[i-first];
@@ -2475,6 +2541,57 @@ namespace VoiceRoom {
     };
     internal static readonly string[] FillStyles=FillOptions.Select(o=>o.Name).ToArray();
 
+    // The audio clock and words are never throttled. Only decorative layers
+    // respond to sustained missed presentation intervals. Ignore stalls on
+    // first layout, seeks, resizing or resuming from a minimized window.
+    internal sealed class PreviewBudget {
+        internal int Level{get;private set;}
+        readonly int floor;
+        double span,headroom,deadline;
+        int frames;
+        internal PreviewBudget(int initial){floor=Level=initial;}
+        internal void Restart(){span=deadline=0;frames=0;}
+        internal bool Observe(double elapsed){
+            if(elapsed<=0||elapsed>.25){Restart();headroom=0;return false;}
+            span+=elapsed;frames++;
+            if(span<.85||frames<6)return false;
+            double mean=span/frames;
+            int next=Level;
+            if(mean>.026&&Level<2)next=mean>.042?2:Level+1;
+            if(mean<.019&&Level>floor){
+                headroom+=span;
+                if(headroom>7)next--;
+            }else headroom=0;
+            span=0;frames=0;
+            if(next==Level)return false;
+            Level=next;headroom=deadline=0;return true;
+        }
+        internal bool SceneDue(double time){
+            if(Level==0)return true;
+            double step=Level==1?1.0/30:1.0/24;
+            if(deadline>0&&time<deadline-.001&&time>deadline-step-.001)return false;
+            deadline=deadline>0&&time>=deadline-.001&&time<deadline+step?deadline+step:time+step;
+            return true;
+        }
+    }
+    PreviewBudget previewBudget;
+    bool leanTV,coveredSky;
+    void ApplyBudget(){
+        int level=previewBudget.Level;
+        backdrop.PreviewLevel=level;
+        bool software=RenderOptions.ProcessRenderMode==System.Windows.Interop.RenderMode.SoftwareOnly||(RenderCapability.Tier>>16)==0;
+        // Never put the glyphs or cue in a reduced resolution bitmap.
+        double k=level==2?.58:level==1?.78:1;
+        cover.CacheMode=software?null:new BitmapCache(Math.Max(.8,k));
+        backdrop.CacheMode=software||level>0&&Preferences.Data.ActiveScene>0?null:new BitmapCache(k);
+        RenderOptions.SetBitmapScalingMode(cover,level==0?BitmapScalingMode.HighQuality:BitmapScalingMode.Linear);
+        // Caching a changing layer in software adds a full-screen copy.
+        cover.Lightweight=level>0;
+        leanTV=level==2;
+        tape.SimpleGlass=level>0;
+        tape.InvalidateVisual();
+        if(tv.Visibility==Visibility.Visible)TelevisionInk(true);
+    }
     bool effects,showBall,starry,outerGlow;
     string effect;
     internal void Reset(Arrangement a,int mode=0){
@@ -2504,15 +2621,18 @@ namespace VoiceRoom {
         double faceScale=font==null?1:font.Scale;
         textSize=Math.Max(12,Math.Min(130,size*faceScale));
         lineWeight=font!=null?font.At((int)Math.Round(size)):LiveControls?FontWeights.Normal:FontWeights.SemiBold;
-        if(RecordViewer){
-            // Keep the scene and vinyl on their own surfaces so moving text
-            // doesn't repaint the road, stars, rings and bars underneath.
-            if((RenderCapability.Tier>>16)>=2&&backdrop.CacheMode==null){
-                backdrop.CacheMode=new BitmapCache(1);
-                cover.CacheMode=new BitmapCache(1);
-            }
+        if(RecordViewer||style==VideoStyle.Lyrics){
             phraseStart=new bool[display.Words.Length];
             measured=new bool[display.Words.Length];
+            if(style==VideoStyle.Lyrics)PrepareAudience();
+        }
+        if(RecordViewer){
+            if(!cover.Exporting){
+                int tier=RenderCapability.Tier>>16;
+                bool software=RenderOptions.ProcessRenderMode==System.Windows.Interop.RenderMode.SoftwareOnly;
+                previewBudget=new PreviewBudget(software||tier==0?2:tier==1?1:0);
+                ApplyBudget();
+            }
             // The record, Viewbox and both row centers use the song's 100%
             // layout. Only the glyphs and their word wrapping follow +/-.
             double baseSize=Math.Max(12,Math.Min(130,score.Size*faceScale));
@@ -2635,7 +2755,6 @@ namespace VoiceRoom {
         }
         tv.Visibility=tape.Visibility=tape.Captions.Visibility=television?Visibility.Visible:Visibility.Collapsed;
         // holder includes the countdown and lyrics. The duet labels live in band.
-        holder.OpacityMask=band.OpacityMask=tape.Captions.OpacityMask=television?tape.Texture:null;
         TelevisionInk(television);
         room.Visibility=listening&&!television?Visibility.Visible:Visibility.Collapsed;
         Grid.SetRow(holder,television?0:1);Grid.SetRowSpan(holder,television?2:1);
@@ -2679,6 +2798,9 @@ namespace VoiceRoom {
         bg.GradientStops.Clear();
         for(int i=0;i<3;i++)bg.GradientStops.Add(new GradientStop(scene>0?ConcertScene.Tone(scene,3):themed?StudioColors.Get(palette[i]).Color:(Color)ColorConverter.ConvertFromString("#"+shades[i]),i*.5));
         backdrop.Configure(Preferences.Data.ActiveOverlays(),glow,reflection,paper,bg,preview,scene,sceneDensity);
+        // Room photos and concert scenes are opaque across the entire frame.
+        coveredSky=RecordViewer&&!cover.Exporting&&(listening||scene>0);
+        Background=coveredSky?(Brush)Brushes.Transparent:bg;
     }
     // Measure rests on the complete score. Filtering out the other singer
     // must not turn a sung verse into an instrumental break.
@@ -2721,7 +2843,7 @@ namespace VoiceRoom {
     bool StartsSection(int word){
         return word<revealAt.Length&&!double.IsNegativeInfinity(revealAt[word]);
     }
-    bool StartsRow(int word){return display.StartsLine(word)||StartsSection(word)||RecordViewer&&phraseStart[word];}
+    bool StartsRow(int word){return display.StartsLine(word)||StartsSection(word)||(RecordViewer||style==VideoStyle.Lyrics)&&phraseStart[word];}
     int StartOf(int word){
         MeasurePhrases(word);
         while(word>0&&!StartsRow(word))word--;
@@ -2751,9 +2873,9 @@ namespace VoiceRoom {
         lyrics.Children.Add(line);
         var free=new Size(double.PositiveInfinity,double.PositiveInfinity);
         line.Measure(free);
-        // Exports retain their original wrapping. The Record viewer has
+        // Only karaoke movies wrap. Record and lyrics-only movies have
         // already broken long lines into phrases on timed word boundaries.
-        if(!RecordViewer&&line.DesiredSize.Width>WidthUnits*1.32){
+        if(Karaoke&&!RecordViewer&&line.DesiredSize.Width>WidthUnits*1.32){
             line.MaxWidth=Math.Max(WidthUnits,line.DesiredSize.Width*.58);
             line.TextWrapping=TextWrapping.Wrap;
             // Leave a narrow landing lane above the next visual line.
@@ -2769,8 +2891,12 @@ namespace VoiceRoom {
             row.ContentHeight-=Math.Max(0,line.LineHeight-line.FontFamily.LineSpacing*line.FontSize);
         double lineCapacity=RecordViewer?74+Math.Max(0,textSize*family.LineSpacing-54):74;
         row.Zoom=Math.Min(1,Math.Min((WidthUnits-12)/Math.Max(1,line.DesiredSize.Width),lineCapacity/Math.Max(1,row.ContentHeight)));
-        // Scale after fitting so long and wrapped lines get the same margins.
-        if(style==VideoStyle.Lyrics)row.Zoom*=.78;
+        if(style==VideoStyle.Lyrics){
+            row.Zoom=audienceZoom;
+            // Align fallback fonts and mixed scripts to the same baseline.
+            if(!double.IsNaN(line.BaselineOffset))
+                row.ContentHeight=2*line.BaselineOffset+textSize*(family.LineSpacing-2*family.Baseline);
+        }
         if(effects||showBall||outerGlow&&!complete){
             row.Tops=new LetterTops{Width=line.DesiredSize.Width,Height=line.DesiredSize.Height,
                 RenderTransform=row.Transform,FlowDirection=line.FlowDirection,IsHitTestVisible=false};
@@ -2881,6 +3007,7 @@ namespace VoiceRoom {
         moving=playback;renderTime=seconds;sampleTime=deviceAtTick;
         clockOffset=seconds-sampleTime;lastFrame=lastBuffer=0;
         frameClock.Restart();
+        if(previewBudget!=null)previewBudget.Restart();
         CompositionTarget.Rendering+=RenderScroll;
     }
     void RenderScroll(object sender,EventArgs e){
@@ -2901,12 +3028,13 @@ namespace VoiceRoom {
                 dt=(frame.RenderingTime-lastPresentation.Value).TotalSeconds;
             lastPresentation=frame.RenderingTime;
         }
+        if(previewBudget!=null&&lastFrame>0&&previewBudget.Observe(elapsed-lastFrame))ApplyBudget();
         renderTime=NextFrame(renderTime,sample+clockOffset,dt,RecordViewer);
         lastFrame=elapsed;
         if(animateScene){
             // The output cursor advances in chunks. Use the same interpolated
             // display time for both layers, even between sung phrases.
-            DrawScene(renderTime,moving,null);
+            if(previewBudget==null||previewBudget.SceneDue(renderTime))DrawScene(renderTime,moving,null);
             if(style==VideoStyle.NoLyrics)return;
         }
         SelectRow(renderTime);
@@ -2937,6 +3065,15 @@ namespace VoiceRoom {
     }
     bool RiseFromFloor{get{return RecordViewer&&backdrop.IsHellscape&&style==VideoStyle.Karaoke;}}
     void Scroll(double seconds){
+        if(style==VideoStyle.Lyrics){
+            // Cut directly between adjacent phrases, with a short fade
+            // only at a rest. No blank frame or double exposure on a cut.
+            double entry=StartsSection(left)?Glide((seconds-revealAt[left])/.28):1;
+            double exit=coming==null?Glide((seconds-display.Words[right].End)/.38):0;
+            double opacity=entry*(1-exit);
+            if(progress!=opacity){progress=opacity;PositionRows();}
+            return;
+        }
         double t=1;
         if(finished!=null){
             double began=display.Words[left-1].End;
@@ -2954,7 +3091,6 @@ namespace VoiceRoom {
             double start=display.Words[right].End+.18;
             double span=StartsSection(right+1)?Math.Min(2.30,Math.Max(.1,revealAt[right+1]-start)):2.30;
             if(display.Words[right].HarmonyAfter){start=display.Words[right].End;span=1.25;}
-            if(style==VideoStyle.Lyrics){start=display.Words[right].End;span=Math.Min(.82,span);}
             tail=Glide((seconds-start)/span);
         }
         // Spread long entrances over the whole count-in. Keep the quicker
@@ -2975,18 +3111,11 @@ namespace VoiceRoom {
         double lower=Math.Min(spacing*.5,Math.Max(0,stageBottom-lyrics.Height));
         double upper=lower-spacing;
         if(style==VideoStyle.Lyrics){
-            // Audience videos have no word fill. Move the two rows together at
-            // constant type size so the preview becomes the lead without a
-            // jump in position, text hinting or scale at the row boundary.
-            const double preview=.58;
-            double leadY=67+upper,step=65+spacing;
-            double entry=finished==null?16:step;
-            double light=WaitingOpacity+(1-WaitingOpacity)*readiness;
-            if(leaving!=null)leaving.Position(0,0,0);
-            if(finished!=null)finished.Position(leadY-step*t,1,1-Fade(t/.65));
-            active.Position(leadY+entry*(1-t)-34*outro,1,
-                (preview+(1-preview)*t)*(1-outro),light);
-            if(coming!=null)coming.Position(leadY+step+entry*(1-t),1,preview*t);
+            double y=67+upper;
+            if(leaving!=null)leaving.Position(y,1,0);
+            if(finished!=null)finished.Position(y,1,0);
+            active.Position(y,1,t);
+            if(coming!=null)coming.Position(y,1,0);
             return;
         }
         bool first=finished==null,second=!first&&leaving==null;
@@ -3076,6 +3205,7 @@ namespace VoiceRoom {
         }
         if(room.Visibility==Visibility.Visible)room.Tick(seconds,cover.Spectrum);
         backdrop.Update(seconds,cover.Spectrum,bg);
+        if(coveredSky)return;
         bg.StartPoint=new Point(.09+.09*Math.Cos(seconds*.3),.12+.12*Math.Sin(seconds*.22));
         bg.EndPoint=new Point(.9+.1*Math.Sin(seconds*.24),.9+.1*Math.Cos(seconds*.32));
     }
