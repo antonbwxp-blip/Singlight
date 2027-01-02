@@ -860,21 +860,21 @@ namespace VoiceRoom {
         if(now-messageStart<(phase==shownPhase?7.5:4.2))return;
         if(!SystemParameters.ClientAreaAnimation){EnterMessage(now,phase);return;}
         swipingOut=true;
-        var exit=Travel(0,SwipeDistance(text),1.35);
+        var exit=Travel(0,MessageTravel,MessageExitSeconds);
         var current=estimate;
         exit.Completed+=delegate{
             if(estimate!=current||!Busy||task.IsCancellationRequested||disposed)return;
             EnterMessage(lightTime.Elapsed.TotalSeconds,current.Message());
         };
+        text.BeginAnimation(UIElement.OpacityProperty,Travel(1,0,MessageExitSeconds));
         swipe.BeginAnimation(TranslateTransform.XProperty,exit);
     }
-    // WPF animates the transform independently of the slower background timer.
-    double SwipeDistance(TextBlock text){
-        text.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
-        // The centered workspace has a maximum width. VideoMaker spans the full
-        // window in the same layout units, including the user's UI zoom.
-        var host=(ContentControl)owner.FindName("VideoMaker");
-        return (host.ActualWidth+text.DesiredSize.Width)*.5+2;
+    // Bound the speed on wide monitors. Both clocks run on WPF's animation
+    // timeline, independently of the progress callbacks and the glow timer.
+    const double MessageTravel=96,MessageEnterSeconds=1.28,MessageExitSeconds=1.12;
+    void ResetMessage(){
+        swipe.BeginAnimation(TranslateTransform.XProperty,null);
+        Label("Encouragement").BeginAnimation(UIElement.OpacityProperty,null);
     }
     static DoubleAnimation Travel(double from,double to,double duration){
         return new DoubleAnimation(from,to,TimeSpan.FromSeconds(duration)){
@@ -886,8 +886,9 @@ namespace VoiceRoom {
         bool alternate=phase==shownPhase&&text.Text==phase;
         text.Text=alternate?(interlude++%2==0?"A good time to warm up your voice.":"Take a breath. Your turn is coming."):phase;
         shownPhase=phase;messageStart=now;swipingOut=false;
-        swipe.BeginAnimation(TranslateTransform.XProperty,SystemParameters.ClientAreaAnimation?
-            Travel(-SwipeDistance(text),0,1.55):null);
+        if(!SystemParameters.ClientAreaAnimation){ResetMessage();return;}
+        text.BeginAnimation(UIElement.OpacityProperty,Travel(0,1,MessageEnterSeconds));
+        swipe.BeginAnimation(TranslateTransform.XProperty,Travel(-MessageTravel,0,MessageEnterSeconds));
     }
     void UpdateEstimate(){
         if(estimate==null||!Busy||task.IsCancellationRequested)return;
@@ -949,7 +950,7 @@ namespace VoiceRoom {
 
     const double GlowPeriod=22;
     readonly TranslateTransform haloOffset=new TranslateTransform();
-    double glowSeconds,lastGlowTick;
+    double glowSeconds,lastGlowTick,lastSkyPaint;
     internal static Point GlowCenter(double seconds){
         double phase=seconds*(2*Math.PI/GlowPeriod);
         return new Point(.5+.41*Math.Cos(phase),.5+.41*Math.Sin(phase));
@@ -983,7 +984,13 @@ namespace VoiceRoom {
                 r=nr;g=ng;blue=nb;
             }
         }
-        sky.WritePixels(new Int32Rect(0,0,GW,GH),shades,GW*4,0);
+        // The previous frame may still be uploading. Never stall the UI
+        // thread waiting for this decorative layer during a conversion.
+        if(!sky.TryLock(Busy?new Duration(TimeSpan.Zero):Duration.Forever))return;
+        try{
+            Marshal.Copy(shades,0,sky.BackBuffer,shades.Length); // 32 bpp, one int per pixel
+            sky.AddDirtyRect(new Int32Rect(0,0,GW,GH));
+        }finally{sky.Unlock();}
     }
     void InitSky(Grid field){
         skyField=field;
@@ -1055,7 +1062,15 @@ namespace VoiceRoom {
             haloTint=rim;
             halo.Fill=DiscBloom(rim);
         }
-        SizeSky(false);PaintSky(glowSeconds);
+        // On software renderers, redrawing the whole window competes with
+        // moving the label. Sample only the slow wash less often while it slides.
+        bool moving=Busy&&estimate!=null&&SystemParameters.ClientAreaAnimation&&
+            (swipingOut||now-messageStart<MessageEnterSeconds);
+        bool software=RenderOptions.ProcessRenderMode==System.Windows.Interop.RenderMode.SoftwareOnly||
+            (RenderCapability.Tier>>16)==0;
+        if(!moving||!software||now-lastSkyPaint>=.10){
+            SizeSky(false);PaintSky(glowSeconds);lastSkyPaint=now;
+        }else spotCenter=GlowCenter(glowSeconds);
         spin.Angle=(glowSeconds*360/GlowPeriod)%360;
         haloOffset.X=24*(spotCenter.X-.5);
         haloOffset.Y=24*(spotCenter.Y-.5);
@@ -1090,14 +1105,14 @@ namespace VoiceRoom {
         Show("TimeLeft",creating);
         Show("MessageStrip",creating);Show("ProjectActions",!creating);
         shownPhase=null;interlude=0;swipingOut=false;
-        swipe.BeginAnimation(TranslateTransform.XProperty,null);
+        ResetMessage();
         Label("Encouragement").Text="";
         if(!creating){estimate=null;Label("TimeLeft").Text="";}
         field.Opacity=active?1:0;
         Show("DiscLight",active);Show("Orbit",active);
         if(!active)return;
         InitSky(field);
-        glowSeconds=lastGlowTick=0;
+        glowSeconds=lastGlowTick=0;lastSkyPaint=-1;
         var halo=Get<System.Windows.Shapes.Rectangle>("DiscLight");
         halo.RenderTransform=haloOffset;halo.Opacity=.84;
         ring.Stroke=StudioColors.Get("Accent");ring.RenderTransform=spin;
@@ -1404,7 +1419,7 @@ namespace VoiceRoom {
     public void Cancel(bool close){
         if(task==null)return;
         exiting|=close;task.Cancel();Btn("Go").IsEnabled=false;Say("Cancelling conversion...");
-        swipe.BeginAnimation(TranslateTransform.XProperty,null);
+        ResetMessage();
         Label("TimeLeft").Text="Cancelling…";Label("Encouragement").Text="";
     }
     void Start(){StartRendering(false);}
@@ -1570,9 +1585,9 @@ namespace VoiceRoom {
         owner.UpdateLayout();
         var text=Label("Encouragement");var time=Label("TimeLeft");
         var footer=Get<Grid>("MakerFooter");
-        var host=(ContentControl)owner.FindName("VideoMaker");
-        if(Get<Grid>("MessageStrip").ClipToBounds||SwipeDistance(text)<(host.ActualWidth+text.ActualWidth)*.5)
-            throw new Exception("Encouragement must travel beyond both window edges");
+        if(Get<Grid>("MessageStrip").ClipToBounds||Math.Abs(swipe.X)>MessageTravel||
+           (SystemParameters.ClientAreaAnimation&&(!swipe.HasAnimatedProperties||!text.HasAnimatedProperties)))
+            throw new Exception("Expected a bounded conversion message slide and fade");
         var bottom=footer.TranslatePoint(new Point(0,footer.ActualHeight),View);
         var origin=text.TranslatePoint(new Point(),View);
         if(origin.Y<bottom.Y||origin.Y+text.ActualHeight>View.ActualHeight+1||
@@ -1598,7 +1613,7 @@ namespace VoiceRoom {
         if(!Get<FrameworkElement>("DiscLight").IsVisible)throw new Exception("Missing glow");
         CheckUI.Shot(owner,"glow.png");
         for(int i=0;i<2400&&Busy;i++)await Task.Delay(100);
-        if(Label("TimeLeft").IsVisible||Label("Encouragement").IsVisible)
+        if(Label("TimeLeft").IsVisible||Label("Encouragement").IsVisible||swipe.X!=0||Label("Encouragement").Opacity!=1)
             throw new Exception("Conversion labels left visible");
         if(motion.IsEnabled||Get<FrameworkElement>("Orbit").Visibility!=Visibility.Collapsed||((Grid)owner.FindName("MakerLight")).Opacity!=0||Get<FrameworkElement>("DiscLight").Visibility!=Visibility.Collapsed)throw new Exception("Glow after completion");
         if(Busy||CanSend||Song==null||Song.Lines.Count==0||File.Exists(Song.PathFor("Karaoke.mp4")))

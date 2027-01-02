@@ -157,6 +157,14 @@ namespace VoiceRoom {
         Must(VocalAlignment.NeuralTiming(p,e,peaks,w,out sample)==1&&line.A==1&&line.B==3&&line.Marks[1]==.25&&
             Math.Abs(line.Marks[2]-.79)<.0001,"preserve strong phonemes and bound neural shifts");
         Must(!OnsetNet.Improves(new OnsetNet.State(),w),"no weights accepted without validation");
+        var home=Path.Combine(Environment.CurrentDirectory,"qa",Guid.NewGuid().ToString("N"));
+        var folder=Directory.CreateDirectory(Path.Combine(home,"Arrangements"));
+        var profile=Path.Combine(home,"user");
+        var portable=Path.Combine(folder.FullName,"onsets-v1.json");
+        Must(OnsetNet.LearningPath(home,profile)==Path.Combine(profile,"Singlight Studio","onsets-v1.json"),"preserve default timing store");
+        File.WriteAllText(portable,"{}");
+        Must(OnsetNet.LearningPath(home,profile)==portable,"honor existing portable timing store");
+        Console.WriteLine("PASS portable and default timing data paths");
         Console.WriteLine("PASS neural timing boundaries, evidence, edit and validation guards");
     }
     static void RepeatedWordChecks(){
@@ -3946,8 +3954,15 @@ namespace VoiceRoom {
         lrc=generator.W("test.lrc");
         File.WriteAllText(lrc,"[00:00.25]Morning light\n[00:03.00]Here we go\n[00:06.00]Another day");
         Start();
+        var caption=Label("Encouragement");
+        if(!Busy||!(caption.CacheMode is BitmapCache)||Math.Abs(swipe.X)>MessageTravel||
+            (SystemParameters.ClientAreaAnimation&&(!swipe.HasAnimatedProperties||!caption.HasAnimatedProperties)))
+            throw new Exception("Conversion message motion");
         for(int i=0;i<900&&(Busy||Revealing);i++)await Task.Delay(100);
         if(!File.Exists(saved))throw new Exception("WAV conversion failed or timed out");
+        if(swipe.X!=0||caption.Opacity!=1||caption.IsVisible||motion.IsEnabled)
+            throw new Exception("Stale conversion message animation");
+        Console.WriteLine("PASS bounded conversion message motion and reset");
         var p=Singlight.Project.Open(saved);
         if(p.Hash!=signature||Singlight.Studio.Hash(source)!=signature||Math.Abs(p.Duration-10)>.001||
             p.Title!="Sunrise"||p.Artist!="Example"||!p.LiveAudio||p.HasVideos||p.Lines.Count!=3)

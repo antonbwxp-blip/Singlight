@@ -122,7 +122,15 @@ namespace Singlight {
         return audit.Sum(t=>Loss(candidate,t,out ignored)-Loss(state.Weights,t,out ignored))<=0;
     }
     static bool Valid(double[] w){return w!=null&&w.Length==N&&w.All(v=>Math.Abs(v)<50);}
-    internal static string FileName=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Singlight Studio","onsets-v1.json");
+    // A portable installation may keep its learning data with its arrangements.
+    // Only opt in when the file is already present. Keep existing profiles as-is.
+    internal static string LearningPath(string home,string profile){
+        const string name="onsets-v1.json";
+        string portable=Path.Combine(home,"Arrangements",name);
+        return File.Exists(portable)?portable:Path.Combine(profile,"Singlight Studio",name);
+    }
+    internal static string FileName=LearningPath(AppDomain.CurrentDomain.BaseDirectory,
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
     static readonly object gate=new object();
     static State Read(){
         string file=SafeFiles.SettingsInput(FileName);

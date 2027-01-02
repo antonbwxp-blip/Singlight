@@ -1,4 +1,6 @@
-Singlight Studio 3.1.568 TEST
+Singlight Studio 3.1.570 TEST
+
+During conversion, messages now glide and fade near the center of the screen. The text moves at the same speed on wide and narrow displays. On PCs using software rendering, Singlight refreshes the background less often while text is moving. Portable installations can also keep learned lyric timing data alongside saved arrangements. Singlight uses Arrangements\onsets-v1.json in the app folder if that file already exists. Otherwise it keeps using your Windows profile.
 
 Suno imports now wait for the full lyric sheet, even when the cover arrives first. Singlight can retry from a tagged Suno MP3 and asks before using automatic lyrics if the sheet is unavailable. Timing now checks for false starts during the intro and uses repeated phrases to help the word fill stop when a sustained note ends.
 

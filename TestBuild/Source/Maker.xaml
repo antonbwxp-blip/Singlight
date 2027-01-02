@@ -309,9 +309,12 @@
   </ListBox>
  </Border>
  </Grid>
-  <!-- Let the message cross the margins. The workspace viewport clips it at the window edges. -->
+  <!-- Keep the moving text independent of the progress and background layers. -->
   <Grid x:Name="MessageStrip" Grid.Row="2" Visibility="Collapsed"  IsHitTestVisible="False">
    <TextBlock x:Name="Encouragement" FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"
-              Foreground="{DynamicResource SlUiText}" TextAlignment="Center" TextOptions.TextHintingMode="Animated"/>
+              Foreground="{DynamicResource SlUiText}" TextAlignment="Center" TextOptions.TextHintingMode="Animated"
+              TextOptions.TextRenderingMode="Grayscale" SnapsToDevicePixels="False" UseLayoutRounding="False">
+    <TextBlock.CacheMode><BitmapCache RenderAtScale="2" SnapsToDevicePixels="False"/></TextBlock.CacheMode>
+   </TextBlock>
   </Grid>
 </Grid>
