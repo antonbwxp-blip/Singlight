@@ -1,6 +1,10 @@
-Singlight Studio 3.1.544
+Singlight Studio 3.1.567
 
 Self-signed Windows build. Windows may show an unknown publisher warning. The ZIP retains TEST labels.
+
+Find your starting note in Record. Press Play beside Sing In to hear the root of the selected key. Higher keys are at the top of the list and lower keys are at the bottom. Learn this take now works directly from a recording, before mastering. Record and Live lyrics share the same Repeat setting, and lyric previews adjust visual effects on slower PCs.
+
+In Record, expand Singing key and choose a key under Sing In. The list runs from +6 to -6, with the original key in the middle. The play button uses Preview volume. Hover over it to see the note and octave. In Personal voice profile, choose Learn this take to analyze the original recording. Use at least three seconds of clear solo singing without clipping.
 
 Vocal blend now follows the backing through quiet verses and louder choruses. Open Vocal studio, choose Essentials and adjust Vocal blend while listening to Mix. To silence Windows system alerts during a take, turn on Mute Windows sounds while recording in Settings. Singlight restores the previous mute state when you stop. In Lyric graphics, Hellscape now has its own pentagram size control. The round cue ball grows a little less on intense notes.
 
@@ -14,7 +18,7 @@ In Vocal studio, open Microphone & EQ to adjust Bass, Mid and Treble. Right-clic
 
 The cue ball softens on quiet vocals and vibrates on rougher notes. The active word moves slightly during intense singing. Switch off Follow vocal intensity in Lyric graphics for a steady bounce.
 
-Singlight remembers your last tab and the Repeat switches in Record and Live lyrics separately. Playback stays paused on launch. To rename a project, open its menu in Recent projects or Projects.
+Singlight remembers your last tab and shares one Repeat setting between Record and Live lyrics. Playback stays paused on launch. To rename a project, open its menu in Recent projects or Projects.
 
 In Settings, open Customize to adjust brightness, contrast, whites, highlights, blacks, shadows and saturation for the selected theme. Confirm saves these adjustments with that theme. Right-click a slider to reset it.
 
@@ -46,7 +50,7 @@ For a click or tap in your vocal, zoom in and left-drag across the entire sound,
 
 Switching tabs keeps your preview playing. When Record and Live lyrics show the same project, either view can pause the preview. Starting another preview switches the audio.
 
-Choose First line in Record or Live lyrics to start a preview 1.5 seconds before the first lyric. Click the lyrics viewer in Record or press Space in Live lyrics to preview, pause or resume. Monitor sets the headphone volume while you record. Preview sets the listening volume for backing tracks and recorded mixes. Both settings follow you between tabs and leave the microphone and saved audio unchanged. In Record, scroll over the viewer to adjust Monitor during recording or Preview at other times. These controls also work in full screen. Clicking during recording leaves the take running.
+Choose First line in Record or Live lyrics to start a preview four seconds before the first lyric. Turn on Skip Instrum. to shorten breaks of 14 seconds or more during preview or recording. You get four seconds to prepare for the next line. The saved mix keeps the full song. Click the lyrics viewer in Record or press Space in Live lyrics to preview, pause or resume. Monitor sets the headphone volume while you record. Preview sets the listening volume for backing tracks and recorded mixes. Both settings follow you between tabs and leave the microphone and saved audio unchanged. In Record, scroll over the viewer to adjust Monitor during recording or Preview at other times. These controls also work in full screen. Clicking during recording leaves the take running.
 
 Choose your microphone under Settings > Input device. The level meter stays in Session. Drag the right edge of Session to resize it. In Record, use the full screen button beside Preview volume or press F11 to expand the lyrics. Press Esc to return. Expand Singing key to change the key.
 
