@@ -1,10 +1,10 @@
 {
   "since": "2026-12-21",
-  "updated": "2027-01-01T19:59:39.763Z",
+  "updated": "2027-01-02T02:09:55.405Z",
   "counts": {
     "from-direct": 37,
     "country-ZZ": 19,
-    "link-windows": 4,
+    "link-windows": 5,
     "downloadfrom-direct": 3,
     "country-IL": 12,
     "downloadcountry-IL": 4,
@@ -13,11 +13,14 @@
     "downloadfrom-youtube": 1,
     "from-facebook": 3,
     "link-features": 1,
-    "from-google": 2,
+    "from-google": 4,
     "link-tutorial": 3,
     "link-record": 1,
     "link-faq": 1,
     "from-github": 1,
-    "country-DE": 1
+    "country-DE": 1,
+    "downloadfrom-internal": 1,
+    "country-RU": 2,
+    "downloadcountry-RU": 1
   }
 }
