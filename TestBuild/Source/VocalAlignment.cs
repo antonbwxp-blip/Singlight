@@ -710,8 +710,8 @@ namespace Singlight {
         }
         return Math.Round(shift,3);
     }
-    internal static List<Line> FollowText(Project song,string body,string path,CancellationToken cancel,out double support,string peer=null){
-        var lines=ForceSheet(song,body,path,cancel,out support);
+    internal static List<Line> FollowText(Project song,string body,string path,CancellationToken cancel,out double support,string peer=null,bool supplied=false){
+        var lines=ForceSheet(song,body,path,cancel,out support,supplied);
         if(lines==null||support<.38||lines.Count<16||peer==null)return lines;
         var hook=Lyrics.Reprise(lines,peer);
         if(hook==null)return lines;
@@ -729,7 +729,25 @@ namespace Singlight {
         support=fit;
         return longer;
     }
-    static List<Line> ForceSheet(Project song,string body,string path,CancellationToken cancel,out double support){
+    // Speech recognition sometimes invents an intro. If the actual opening
+    // words match a later group exactly, keep the alignment out of the gap.
+    internal static int SheetIntro(List<Line> heard,string[] keys){
+        if(heard==null||keys.Length<8||keys.Take(8).Any(k=>k=="|"))return 0;
+        string opening=String.Join(" ",keys.Take(8));
+        if(opening.Length<26)return 0;
+        for(int i=0;i<Math.Min(5,heard.Count);i++){
+            var row=heard[i];
+            if(row.A>60||row.A<0)return 0;
+            var sample=heard.Skip(i).TakeWhile(l=>l.A<row.A+12).Take(8)
+                .SelectMany(l=>Regex.Split((l.Text??"").ToUpperInvariant(),@"\s+"))
+                .Select(t=>Regex.Replace(t,"[^A-Z]","")).Where(t=>t.Length>0).Take(8);
+            if(String.Join(" ",sample)!=opening)continue;
+            if(i==0||row.A-heard[i-1].B<2||row.A<6)return 0;
+            return (int)((row.A-1.2)*50);
+        }
+        return 0;
+    }
+    static List<Line> ForceSheet(Project song,string body,string path,CancellationToken cancel,out double support,bool supplied=false){
         support=0;
         if(String.IsNullOrWhiteSpace(body)||body.Length>60000||!File.Exists(path)||song.Duration>480)return null;
         var rows=Lyrics.CleanSheet(body).Select(VoiceRoom.SingerCredits.CleanLine)
@@ -757,7 +775,8 @@ namespace Singlight {
             }
         }
         int[] at;bool[] strong;
-        if(!PhrasePath(scores,0,scores.Length/width,spelling,out at,out strong,true,cancel))return null;
+        int first=supplied?SheetIntro(song.Lines,keys):0;
+        if(!PhrasePath(scores,first,scores.Length/width-first,spelling,out at,out strong,true,cancel))return null;
         var lines=new List<Line>();int k=0,w=0,total=0;
         foreach(var row in words){
             var offsets=new double[row.Length];int hits=0;
@@ -2220,6 +2239,64 @@ namespace Singlight {
                 BeforeInitials(row,peaks,song.ParagraphTimes))count++;
         }
         return count;
+    }
+    // A loop can stay loud after a sustained pitch disappears. Require
+    // independent evidence on three matching suffixes, even when the
+    // lead-in words differ. A pitch dropout alone cannot identify an effect.
+    sealed class ReleaseCandidate {
+        internal Line Row;
+        internal string Suffix;
+        internal double Last,Previous,Stop;
+        internal int Pitch;
+    }
+    internal static int RepeatedReleases(Project song,double[] levels){
+        if(levels==null||song.Lines.Count<3||song.Lines.Count>700||song.LyricSource=="Imported LRC")return 0;
+        var guide=song.Guide();
+        if(guide==null||Math.Abs(guide.Length-150-levels.Length)>55)return 0;
+        var candidates=new List<ReleaseCandidate>();
+        foreach(var l in song.Lines){
+            if(!l.EstimatedMarks||Protected(song,l)||l.Marks==null||l.Marks.Length<3||
+                l.B-l.A>12||l.A<0||l.B<=l.A||String.IsNullOrWhiteSpace(l.Text)||Lyrics.NonLexical(l.Text))continue;
+            var words=Regex.Split(VoiceRoom.SingerCredits.CleanLine(l.Text).Trim(),@"\s+");
+            int n=words.Length;
+            if(!Timing.Valid(l,n)||(l.Releases!=null&&(l.Releases.Length!=n||l.Releases[n-1]<.99999)))continue;
+            double span=l.B-l.A,last=l.A+l.Marks[n-1]*span;
+            if(l.B-last<1.2||l.B-last>4.5)continue;
+            string suffix=String.Join(" ",words.Skip(n-3).Select(w=>Regex.Replace(w,@"[^\p{L}\p{N}]","").ToLowerInvariant()));
+            if(suffix.Length<7||song.Lines.Any(r=>r!=l&&r.A<l.B&&r.B>last))continue;
+            int limit=Math.Min(Math.Min(guide.Length-150,levels.Length)-16,(int)((l.B-.22)*50));
+            // Pitch frames contain a three-second count-in. Energy starts at zero.
+            for(int k=(int)Math.Ceiling((last+1)*50);k<=limit;k++){
+                int g=k+150,pitch=guide[g-1];
+                if(pitch==0||guide[g]!=0||l.B-k*.02>2.2)continue;
+                int held=0,blank=0,resumed=0;
+                double before=0,after=0;
+                for(int i=0;i<16;i++){
+                    if(Math.Abs(guide[g-1-i]-pitch)<=4)held++;
+                    if(i<8&&guide[g+i]==0)blank++;
+                    if(Math.Abs(guide[g+i]-pitch)<=4)resumed++;
+                    before+=levels[k-1-i];after+=levels[k+i];
+                }
+                if(held<14||blank<7||resumed>5||before<.32||after<.40*before)continue;
+                candidates.Add(new ReleaseCandidate{Row=l,Suffix=suffix,Last=last,Previous=l.A+l.Marks[n-2]*span,
+                    Stop=k*.02+.06,Pitch=pitch});
+                break;
+            }
+        }
+        int changed=0;
+        foreach(var a in candidates){
+            int votes=candidates.Count(b=>a.Suffix==b.Suffix&&Math.Abs(a.Pitch-b.Pitch)<=4&&
+                Math.Abs((a.Stop-a.Last)-(b.Stop-b.Last))<=.09&&
+                Math.Abs((a.Last-a.Previous)-(b.Last-b.Previous))<=.09);
+            if(votes<3)continue;
+            // Change the word fill only. Preserve the original line clock,
+            // existing rests, singer roles and backing when vocals overlap FX.
+            var line=a.Row;
+            if(line.Releases==null)line.Releases=line.Marks.Skip(1).Concat(new[]{1.0}).ToArray();
+            line.Releases[line.Marks.Length-1]=(a.Stop-line.A)/(line.B-line.A);
+            changed++;
+        }
+        return changed;
     }
     // Gated repeats after a held word: three equal-spaced cuts followed
     // by a decay. Require the same pattern in a second performance.

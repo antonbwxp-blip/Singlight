@@ -208,7 +208,7 @@ namespace Singlight {
    var draft=new Project{Duration=song.Duration,Lines=heard};
    string words=String.Join("\n",rows);
    double support;
-   var aligned=VocalAlignment.FollowText(song,words,scores,cancel,out support);
+   var aligned=VocalAlignment.FollowText(song,words,scores,cancel,out support,supplied:true);
    if(aligned!=null&&support>=.38&&aligned.Select(l=>l.Text).SequenceEqual(rows))draft.Lines=aligned;
    else{
     // Use transcript words only as timing anchors. If matching fails,
@@ -601,7 +601,10 @@ namespace Singlight {
      Song.Report+=SafeFiles.Retry("Comparing singers",W("speech.raw"),()=>Duet.Label(Song.Lines,W("speech.raw"),Cancel),Cancel)?"Two voice groups suggested. Review A and B. ":"";
     }
     if(analyze&&CreateLive&&Song.Lines.Count>1&&(!supplied||!Attachment.Timed)){
-     var edits=VocalAlignment.ReviewTails(Song,VocalClock.RawLevels(W("speech.raw"),Cancel));
+     var endingLevels=VocalClock.RawLevels(W("speech.raw"),Cancel);
+     var edits=VocalAlignment.ReviewTails(Song,endingLevels);
+     int shortened=VocalAlignment.RepeatedReleases(Song,endingLevels);
+     if(shortened>0)Song.Report+=" Refined "+shortened+" repeated word endings.";
      KeepGates(W("back.pcm"),W("mix.pcm"),edits);
      if(edits.Count>0)Song.Report+=" Kept "+edits.Count+" rhythmic effects after vocal endings.";
     }

@@ -1,4 +1,6 @@
-Singlight Studio 3.1.567 TEST
+Singlight Studio 3.1.568 TEST
+
+Suno imports now wait for the full lyric sheet, even when the cover arrives first. Singlight can retry from a tagged Suno MP3 and asks before using automatic lyrics if the sheet is unavailable. Timing now checks for false starts during the intro and uses repeated phrases to help the word fill stop when a sustained note ends.
 
 Find your starting note in Record. Press Play beside Sing In to hear the root of the selected key. Higher keys are at the top of the list and lower keys are at the bottom. Learn this take now works directly from a recording, before mastering. Record and Live lyrics share the same Repeat setting, and lyric previews adjust visual effects on slower PCs.
 
@@ -88,7 +90,7 @@ Live lyrics picks up paragraph breaks from matching lyric sources. Check online 
 
 Type a song or artist in Create karaoke, then select a result with the mouse or arrow keys and Enter. Search terms go to YouTube. Paste a Spotify or YouTube link to import directly. Use only music you have permission to download and use.
 
-Paste your own Suno song link into Find a song to start importing immediately via murekadownloader.com. Copying a link alone does not start a Suno import. Singlight also checks the public Suno page for lyrics to sync to the vocals. Use the Lyrics menu to edit, replace or remove them. If no complete sheet is available, normal lyric lookup continues. For Mureka links, confirm ownership and choose Import my MP3. Only import music you created and are allowed to export. Singlight loads a verified MP3 in the same window. Use Show import details if the service needs your attention.
+Paste your own Suno song link into Find a song to start importing immediately via murekadownloader.com. Copying a link alone does not start a Suno import. Singlight also checks the public Suno page for lyrics to sync to the vocals. Use the Lyrics menu to edit, replace or remove them. When online lookup is on, Create live lyrics also checks the song ID in a tagged Suno MP3 if no lyrics are attached. If the sheet is unavailable, choose No to paste your lyrics or retry, or Yes to continue with automatic lyrics. For Mureka links, confirm ownership and choose Import my MP3. Only import music you created and are allowed to export. Singlight loads a verified MP3 in the same window. Use Show import details if the service needs your attention.
 
 In Create karaoke, open Lyrics beside Choose audio to add a timed LRC file or paste lyrics. Include repeated sections. Singlight uses your words for this song instead of looking them up online. Remove lyrics restores automatic lookup.
 

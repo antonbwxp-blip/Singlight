@@ -485,6 +485,8 @@ namespace VoiceRoom {
     CancellationTokenSource lyricRequest;
     Task<Singlight.LyricInput> sunoWords;
     byte[] importedCover;
+    string sunoPage;
+    bool removedSheet;
     void StopSunoLyrics(){
         var request=lyricRequest;lyricRequest=null;sunoWords=null;
         if(request!=null){request.Cancel();request.Dispose();}
@@ -658,8 +660,8 @@ namespace VoiceRoom {
             var lookup=sunoWords;
             if(!lookup.IsCompleted){
                 Label("DirectInfo").Text="Reading song details from Suno…";
-                await Task.WhenAny(lookup,Task.Delay(3500));
-                if(t.Artwork==null&&!lookup.IsCompleted)await Task.WhenAny(lookup,Task.Delay(3000));
+                // Artwork can finish before the public lyric sheet expands.
+                await Task.WhenAny(lookup,Task.Delay(12000));
             }
             if(disposed||active!=t||lookup!=sunoWords)return;
             Finish(file,createdHere,lookup.Status==TaskStatus.RanToCompletion?lookup.Result:null);
@@ -686,6 +688,7 @@ namespace VoiceRoom {
     void Finish(string file,bool createdHere=false,Singlight.LyricInput lyrics=null){
         bool checkedSuno=sunoWords!=null&&onlineLyrics;
         bool fromSuno=active!=null&&active.Site=="Suno";
+        var tPage=fromSuno?active.Source:null;
         var songCover=fromSuno?active.Artwork:null;
         StopSunoLyrics();
         waiting.Reset();Loading(false);ImportDetails(false);
@@ -703,11 +706,16 @@ namespace VoiceRoom {
                     if(download!=null)ImportedDownload.Remember(null,download);
                 }
                 ShowCleanup();
-                if(fromSuno)address.Clear();
+                if(fromSuno){
+                    address.Clear();
+                    var tagged=Singlight.SunoLyrics.TaggedSong(file);
+                    sunoPage=tagged??tPage;
+                    if(tagged!=null&&!Singlight.SunoLyrics.Page(tagged,tPage))lyrics=null;
+                }
                 if(songCover!=null){importedCover=songCover;Cover(null,songCover);}
                 if(lyrics!=null&&attached==null)Attach(lyrics);
                 Say(lyrics!=null&&attached==lyrics?"Audio and Suno lyrics ready. Create live lyrics to sync them.":
-                    checkedSuno&&attached==null?"Audio ready. No usable public lyrics found. Singlight will use its usual lyric search.":
+                    checkedSuno&&attached==null?"Audio ready. Create live lyrics to retry Suno, or paste your lyrics.":
                     "Audio ready. Create live lyrics to start singing.");
             }
         }
@@ -1231,7 +1239,7 @@ namespace VoiceRoom {
             Attach(new Singlight.LyricInput(File.ReadAllText(file),Path.GetFileName(file)));
         });
         add("Paste lyrics…",PasteLyrics);
-        if(attached!=null)add("Remove lyrics",()=>Attach(null));
+        if(attached!=null)add("Remove lyrics",()=>{removedSheet=true;Attach(null);});
         menu.IsOpen=true;
     }
     void PasteLyrics(){
@@ -1278,6 +1286,7 @@ namespace VoiceRoom {
             var song=project?Project.Open(full):null;
             Singlight.Lyrics.ReviewLegacy(song);
             if(project||path!=null&&!SongKey.SameFile(path,full))Attach(null);
+            sunoPage=null;removedSheet=false;
             CancelRecovery();Stop();videoSheet=null;download=null;importedCover=null;Song=song;reviewPending=false;stale=false;
             sequence=GetClipboardSequenceNumber();
             if(project)download=ImportedDownload.Restore(song);
@@ -1450,6 +1459,29 @@ namespace VoiceRoom {
         if(analyze){job.Attachment=attached;if(Song==null)job.ImportedCover=importedCover;}
         bool success=false;
         try{
+            // Tagged MP3s can be reopened without the original import session.
+            // Never replace a manual sheet or silently invent words on a failed lookup.
+            if(analyze&&onlineLyrics&&job.Attachment==null&&lrc==null&&!removedSheet){
+                string source=sunoPage??Singlight.SunoLyrics.TaggedSong(path);
+                if(source!=null){
+                    var link=TrackLink.Parse(source);
+                    CreationProgress(0,"Checking the song’s lyrics on Suno…",false);
+                    using(var limit=CancellationTokenSource.CreateLinkedTokenSource(token)){
+                        limit.CancelAfter(12000);
+                        var lookup=Singlight.SunoLyrics.Read(link,new System.Windows.Interop.WindowInteropHelper(owner).Handle,limit.Token,true);
+                        if(await Task.WhenAny(lookup,Task.Delay(12000,token))==lookup)job.Attachment=await lookup;
+                        else limit.Cancel();
+                    }
+                    token.ThrowIfCancellationRequested();
+                    if(job.ImportedCover==null)job.ImportedCover=link.Artwork;
+                    if(job.Attachment!=null)Attach(job.Attachment);
+                    else if(MessageBox.Show(owner,"Singlight couldn’t verify the full lyrics on Suno. Continue with automatic lyrics? They may be inaccurate. Choose No to retry or paste the lyrics yourself.",
+                        "Suno lyrics",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes){
+                        Progress(0,"Choose Lyrics to paste the words, or Create live lyrics to retry Suno.");
+                        return;
+                    }
+                }
+            }
             job.OriginalKey=Song==null?-1:MusicalKey.Valid(Song.OriginalKey);
             job.DetectedKey=keyScan==null?-1:await keyScan;
             token.ThrowIfCancellationRequested();

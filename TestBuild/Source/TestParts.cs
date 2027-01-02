@@ -1623,6 +1623,15 @@ namespace VoiceRoom {
         Must(example.LyricSource=="Suno lyrics"&&example.Lines.Select(l=>l.Text).SequenceEqual(
             new[]{"Morning time","בוקר טוב","Morning time","(again)"}),"public lyrics, section labels, repeats, timing");
         Console.WriteLine("PASS Suno public lyric sheets and song isolation");
+        var sections=SunoLyrics.Parse("Verse 1\nTesting one\n\nChorus\nTesting two\n\nChorus\nTesting two");
+        Must(sections!=null&&sections.Text.Split('\n').Where(t=>t.Length>0).SequenceEqual(new[]{"Testing one","Testing two","Testing two"})&&
+             SunoLyrics.Parse("A river\nBridge\nLast line").Text.Contains("Bridge"),"plain headers and repeated lyrics");
+        var intro=new List<Line>{new Line(3,6,"noise"),new Line(21,23,"One small step away"),new Line(24,27,"from the nearest door")};
+        var opening="ONE SMALL STEP AWAY FROM THE NEAREST DOOR".Split(' ');
+        Must(VocalAlignment.SheetIntro(intro,opening)==990,"ignore a false intro before verified opening words");
+        intro[0].B=20;
+        Must(VocalAlignment.SheetIntro(intro,opening)==0,"no gap, keep the original start");
+        Console.WriteLine("PASS Suno plain headings, repeated lines and intro protection");
         var early=new Project{Duration=30,LyricSource="Suno lyrics",ParagraphTimes=new[]{1.0,14.0}};
         foreach(double start in early.ParagraphTimes)
             early.Lines.Add(new Line(start,start+10,"We try a new way each day"){EstimatedMarks=true,
@@ -1666,6 +1675,29 @@ namespace VoiceRoom {
         new LyricInput("שלום עולם\nבוקר טוב",null).Apply(p,null,CancellationToken.None);
         Must(p.Lines.Count==2&&p.Lines[1].Text=="בוקר טוב"&&p.VocalReview,"preserve uncertain supplied words");
         Console.WriteLine("PASS attached LRC, pasted text, malformed file and estimated timing review");
+    }
+    static void CheckRepeatedReleases(){
+        var guide=new byte[150+1000];
+        var levels=Enumerable.Repeat(.10,1000).ToArray();
+        var song=new Project{Duration=20};
+        for(int j=0;j<4;j++){
+            double start=j*5;
+            song.Lines.Add(new Line(start,start+4,j==0?"Now follow the sound":"We follow the sound"){
+                Marks=new[]{0.0,.10,.2,.3},EstimatedMarks=true});
+            for(int k=60;k<(j==3?200:165);k++)guide[150+j*250+k]=130;
+        }
+        song.PitchGuide=Convert.ToBase64String(guide);
+        var third=song.Lines[2];third.Check="Edited";
+        Must(VocalAlignment.RepeatedReleases(song,levels)==0,"two repeats or an edited line are insufficient");
+        third.Check="Synced";
+        song.LyricSource="Imported LRC";
+        Must(VocalAlignment.RepeatedReleases(song,levels)==0,"protect imported timing");
+        song.LyricSource="Automatic";
+        Must(VocalAlignment.RepeatedReleases(song,levels)==3&&song.Lines[3].Releases==null,"retain the unbroken held note");
+        var words=VoiceRoom.Arrangement.Create(song).Words;
+        Must(Math.Abs(words[3].End-3.36)<.001&&words[3].Start==1.2&&song.Lines[0].B==4&&
+            VocalAlignment.RepeatedReleases(song,levels)==0,"only release changes, once");
+        Console.WriteLine("PASS repeated pitch releases over sustained effects, protected cues and held-note control");
     }
     static void CheckNoteReplay(){
         int worst=0,hardCut=0;
@@ -1719,6 +1751,7 @@ namespace VoiceRoom {
         }
         Console.WriteLine("PASS descending singing key selection, saved shifts and unknown key");
         CheckNoteReplay();
+        CheckRepeatedReleases();
         Must(SongKey.ReferenceTone(-1)==null,"no guessed pitch for unknown keys");
         for(int k=0;k<12;k++){
             var pitch=SongKey.ReferenceTone(k);

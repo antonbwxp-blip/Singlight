@@ -26,21 +26,75 @@ namespace Singlight {
         var lines=text.Replace("\r\n","\n").Replace('\r','\n').Split('\n')
             .Select(s=>Regex.Replace(s,@"^\s*(?:\[[^\]]{1,180}\]\s*)+","").Trim())
             .Where(s=>s.Length==0||s.Any(Char.IsLetterOrDigit)).ToArray();
+        // Some sheets use unbracketed section names at stanza starts.
+        // Require a pattern of headings to avoid erasing a sung single word.
+        var headers=Enumerable.Range(0,lines.Length).Where(i=>(i==0||lines[i-1]=="")&&
+            i+1<lines.Length&&lines[i+1]!=""&&Regex.IsMatch(lines[i],
+            @"^(?:verse|chorus|pre[- ]?chorus|post[- ]?chorus|bridge|intro|outro|hook)(?:\s+\d{1,2})?:?$",
+            RegexOptions.IgnoreCase|RegexOptions.CultureInvariant)).ToArray();
+        if(headers.Length>=2)foreach(int i in headers)lines[i]="";
         if(lines.Count(s=>s.Length>0)<2)return null;
         try{
             var input=new LyricInput(String.Join("\n",lines),null,"Suno lyrics");
             return input.Timed?null:input;
         }catch(InvalidDataException){return null;}
     }
-    // An unexpanded preview can look like a complete short song. Only return
-    // a plain lyric paragraph or the expanded version with a Less control.
-    const string ReadPage=@"(()=>{
+    // A streaming page may have the complete public sheet while the More
+    // button is still loading. Read data only, never evaluate page source.
+    // Match both the exact clip and its visible Lyrics paragraph.
+    internal const string ReadPage=@"(()=>{
         const rows=[...document.querySelectorAll('p.whitespace-pre-wrap')].filter(p=>
             !p.closest('[hidden],[aria-hidden=true]')&&p.getClientRects().length&&
             p.previousElementSibling?.querySelector('h3')?.textContent.trim()==='Lyrics');
         if(rows.length!==1)return null;
         const p=rows[0],buttons=p.querySelectorAll('button');
-        if(p.querySelector('template')||buttons.length>1)return null;
+        if(buttons.length>1)return null;
+        const copy=p.cloneNode(true);
+        copy.querySelectorAll('button,script,style,template,[hidden],[role=status]').forEach(n=>n.remove());
+        copy.querySelectorAll('br').forEach(n=>n.replaceWith('\n'));
+        const text=copy.textContent.trim();
+        if(!text||text.length>100000)return null;
+        function sheet(){
+            const id=location.pathname.split('/')[2]?.toLowerCase();
+            if(!id||!location.pathname.startsWith('/song/'))return null;
+            let stream='';
+            for(const node of document.scripts){
+                const s=node.textContent.trim();
+                if(!s.startsWith('self.__next_f.push([1,'))continue;
+                if(s.length>3000000)return null;
+                const part=JSON.parse(s.slice(s.indexOf('['),s.lastIndexOf(']')+1));
+                if(typeof part[1]!=='string'||stream.length+part[1].length>3000000)return null;
+                stream+=part[1];
+            }
+            for(const line of stream.split('\n')){
+                if(!line.includes(id)||!line.includes('dehydratedState'))continue;
+                const row=JSON.parse(line.slice(line.indexOf('[')));
+                const queries=row[3]?.prefetched?.dehydratedState?.queries;
+                if(!Array.isArray(queries))continue;
+                for(const query of queries){
+                    const clip=query.state?.data;
+                    if(clip?.id!==id||clip.metadata?.make_instrumental)continue;
+                    let words=clip.metadata?.prompt;
+                    if(typeof words!=='string')continue;
+                    // Long strings are stored in UTF-8 byte-counted text records.
+                    if(/^\$[a-f0-9]+$/i.test(words)){
+                        const header=new RegExp('(?:^|\\n)'+words.slice(1)+':T([a-f0-9]{1,6}),','i').exec(stream);
+                        if(!header)return null;
+                        const size=parseInt(header[1],16);
+                        if(!size||size>400000)return null;
+                        const bytes=new TextEncoder().encode(stream.slice(header.index+header[0].length));
+                        if(bytes.length<size)return null;
+                        words=new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,size));
+                    }
+                    const norm=s=>s.trim().replace(/\s+/g,' ');
+                    const prefix=norm(text).replace(/(?:…|\.{3})$/,'').trim();
+                    if(prefix.length>=12&&words.length<=100000&&norm(words).startsWith(prefix))return words;
+                }
+            }
+            return null;
+        }
+        try{const full=sheet();if(full)return full;}catch{}
+        if(p.querySelector('template,[role=status]'))return null;
         if(buttons.length){
             const toggle=buttons[0],label=toggle.textContent.trim();
             if(/^(?:\.{3}|…)?\s*(?:show )?more$/i.test(label)){
@@ -49,11 +103,7 @@ namespace Singlight {
             }
             if(!/^(?:show )?less$/i.test(label))return null;
         }
-        const copy=p.cloneNode(true);
-        copy.querySelectorAll('button,script,style,[hidden]').forEach(n=>n.remove());
-        copy.querySelectorAll('br').forEach(n=>n.replaceWith('\n'));
-        const text=copy.textContent.trim();
-        return text.length<=100000?text:'';
+        return text;
     })()";
     // Only the linked song's own Open Graph image. Custom video covers
     // have a separate upload ID, so never infer them from the artist byline.
@@ -207,7 +257,11 @@ namespace Singlight {
         for(int i=0;i<18&&!cancel.IsCancellationRequested;i++){
                 if(!Page(web.Source,song))return null;
                 var result=await web.ExecuteScriptAsync(ReadPage);
-                if(!String.IsNullOrEmpty(result)&&result!="null")return Parse(Studio.Json().Deserialize<string>(result));
+                if(!Page(web.Source,song))return null;
+                if(!String.IsNullOrEmpty(result)&&result!="null"){
+                    var parsed=Parse(Studio.Json().Deserialize<string>(result));
+                    if(parsed!=null)return parsed;
+                }
                 await Task.Delay(250,cancel);
         }
         return null;
